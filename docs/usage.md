@@ -435,15 +435,17 @@ on the selected row) for its menu. Items that cannot run say why when you point 
   A branch without an upstream gets the branch pushed to as its upstream; an existing
   upstream is never changed.
 - **Pull** on a branch that has diverged from its upstream asks whether to merge or rebase.
-- **Pull and push in one click**: when the current branch is behind or ahead of its upstream,
-  its counts show in the toolbar, just before the Fetch button, as on its label in the
-  graph (↓9: 9 commits to pull; ↑2: 2 to push; both when it has diverged), and change when a
+- **Pull and push in one click** (or ⌘⇧↓ and ⌘⇧↑, Ctrl+Shift+↓/↑ on Windows and Linux, also
+  in the Repository menu): the current branch's counts show in the toolbar, always in the same
+  place just before the Fetch button, as on its label in the
+  graph (↓9: 9 commits to pull; ↑2: 2 to push; both when it has diverged; 0, quiet, when it is level), and change when a
   fetch brings new commits. Each count is a button: ↓ pulls the branch as its menu's **Pull**
   does (asking whether to merge or rebase a diverged branch, with the same notices); ↑ pushes
   it to its upstream as **Push** does, without the dialog. A push the remote refuses (the
   branch has diverged) offers Fetch, Pull and Force push… on its notice. A branch whose
   upstream has another name gets the Push dialog instead, which names where the push goes.
-  Nothing shows when the branch is level with its upstream, has none, or HEAD is detached;
+  A branch with no upstream gets **Publish** in the same place: the Push dialog, as its
+  menu's Push… opens it. Nothing shows when HEAD is detached or the repository has no remote;
   while an action runs, the counts wait for it.
 - Actions on one repository run one at a time, in the order asked; a second waits (the
   toolbar shows what runs and how many wait). A busy indicator shows when one takes more
@@ -510,6 +512,7 @@ The same list is in the app: press **?** (⌘/ on macOS, F1 on Windows and Linux
 | Shift+F10, Menu key | The selected commit's menu (arrow keys, Enter, Esc in it) |
 | Esc | Clear the selection, close the search, a dialog, a menu or a panel |
 | ⌘⇧F | Fetch from all remotes |
+| ⌘⇧↑, ⌘⇧↓ | Push the current branch (Publish one with no upstream); pull it |
 | ⌘R | Refresh (and the pull requests) |
 | ⌘P | The branch picker: switch branch, or create one |
 | ⌘K | The side panel's Commit tab, its message focused |

@@ -57,7 +57,9 @@ export type EventName =
   | "menu-shortcuts"
   | "menu-open"
   | "menu-clone"
-  | "menu-new-tab";
+  | "menu-new-tab"
+  | "menu-push"
+  | "menu-pull";
 
 /** The folder picker's title, and the folder it starts in. */
 export type PickFolder = { title?: string; defaultPath?: string };

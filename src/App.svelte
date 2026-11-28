@@ -44,6 +44,7 @@
   import { logPrefs, setLogOpen } from "./lib/state/commandLog.svelte";
   import { fromAppMenu, overlays } from "./lib/state/overlays.svelte";
   import { onUserPush } from "./lib/state/ops.svelte";
+  import { runSync } from "./lib/state/branchSync.svelte";
   import { afterPush, forgetSuggestions, openPullRequestTab, prTabTitle, subjectOf } from "./lib/state/pullRequest.svelte";
   import { detailsBusy, prChecksOf } from "./lib/state/prDetails.svelte";
   import { repoView } from "./lib/state/repo.svelte";
@@ -250,6 +251,21 @@
     const stopOpenMenu = onEvent("menu-open", () => fromAppMenu(() => !app.gitMissing && void openViaPicker()));
     const stopCloneMenu = onEvent("menu-clone", () => fromAppMenu(() => !app.gitMissing && openClone()));
     const stopNewTabMenu = onEvent("menu-new-tab", () => fromAppMenu(() => !app.gitMissing && openNewTab()));
+    // The Repository menu's Push and Pull (⌘⇧↑, ⌘⇧↓), as their keys do; in a text field the
+    // keys are its own (they select to its start or end), so the menu does that there.
+    const fromSyncMenu = (kind: "push" | "pull") =>
+      fromAppMenu(() => {
+        const el = document.activeElement;
+        if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.selectionStart !== null)) {
+          const [from, to] = kind === "push" ? [0, el.selectionEnd ?? 0] : [el.selectionStart ?? 0, el.value.length];
+          el.setSelectionRange(from, to, kind === "push" ? "backward" : "forward");
+          return;
+        }
+        if (typing() || app.gitMissing || app.inboxOpen || !active) return;
+        void runSync(repoView(active.repoId), kind, true);
+      });
+    const stopPushMenu = onEvent("menu-push", () => fromSyncMenu("push"));
+    const stopPullMenu = onEvent("menu-pull", () => fromSyncMenu("pull"));
     // A push the user asked for may show the side panel's Pull request tab (pullRequest.svelte.ts).
     onUserPush(afterPush);
     // The webview's own context menu (Reload, Inspect…) is not the app's; text fields keep
@@ -274,6 +290,8 @@
       stopOpenMenu();
       stopCloneMenu();
       stopNewTabMenu();
+      stopPushMenu();
+      stopPullMenu();
       onUserPush(null);
       document.removeEventListener("contextmenu", onContextMenu);
     };
@@ -348,6 +366,10 @@
         break;
       case "fetch":
         void view?.fetch();
+        break;
+      case "push":
+      case "pull":
+        if (view) void runSync(view, shortcut.kind, true);
         break;
       case "refresh":
         void view?.refresh();

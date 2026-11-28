@@ -359,7 +359,14 @@
           onclick={() => pick(l, i, false)}
           onkeydown={() => {}}
         >
-          <span class="label">{it.label}</span>
+          {#if it.detail}
+            <span class="two-lines">
+              <span class="label">{it.label}</span>
+              <span class="detail"><bdi>{it.detail}</bdi></span>
+            </span>
+          {:else}
+            <span class="label">{it.label}</span>
+          {/if}
           {#if it.submenu}
             <svg class="chevron" width="7" height="10" viewBox="0 0 7 10" aria-hidden="true">
               <path d="M1.5 1.5 5 5 1.5 8.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
@@ -421,6 +428,36 @@
   .chevron {
     flex: none;
     color: var(--text-muted);
+  }
+
+  /* An item with a second line (a tab's folder under its name). */
+  .item:has(.two-lines) {
+    height: auto;
+    min-height: 26px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
+  .two-lines {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .detail {
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    /* The end of a path is what tells it apart. */
+    direction: rtl;
+    text-align: left;
+  }
+
+  .item.active .detail {
+    color: inherit;
+    opacity: 0.85;
   }
 
   .item.active {

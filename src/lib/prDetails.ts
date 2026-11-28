@@ -220,3 +220,31 @@ export type PollConditions = {
 export function shouldPoll(c: PollConditions): boolean {
   return c.pending && c.tabShown && c.focused && c.visible;
 }
+
+// --- Where it is, and what went wrong ---------------------------------------------------------
+
+/** The repository a pull request's page `url` is on (`https://<host>/<owner>/<name>/pull/<n>`), or null. */
+export function prRepoOf(url: string): { host: string; owner: string; name: string; number: number } | null {
+  const m = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)(?:[/?#].*)?$/i.exec(url.trim());
+  if (!m) return null;
+  return { host: m[1].toLowerCase(), owner: m[2], name: m[3], number: Number(m[4]) };
+}
+
+/**
+ * What a failed read of a pull request's details (gh's words, after the core's lead) comes to,
+ * in a few words: a rate limit, no connection, signed out, not found; else null (the line then
+ * says it could not load, and the words are under Details).
+ */
+export function ghProblem(message: string): string | null {
+  const m = message.toLowerCase();
+  if (m.includes("rate limit")) return "GitHub's rate limit was reached";
+  if (
+    /could not resolve host|error connecting|network is unreachable|connection (refused|reset)|timed? ?out|no such host|tls handshake|dial tcp|offline/.test(
+      m,
+    )
+  )
+    return "GitHub could not be reached";
+  if (/auth login|not logged in|not signed in|bad credentials|http 401|authentication/.test(m)) return "gh is not signed in";
+  if (/could not resolve to a pullrequest|http 404|not found/.test(m)) return "GitHub does not know this pull request";
+  return null;
+}

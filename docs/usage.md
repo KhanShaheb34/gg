@@ -157,11 +157,13 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   active worktree's, as it changes, or the one whose menu's **Create pull request…** (a
   branch's or a worktree's) showed it; then a line at the top names that branch, with a
   button back to the current one. With an open pull request, it shows its number, state
-  (open or draft), title, base ← head, **Open in browser** and **Copy link** (and "as of …"
+  (open or draft), **Open in browser** and **Copy link** as named icons, the title, who opened
+  it and when, base ← head (and "as of …"
   when the list may be out of date; the tab's Refresh loads it again). Below, what
   `gh` says of it now: a status line (Ready to merge, Checks running, Checks failing,
   Conflicts with or Behind its base, Blocked, Draft, Merged; Approved, Changes requested,
-  Review required); its **Checks**, summed up ("1 failing · 2 passing"), open while one fails
+  Review required); its **description**, drawn as the comments are (below), its first lines
+  then **Show more**; its **Checks**, summed up ("1 failing · 2 passing"), open while one fails
   or runs (your own choice wins once made), failing first, each with how long it took or has
   run and its page; and its **Comments**: the conversation, review summaries and review
   threads on the code (path:line, Resolved, Outdated, with their replies), oldest first, with
@@ -193,7 +195,9 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   are asked of `gh` when the tab shows the pull request, on Refresh, after the list reloads
   and after a push of the branch, and every 15 s only while a check runs, the tab shows and
   the window is in front (never more than once every 10 s per pull request). A failure keeps
-  what was shown and says so in one line, with Retry. The tab's icon has a dot while its
+  what was shown, saying when it was read, and says what went wrong in a few words (GitHub's
+  rate limit was reached, GitHub could not be reached, gh is not signed in…) with Retry and
+  `gh`'s own words under Details. The tab's icon has a dot while its
   pull request's checks are known: red when one fails, amber while one runs, green when all
   passed (its tooltip says which). Until the first list of pull requests has loaded, the tab
   says it is looking for one ("Looking for a pull request…", under the branch's name) rather
@@ -314,7 +318,7 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   repository may be on another branch): what the Pull request tab shows (its state, branches,
   checks, comments and reviews, with reply, resolve and comment, Open in browser and Copy
   link), read and written with the same `gh` commands, naming its repository; and, under the
-  checks, **Files changed**: the files it changes, named only (no diff), as the Commit tab's
+  checks (in the Pull request tab too), **Files changed**: the files it changes, named only (no diff), as the Commit tab's
   Committed on branch lists them (status letter, folder, a rename's old path, lines added and
   removed, the count and totals in the header), read with `gh api --paginate
   repos/<owner>/<name>/pulls/<number>/files` (every page; GitHub lists 3,000 at most, and the

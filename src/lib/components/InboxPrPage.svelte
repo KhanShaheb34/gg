@@ -29,7 +29,6 @@
   import type { InboxPr, InboxRepoMatch } from "../types";
   import MiddleText from "./MiddleText.svelte";
   import PullRequestView from "./PullRequestView.svelte";
-  import PrFilesSection from "./PrFilesSection.svelte";
   import PinIcon from "./PinIcon.svelte";
   import { isMac } from "../platform";
 
@@ -161,11 +160,7 @@
   <div class="scroll" tabindex="-1" role="region" aria-label="Pull request #{pr.number}" bind:this={scroller} data-testid="inbox-pr-scroll">
     <div class="column">
       {#key pr.key}
-        <PullRequestView {source} pr={shown} {stale} ended={pr.state === "open" ? null : pr.state}>
-          {#snippet more()}
-            <PrFilesSection {pr} />
-          {/snippet}
-        </PullRequestView>
+        <PullRequestView {source} pr={shown} {stale} ended={pr.state === "open" ? null : pr.state} />
       {/key}
     </div>
   </div>
@@ -310,8 +305,4 @@
     overflow: visible;
   }
 
-  /* On a page, Open in browser and Copy link are as wide as their labels. */
-  .column :global(.pr-view .actions .button) {
-    flex: none;
-  }
 </style>

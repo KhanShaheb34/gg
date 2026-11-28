@@ -388,6 +388,13 @@ pub struct PrDetails {
     pub number: u32,
     /// Its page (an `https://` address), as `gh` gave it.
     pub url: String,
+    /// Its description as written: untrusted Markdown, drawn as the comments are.
+    pub body: String,
+    /// Who opened it (a bot's `[bot]` taken off), when `gh` says.
+    pub author: Option<String>,
+    pub author_is_bot: bool,
+    /// When it was opened, unix milliseconds.
+    pub created_at_ms: Option<i64>,
     /// Open, merged or closed as `gh` says it now (the list shown may be older).
     pub state: PrLifecycle,
     pub merge: MergeStatus,

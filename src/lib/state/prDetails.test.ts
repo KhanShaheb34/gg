@@ -17,6 +17,10 @@ import { detailsBusy, detailsOf, forgetDetails, loadDetails } from "./prDetails.
 const details = (number: number, loadedAtMs: number): PrDetails => ({
   number,
   url: `https://github.com/o/r/pull/${number}`,
+  body: "",
+  author: null,
+  authorIsBot: false,
+  createdAtMs: null,
   state: "open",
   merge: "ready",
   review: "none",

@@ -736,33 +736,29 @@ test("at the panel's least width the form fits: one line naming a long branch, e
     const b = (await el.boundingBox())!;
     expect(b.x + b.width).toBeLessThanOrEqual(s.x + s.width - 11);
   }
-  await expectActions(view, "stacked");
+  await expectActions(view);
 });
 
 /** Wider glyphs than macOS's (as Linux's fonts have): the layout must not depend on them. */
 const WIDE_GLYPHS = "* { letter-spacing: 0.09em !important; }";
 
 /**
- * The pull request view's two buttons: side by side, or (the panel narrower than 280 px)
- * stacked, each the width of the row; either way inside the panel, their text never cut.
+ * The pull request view's two buttons, Open in browser and Copy link: named icons on its first
+ * line, side by side, inside the panel at any width.
  */
-async function expectActions(view: ReturnType<Page["locator"]>, layout: "row" | "stacked") {
+async function expectActions(view: ReturnType<Page["locator"]>) {
   const boxes = await view.locator(".actions button").evaluateAll((els) =>
     els.map((e) => {
       const r = e.getBoundingClientRect();
-      return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), clipped: e.scrollWidth > e.clientWidth };
+      return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), label: e.getAttribute("aria-label") };
     }),
   );
-  expect(boxes).toHaveLength(2);
-  for (const b of boxes) expect(b.clipped).toBe(false);
-  if (layout === "row") {
-    expect(boxes[0].top).toBe(boxes[1].top);
-    expect(boxes[1].left).toBeGreaterThan(boxes[0].left + boxes[0].width);
-  } else {
-    expect(boxes[1].top).toBeGreaterThan(boxes[0].top);
-    expect(boxes[1].left).toBe(boxes[0].left);
-    expect(boxes[1].width).toBe(boxes[0].width);
-  }
+  expect(boxes.map((b) => b.label)).toEqual(["Open in browser", "Copy link"]);
+  expect(boxes[0].top).toBe(boxes[1].top);
+  expect(boxes[1].left).toBeGreaterThanOrEqual(boxes[0].left + boxes[0].width);
+  // On the line of the state and number.
+  const number = (await view.getByTestId("pr-number").boundingBox())!;
+  expect(Math.abs(boxes[0].top + 12 - (number.y + number.height / 2))).toBeLessThan(4);
 }
 
 /** Every button of the tab's body: inside the panel, its text not cut. */
@@ -773,13 +769,14 @@ async function expectButtonsFit(page: Page) {
     .evaluateAll((els) => els.map((e) => ({ text: e.textContent?.trim(), right: e.getBoundingClientRect().right, clipped: e.scrollWidth > e.clientWidth })));
   expect(boxes.length).toBeGreaterThan(0);
   for (const b of boxes) {
-    expect(b.clipped, `${b.text} is cut`).toBe(false);
+    // A button with words never has them cut (an icon's hit area may reach past its edge).
+    if (b.text) expect(b.clipped, `${b.text} is cut`).toBe(false);
     expect(b.right, `${b.text} goes past the panel`).toBeLessThanOrEqual(side.x + side.width);
   }
   expect(await panel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 }
 
-test("whatever the font's widths: at the least width the view's buttons stack, at the default width they share a row; no button's text is cut", async ({ gg }) => {
+test("whatever the font's widths: the view's Open in browser and Copy link stay icons on its first line at the least and the default width; no button's text is cut", async ({ gg }) => {
   const { page } = gg;
   await page.addInitScript((css) => {
     document.addEventListener("DOMContentLoaded", () => {
@@ -797,17 +794,17 @@ test("whatever the font's widths: at the least width the view's buttons stack, a
   await expect(panel(page).getByTestId("pr-title")).toHaveValue("Typo");
   expect(Math.round((await page.locator('[data-region="side-panel"]').boundingBox())!.width)).toBe(240);
   await expectButtonsFit(page);
-  // The view, at the least width: stacked.
+  // The view, at the least width.
   gg.git("prs", "switch", "-q", "docs/readme");
   await refresh(page);
   const view = panel(page).getByTestId("pr-view");
   await expect(view.getByTestId("pr-number")).toHaveText("#44");
-  await expectActions(view, "stacked");
+  await expectActions(view);
   await expectButtonsFit(page);
-  // At the default width: one row.
+  // At the default width: the same.
   await page.setViewportSize({ width: 1280, height: 600 });
   await expect.poll(async () => Math.round((await page.locator('[data-region="side-panel"]').boundingBox())!.width)).toBe(300);
-  await expectActions(view, "row");
+  await expectActions(view);
   await expectButtonsFit(page);
 });
 

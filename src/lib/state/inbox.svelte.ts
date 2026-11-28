@@ -294,14 +294,17 @@ export function inboxPrSource(pr: InboxPr): PrSource {
 const files = new Map<string, { data: PrFiles | null; error: string | null; loading: boolean }>();
 const filesState = $state({ tick: 0 });
 
+/** A pull request named by its repository (`key`: as the Pull requests page keys it, `host/owner/name#number`). */
+export type PrRef = Pick<InboxPr, "key" | "host" | "owner" | "name" | "number">;
+
 /** What is known of the files of `pr` (read with loadFiles). */
-export function filesOf(pr: InboxPr): { data: PrFiles | null; error: string | null; loading: boolean } | null {
+export function filesOf(pr: PrRef): { data: PrFiles | null; error: string | null; loading: boolean } | null {
   void filesState.tick;
   return files.get(pr.key) ?? null;
 }
 
 /** Reads the files `pr` changes (when its page shows, and on Refresh); a failure keeps what was shown. */
-export async function loadFiles(pr: InboxPr): Promise<void> {
+export async function loadFiles(pr: PrRef): Promise<void> {
   const known = files.get(pr.key) ?? { data: null, error: null, loading: false };
   if (known.loading) return;
   files.set(pr.key, { ...known, loading: true });

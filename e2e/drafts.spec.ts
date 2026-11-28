@@ -93,7 +93,9 @@ test("a pull request's title and description written for a branch come back afte
     await expect(page.getByTestId("pr-title")).toBeVisible();
   };
   await openForm();
-  const suggested = await page.getByTestId("pr-title").inputValue();
+  // The suggestion in first (the branch's subject), then the user's own title.
+  const suggested = "Typo";
+  await expect(page.getByTestId("pr-title")).toHaveValue(suggested);
   await page.getByTestId("pr-title").fill("Fix the typo in the parser's error");
   await expect.poll(() => keptText(gg)).toContain("Fix the typo in the parser's error");
 

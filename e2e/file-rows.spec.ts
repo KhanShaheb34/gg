@@ -38,7 +38,10 @@ test("a file row's menu in the commit panel: Copy path, Open in editor, Reveal; 
 
   await row.click({ button: "right" });
   await menuItem(page, "Open in editor").click();
-  await expect.poll(() => gg.launches().some((l) => l.some((a) => a.endsWith(path.join("src", "app.ts"))))).toBe(true);
+  // Without an editor set, macOS opens the file as text; elsewhere the worktree's folder opens
+  // (and a note says so): either way, one launch, for this file or its worktree.
+  const opened = process.platform === "darwin" ? path.join("src", "app.ts") : path.basename(repo);
+  await expect.poll(() => gg.launches().some((l) => l.some((a) => a.endsWith(opened)))).toBe(true);
   const before = gg.launches().length;
   await row.click({ button: "right" });
   await page.getByRole("menuitem").filter({ hasText: /Reveal|Show in|containing/ }).click();

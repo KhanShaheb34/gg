@@ -57,6 +57,7 @@
     listedWorktrees,
     docked,
     openCommit,
+    openCommitMenu,
     panelState,
     openPanelMenu,
     panelShown,
@@ -500,6 +501,25 @@
                 }}
               >
                 {#snippet actions()}
+                  {#if panel.tab === "commit"}
+                    <button
+                      class="icon-btn small"
+                      aria-label="Commit actions"
+                      aria-haspopup="menu"
+                      title="More: Stash changes…"
+                      data-testid="commit-more"
+                      onclick={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect();
+                        openCommitMenu(view, commitPath(view), { x: r.left, y: r.bottom + 2 }, e.detail === 0);
+                      }}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                        <circle cx="3.2" cy="7" r="1.1" fill="currentColor" />
+                        <circle cx="7" cy="7" r="1.1" fill="currentColor" />
+                        <circle cx="10.8" cy="7" r="1.1" fill="currentColor" />
+                      </svg>
+                    </button>
+                  {/if}
                   {#if panel.tab === "pr"}
                     {@const busy = view.refreshing || view.snapshot.prs.status === "loading" || detailsBusy(view.snapshot.rootPath)}
                     <button

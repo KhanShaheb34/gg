@@ -178,7 +178,8 @@
 <style>
   .stack {
     position: fixed;
-    /* Beside the docked side panel (it sets --side-w), never over its buttons (Commit). */
+    /* Beside the side panel, docked or over the graph (it sets --side-w), never over its
+       buttons (Commit). */
     right: calc(16px + var(--side-w, 0px));
     /* Above the status bar (it sets --status-h), and above the command log while it is open
        (it sets --log-h), so it never hides the entry a notice's Show log went to. */
@@ -188,7 +189,7 @@
     flex-direction: column;
     align-items: flex-end;
     gap: 8px;
-    width: min(380px, calc(100vw - 32px));
+    width: min(380px, calc(100vw - 32px - var(--side-w, 0px)));
     pointer-events: none;
   }
 

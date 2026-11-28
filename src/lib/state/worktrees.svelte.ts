@@ -8,11 +8,13 @@
 import CreateWorktreeDialog, { type CreateFrom } from "../components/dialogs/CreateWorktreeDialog.svelte";
 import DeleteWorktreeDialog from "../components/dialogs/DeleteWorktreeDialog.svelte";
 import PushDialog from "../components/dialogs/PushDialog.svelte";
+import StashSaveDialog from "../components/dialogs/StashSaveDialog.svelte";
 import { shortHash } from "../format";
 import { api } from "../ipc";
 import { openExternal } from "./editor";
 import { shown } from "../menus/common";
 import { pickPullRequest } from "../menus/dispatch";
+import { uncommittedMenu } from "../menus/stashMenu";
 import { worktreeMenu, worktreePanelMenu } from "../menus/worktreeMenu";
 import type { RepoSnapshot, WorktreeInfo } from "../types";
 import { app, reportError, toast } from "./app.svelte";
@@ -274,6 +276,26 @@ export function openPanelMenu(view: RepoView, at: { x: number; y: number }, keyb
   openMenu(at, worktreePanelMenu(snap), (id) => {
     if (id === "add") addWorktree(view.snapshot);
     else if (id === "prune") runOp(view.repoId, { op: "worktree_prune" }).catch(() => {}); // reported by runOp
+  }, { keyboard, repoId: view.repoId });
+}
+
+/**
+ * The Commit tab's own menu (its ⋯ button) at `at`: Stash changes…, as the graph's
+ * uncommitted row offers it, for the worktree the tab shows when it is the active one.
+ */
+export function openCommitMenu(view: RepoView, path: string, at: { x: number; y: number }, keyboard: boolean): void {
+  const snap = view.snapshot;
+  const items = uncommittedMenu(snap).map((it) => {
+    if (!("id" in it) || it.disabledReason) return it;
+    if (path !== snap.activeWorktree) return { ...it, disabledReason: "Make this worktree active to stash its changes" };
+    if (snap.status.changed + snap.status.untracked === 0) return { ...it, disabledReason: "No changes to stash" };
+    return it;
+  });
+  openMenu(at, items, (id) => {
+    if (id === "stash.save") {
+      const now = view.snapshot;
+      showDialog(StashSaveDialog, { repoId: now.repoId, untracked: now.status.untracked, worktree: now.activeWorktree });
+    }
   }, { keyboard, repoId: view.repoId });
 }
 

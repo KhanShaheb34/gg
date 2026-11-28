@@ -133,9 +133,8 @@ test("closed by default with uncommitted changes, open without; the user's click
   await message(page).fill("Scratch notes");
   await page.getByTestId("commit-button").click();
   await expect(page.locator("[data-notices] .toast", { hasText: /Committed 2 files/ })).toBeVisible();
-  // Nothing left to commit: the panel goes back to the worktree list, as it does; back to the tab.
-  await expect(page.getByTestId("commit-panel")).toHaveCount(0);
-  await page.getByTestId("side-tab-commit").click();
+  // Nothing left to commit: the Commit tab stays, all committed, the committed files open under it.
+  await expect(page.getByTestId("commit-clean")).toHaveText("All changes committed");
   await expect(page.getByTestId("branch-files-count")).toHaveText("7");
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
   await expect(rows(page).filter({ hasText: "scratch.txt" })).toHaveCount(1);

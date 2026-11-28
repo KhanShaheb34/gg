@@ -3,7 +3,9 @@
   started here or outside the app: what is in progress ("Merging feature/x into
   main", "Rebasing topic onto main, step 2 of 5"), the conflicted files with how far each is
   resolved (each opens in the editor; the list scrolls, fading at its bottom edge), and Abort,
-  Open in editor and Continue. Continue is enabled once every file is resolved; until then it
+  Open in editor and Continue. A file with no conflict markers left is "Resolved, ready to
+  stage" (the Commit tab says it so too): Continue stages it. Continue is enabled once every
+  file is resolved; until then it
   says why, and a quieter "Continue anyway…" asks first, naming the files that still have
   markers and those git kept one side of. When the commit being applied has no changes
   left (the core's `empty`: continuing would be refused), the banner says so and offers Skip
@@ -95,7 +97,7 @@
     if (n === 0) return "Nothing is conflicted: ready to continue.";
     if (ready) return "All conflicts are resolved: continue stages the files and goes on.";
     if (resolved === 0) return `${has(n)}. Resolve ${n === 1 ? "it" : "them"} in your editor, then continue.`;
-    return `${resolved} of ${files_(n)} resolved. Resolve the rest in your editor, then continue.`;
+    return `${resolved} of ${files_(n)} resolved, ready to stage. Resolve the rest in your editor, then continue.`;
   });
 
   const continueReason = $derived(ready ? null : `${files_(total - resolved)} not resolved yet.`);
@@ -103,13 +105,13 @@
   const STATE_WORDS: Record<ConflictFile["state"], string> = {
     markers: "Conflict markers",
     undecided: "Check this file",
-    resolved: "Resolved",
+    resolved: "Resolved, ready to stage",
   };
   const STATE_TIPS: Record<ConflictFile["state"], string> = {
     markers: "The file still has conflict markers",
     undecided:
       "No conflict markers to go by: binary, deleted or added on one side (git kept one side), or too large to read here. Only you can say it is right.",
-    resolved: "No conflict markers left",
+    resolved: "No conflict markers left: Continue stages it (git add) with the others",
   };
 
   /** The user comes back to the banner: look again if a file may have been resolved meanwhile. */

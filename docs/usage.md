@@ -68,7 +68,8 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   error the app shows from git.
 - A conflict banner above the graph shows when git stops in a merge, rebase, cherry-pick or
   revert (started in the app or in a terminal): what is coming in, each conflicted file
-  ("Conflict markers", "Check this file" for one with no markers to go by, "Resolved"; a file
+  ("Conflict markers", "Check this file" for one with no markers to go by, "Resolved, ready to
+  stage", which Continue stages; the Commit tab says each file's state the same way; a file
   opens in your editor from there), Abort…, Open in editor and Continue…. Continue is enabled
   once every file is resolved; "Continue anyway…" goes ahead after listing what is not. The
   app never edits a conflicted file. When the commit being applied has no changes left (they
@@ -118,8 +119,16 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   lists that worktree's files under a line naming it, with a button back to the active
   worktree's, and offers to make it active. **Commit & Push** sends the commit to the
   branch's upstream; when a merge
-  is being concluded, its message is filled in. With nothing ticked, **Commit with no changes** makes an empty commit
+  is being concluded, git's message for it is filled into an empty field (and taken out again,
+  if you left it as it was, once the merge is aborted). With nothing ticked (and no conflict),
+  **Commit with no changes** makes an empty commit
   (`git commit --allow-empty`), with or without the push. The notice after a commit offers the push.
+  After a commit the tab stays: with nothing left it says "All changes committed", with the
+  branch's committed files open under it. Escape in the message moves to the file list (the
+  tab stays); Escape there goes to the worktree list. The tab's ⋯ button offers **Stash
+  changes…**. A file list that cannot be read says so once, with Retry, keeping the list read
+  before. At the least window size the message scrolls in its own region so the buttons stay
+  in the panel.
   Under the message, **Committed on branch** (with how many files) lists, read-only, what the
   branch checked out there changes in its own commits: from where it left its base
   (`git merge-base`) to its last commit, the working tree's changes left out. The base, named

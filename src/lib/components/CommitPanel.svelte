@@ -205,9 +205,9 @@
     }
   }
 
-  /** Retry, after a read that failed. */
+  /** Retry, after a read that failed: a read now (one under way is overtaken: the newest answer wins). */
   function retry() {
-    if (!reading) void load();
+    void load();
   }
 
   // Read again whenever the repository's state moves (a file written, a commit made), at most
@@ -756,7 +756,7 @@
           <strong>{files === null ? "Could not read the changed files." : "Could not refresh the changed files."}</strong>
           {readError}
         </span>
-        <button class="retry" disabled={reading} onclick={retry} data-testid="commit-read-retry">{reading ? "Retrying…" : "Retry"}</button>
+        <button class="retry" aria-busy={reading} onclick={retry} data-testid="commit-read-retry">Retry</button>
       </div>
     {/if}
     {#if files === null}

@@ -139,9 +139,12 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   in the header ("vs origin/main"), is the base branch of the branch's open pull request, on
   the repository the pull request goes to (in a fork, `upstream/main` rather than the fork's
   copy); without one, the base the pull request form offers the branch (below). Each file shows its name, its folder, the lines added and removed (none
-  for a binary file) and its status (M, A, D, R; a rename is one row, its old path beside it);
-  the first 500, then how many more. A file opens nothing (gg has no view of one file's
-  changes yet). There is no such section when HEAD is detached, on the default branch itself
+  for a binary file: "binary") and its status (M, A, D, R; a rename is one row, its old path beside it);
+  the first 500, then how many more ("binary" for a binary file, as the details say it). A
+  file opens nothing (gg has no view of one file's changes yet); its menu (a right-click)
+  copies its path, or opens it in your editor or the file manager when it is in the active
+  worktree, as a file's menu does in the Commit tab, a commit's details and a pull request's
+  Files changed (there, Copy path only). There is no such section when HEAD is detached, on the default branch itself
   (unless you picked a base for it; the remote's `HEAD`, else gh's default branch as gh last
   said it for the form, else `main` or `master` on the remote: a repository pushed with
   `git push -u origin main`, never cloned, has no `HEAD` for its remote), when no base is
@@ -425,7 +428,8 @@ on the selected row) for its menu. Items that cannot run say why when you point 
 | A stash | Apply · Pop · Create branch from stash… · Drop… |
 | The uncommitted row | Stash changes… |
 
-- **Check out** a branch that is behind its upstream asks whether to fast-forward it first.
+- **Check out** a branch that is behind its upstream asks whether to update it first:
+  **Update and switch**, **Switch without updating**, or Cancel.
   Double-clicking a local branch's label checks it out too.
 - **Merge** offers "Create a merge commit even if fast-forward is possible" (remembered per
   repository), "Squash the commits" and "No commit". After a merge, the notice

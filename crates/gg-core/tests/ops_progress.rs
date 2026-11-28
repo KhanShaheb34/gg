@@ -894,6 +894,29 @@ async fn other_operations_explain_while_in_progress() {
 // ---- Open in editor ----
 
 #[tokio::test]
+async fn reveal_file_shows_a_file_of_the_worktree_and_nothing_outside_it() {
+    let repo = TestRepo::new();
+    repo.write("dir/inner.txt", "x\n");
+    repo.commit_all("files");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    h.m.record_launches();
+    for path in ["../secret.txt", "", "/etc/hosts"] {
+        let err = h.m.reveal_file(id, path).expect_err(path);
+        assert_eq!(err.code, ErrorCode::BadRequest, "{path}: {err:?}");
+    }
+    let err = h.m.reveal_file(id, "missing.txt").expect_err("missing");
+    assert_eq!(err.code, ErrorCode::PathMissing, "{err:?}");
+    assert!(h.m.launches().is_empty(), "nothing was opened");
+    h.m.reveal_file(id, "dir/inner.txt").unwrap();
+    let launched = h.m.launches();
+    assert_eq!(launched.len(), 1);
+    let root = dunce::canonicalize(repo.path()).unwrap();
+    let shown = launched[0].iter().any(|a| a.contains("inner.txt") || a == &root.join("dir").display().to_string());
+    assert!(shown, "{launched:?}");
+}
+
+#[tokio::test]
 async fn open_in_editor_rejects_paths_outside_the_worktree() {
     let repo = TestRepo::new();
     repo.write("a b.txt", "x\n");

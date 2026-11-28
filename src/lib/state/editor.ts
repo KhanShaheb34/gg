@@ -58,3 +58,12 @@ export async function openWebPage(target: "url" | "link", url: string): Promise<
     reportError(e);
   }
 }
+
+/** Shows `path` (relative to the active worktree) in the file manager; an error is reported. */
+export async function revealFile(repoId: number, path: string): Promise<void> {
+  try {
+    showNote(await api.revealFile(repoId, path));
+  } catch (e) {
+    reportError(e);
+  }
+}

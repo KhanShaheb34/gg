@@ -44,6 +44,7 @@
   import { runOp } from "../state/ops.svelte";
   import type { RepoView } from "../state/repo.svelte";
   import { closeCommit, commitDrafts, makeActive, openCommit, panelState } from "../state/worktrees.svelte";
+  import { openFileMenu } from "../state/fileMenu";
   import { cancelGeneration, commitJob, generate, newRequestId } from "../state/ai.svelte";
   import type { FileEntry, HeadInfo, OpRequest } from "../types";
   import AiGenerate from "./AiGenerate.svelte";
@@ -295,8 +296,34 @@
     top = scroller.scrollTop;
   }
 
+  /** A file row's menu: Copy path, Open in editor, Reveal (a file of the active worktree that is there). */
+  function fileMenuAt(f: FileEntry, row: Element | null, at: { x: number; y: number }, keyboard: boolean) {
+    const notHere = !active
+      ? "Make this worktree active to open its files"
+      : f.status === "D"
+        ? "Deleted: it is not in the worktree"
+        : undefined;
+    openFileMenu(view.repoId, { path: f.path, notHere }, at, row, keyboard);
+  }
+
+  function onListContextMenu(e: MouseEvent) {
+    const row = (e.target as Element).closest<HTMLElement>("[data-path]");
+    const f = row && files?.find((x) => x.path === row.dataset.path);
+    if (!row || !f) return;
+    e.preventDefault();
+    fileMenuAt(f, row, { x: e.clientX, y: e.clientY }, false);
+  }
+
   function onListKeydown(e: KeyboardEvent) {
     if (!files || files.length === 0) return;
+    if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      e.preventDefault();
+      const i = Math.min(cursor, files.length - 1);
+      const row = scroller?.querySelector(`#cf-${uid}-${i}`) ?? null;
+      const r = (row ?? scroller)!.getBoundingClientRect();
+      fileMenuAt(files[i], row, { x: r.left + 24, y: r.bottom }, true);
+      return;
+    }
     const page = Math.max(1, Math.floor((scroller?.clientHeight ?? 0) / ROW_H) - 1);
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && !e.altKey && !e.shiftKey) {
       e.preventDefault();
@@ -690,6 +717,7 @@
     bind:clientHeight={height}
     onscroll={() => (top = scroller!.scrollTop)}
     onkeydown={onListKeydown}
+    oncontextmenu={onListContextMenu}
     data-testid="commit-files"
   >
     {#if readError !== null}

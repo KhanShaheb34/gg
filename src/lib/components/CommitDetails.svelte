@@ -296,12 +296,13 @@
             class="hash selectable"
             role="button"
             tabindex="0"
-            title="Copy the commit hash"
+            title={`${hash}\nCopy the commit hash`}
+            aria-label="Commit {hash}: copy it"
             data-testid="details-hash"
             bind:this={hashEl}
             onclick={copyHash}
             onkeydown={onHashKey}
-            >{hash}<svg class="copy" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
+            >{shortHash(hash)}<svg class="copy" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
               ><rect x="3.75" y="3.75" width="6.5" height="6.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.1" /><path
                 d="M8.25 2.4v-.15c0-.55-.45-1-1-1H2.6c-.55 0-1 .45-1 1v4.65c0 .55.45 1 1 1h.15"
                 fill="none"
@@ -414,7 +415,7 @@
       {:else if files.length === 0}
         <div class="state"><p>No files changed</p></div>
       {:else}
-        <ChangedFiles {files} mode={prefs.files} commit={hash} />
+        <ChangedFiles {files} mode={prefs.files} commit={hash} repoId={view.repoId} />
       {/if}
     </div>
   </section>
@@ -477,7 +478,8 @@
     border-radius: 3px;
     font-family: var(--font-mono);
     font-size: var(--fs-xs);
-    overflow-wrap: anywhere;
+    /* Short, on one line: the whole hash is in its tooltip and what is copied. */
+    white-space: nowrap;
     cursor: pointer;
   }
 

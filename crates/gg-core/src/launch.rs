@@ -92,6 +92,19 @@ impl RepoManager {
         self.start(plan, Some("editor"))
     }
 
+    /// Shows file `path` (relative to the active worktree) in the file manager: selected in
+    /// its folder (macOS's Finder and Windows' Explorer), or its folder opened (elsewhere).
+    ///
+    /// `bad_request` for a path that does not stay inside the worktree (as
+    /// [`RepoManager::open_in_editor`]); `path_missing` for a file that does not exist; `io` if
+    /// the file manager cannot be started.
+    pub fn reveal_file(&self, repo_id: u32, path: &str) -> Result<Option<String>> {
+        let worktree = self.get(repo_id)?.worktree();
+        let root = dunce::canonicalize(&worktree).unwrap_or_else(|_| worktree.clone());
+        let file = inside_worktree(&root, path)?;
+        self.start(reveal_plan(std::env::consts::OS, &file)?, None)
+    }
+
     /// Opens worktree `path` of repository `repo_id` (any worktree git lists for it, read
     /// afresh; the active one when `None`) in the editor, in a terminal or in the file
     /// manager, or (`url`) the web page `url` in the browser. Returns a note for the user, if

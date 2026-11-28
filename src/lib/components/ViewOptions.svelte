@@ -34,14 +34,14 @@
   /** What is off, as the tooltip names it: "tags, stashes". */
   const hidden = $derived(ROWS.filter((r) => !view.viewOptions[r.key]).map((r) => r.label.toLowerCase()));
   const title = $derived.by(() => {
-    if (disabled) return "Nothing to show yet: this repository has no commits";
+    if (disabled) return "View: the graph's options wait for commits (this repository has no commits yet); the window's are here";
     const lines = compact ? ["View"] : [];
     lines.push(hidden.length > 0 ? `Hidden: ${hidden.join(", ")}` : "What the graph shows");
     return lines.join("\n");
   });
 
   function boxes(): HTMLInputElement[] {
-    return popover ? [...popover.querySelectorAll<HTMLInputElement>("input")] : [];
+    return popover ? [...popover.querySelectorAll<HTMLInputElement>("input:not(:disabled)")] : [];
   }
 
   async function show() {
@@ -119,7 +119,6 @@
     aria-expanded={open}
     aria-controls={open ? `${id}-dialog` : undefined}
     {title}
-    {disabled}
     data-testid="view-options"
     bind:this={button}
     onclick={() => (open ? hide(false) : show())}
@@ -147,6 +146,8 @@
               type="checkbox"
               class="checkbox"
               checked={view.viewOptions[row.key]}
+              {disabled}
+              title={disabled ? "The repository has no commits yet" : undefined}
               onchange={(e) => void view.setViewOptions({ [row.key]: e.currentTarget.checked })}
             />
             <svg class="glyph" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">

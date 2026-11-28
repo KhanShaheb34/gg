@@ -467,6 +467,8 @@ export const api = {
    * the worktree folder instead of the file), else null.
    */
   openInEditor: (repoId: number, path: string | null) => call<string | null>("open_in_editor", { repoId, path }),
+  /** Shows file `path` (relative to the active worktree) in the file manager. */
+  revealFile: (repoId: number, path: string) => call<string | null>("reveal_file", { repoId, path }),
   /**
    * Opens worktree `path` of repository `repoId` (any of its worktrees; the active one when
    * omitted) in the editor, a terminal or the file manager, or (`url`) the `https://` page

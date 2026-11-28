@@ -239,6 +239,14 @@ struct OpenInEditorArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RevealFileArgs {
+    repo_id: u32,
+    /// A file of the active worktree, relative to it.
+    path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OpenExternalArgs {
     repo_id: u32,
     target: External,
@@ -807,6 +815,10 @@ impl Core {
                     .open_in_editor(a.repo_id, a.path.as_deref(), command.as_deref())
                     .await?;
                 to_json(note)
+            }
+            "reveal_file" => {
+                let a: RevealFileArgs = parse(cmd, args)?;
+                to_json(self.repos()?.reveal_file(a.repo_id, &a.path)?)
             }
             "open_external" => {
                 let a: OpenExternalArgs = parse(cmd, args)?;

@@ -73,9 +73,9 @@ test("the branch's committed files, under the message: name, folder, counts, sta
   const renamed = page.locator('[data-testid="branch-file"][data-path="docs/guide.md"]');
   await expect(renamed.locator(".from")).toHaveText("← docs/old-guide.md");
   await expect(renamed).toHaveAttribute("title", "Renamed: docs/old-guide.md → docs/guide.md (+1 −0)");
-  // A binary file: no counts.
+  // A binary file: "binary" where the counts go, as the details say it.
   const logo = page.locator('[data-testid="branch-file"][data-path="assets/logo.bin"]');
-  await expect(logo.locator(".counts")).toHaveCount(0);
+  await expect(logo.locator(".counts")).toHaveText("binary");
   await expect(logo).toHaveAttribute("aria-label", "added, assets/logo.bin, binary");
   // A file at the top: no folder.
   await expect(page.locator('[data-testid="branch-file"][data-path="legacy.txt"] .folder')).toHaveCount(0);

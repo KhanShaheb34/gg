@@ -284,8 +284,17 @@ test("an empty repository says so, and the controls that need commits are off", 
   await expect(page.getByText("No commits yet")).toBeVisible();
   await expect(page.getByText("Commits made on main show up here.")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Branches:/ })).toBeDisabled();
-  await expect(page.getByTestId("view-options")).toBeDisabled();
+  // View opens: the graph's options are off, the window's (the status bar) are not.
+  await expect(page.getByTestId("view-options")).toBeEnabled();
   await expect(page.getByTestId("view-options")).toHaveAttribute("title", /no commits/i);
+  await page.getByTestId("view-options").click();
+  const popover = page.getByRole("dialog", { name: "View" });
+  await expect(popover.getByRole("checkbox", { name: "Tags" })).toBeDisabled();
+  await expect(popover.getByRole("checkbox", { name: "Status bar" })).toBeEnabled();
+  await expect(popover.getByRole("checkbox", { name: "Status bar" })).toBeFocused();
+  await popover.getByRole("checkbox", { name: "Status bar" }).click();
+  await expect(page.getByTestId("status-bar")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Search commits" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Search commits" })).toHaveAttribute("title", /no commits/i);
   await expect(page.getByRole("button", { name: "Refresh" })).toBeEnabled();

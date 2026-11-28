@@ -2337,3 +2337,25 @@ async fn an_older_per_repository_base_is_not_every_branchs() {
     assert_eq!(prefs["prBases"], json!({}));
     assert!(prefs.get("prBase").is_none(), "{prefs}");
 }
+
+#[tokio::test]
+async fn drafts_are_kept_in_the_config_folder_across_a_restart_and_go_when_emptied() {
+    let h = harness().await;
+    assert_eq!(h.call("drafts", json!({})).await, json!({}));
+    h.call("set_draft", json!({"key": "commit:/w/octo", "text": "Half a message"})).await;
+    h.call("set_draft", json!({"key": "pr:/w/octo:feature/x", "text": "{\"title\":\"T\",\"body\":\"B\"}"}))
+        .await;
+    assert!(h.config.path().join("drafts.json").is_file());
+    let again = Core::new(h.config.path().to_path_buf(), None, Arc::new(RecordingSink::default()))
+        .await
+        .unwrap();
+    let all = again.dispatch("drafts", json!({})).await.unwrap();
+    assert_eq!(all["commit:/w/octo"], "Half a message");
+    again
+        .dispatch("set_draft", json!({"key": "commit:/w/octo", "text": ""}))
+        .await
+        .unwrap();
+    let all = again.dispatch("drafts", json!({})).await.unwrap();
+    assert!(all.get("commit:/w/octo").is_none());
+    assert_eq!(h.fail("set_draft", json!({"key": "", "text": "x"})).await.code, ErrorCode::BadRequest);
+}

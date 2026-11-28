@@ -80,6 +80,7 @@ a web UI that only renders what the core gives it.
 | `pr_details.rs` | Reads `gh pr view --json` and the review threads' `gh api graphql` answer leniently into a pull request's details: a state or shape it does not know reads as unknown; each thread keeps its node id and what the user may do to it (`viewerCanReply`, `viewerCanResolve`, `viewerCanUnresolve`; false when not said), and the details whether a comment can be added (not archived; locked, only with write access); comment bodies are kept as written (the UI draws them from Markdown tokens with its own elements, `src/lib/markdown.ts`, never as HTML; an image is never loaded, only its alt text drawn, or nothing when it repeats the text beside it, or the link it is all of). |
 | `watcher.rs` | Watches each repository's git directory, and the active worktree's files, debounced, so outside changes show without a manual refresh. |
 | `store.rs` | Recents, open tabs, settings and per-repository preferences in `state.json` in the app's config folder. On first start after the rename to gg it copies the state over from the old config folder once. |
+| `drafts.rs` | What the user was writing (commit messages, pull request forms, replies), by a key the UI makes of its target, in `drafts.json` in the config folder: at most 200, each cut to 64 KB, dropped after 30 days untouched, an empty one taken away; written atomically (`drafts`, `set_draft`). |
 | `mask.rs` | Hides credentials in URLs (`https://user:token@host/…`) in everything the core hands the UI: results, errors, events and the command log. |
 | `launch.rs` | Starts the user's editor, a terminal, the file manager or the browser as argument arrays, never through a shell, and never hands a repository's file to the system's default application. The browser gets only `https://` addresses: a pull request's page on the repository's GitHub host, or (a link in a comment, a check's page) any host, at most 2048 characters. |
 | `cli.rs` | Installs and removes the `gg` terminal command in a folder already on the user's `PATH`, and finds what else answers to `gg` there. |
@@ -117,8 +118,10 @@ Reads follow the same path without the queue: `get_snapshot`, `get_rows`,
 - `src/lib/state/`: per-app and per-repository state (`*.svelte.ts`), operations in flight,
   details, search, the command log, worktrees, pull requests, settings and the `gg` command.
   The Pull request tab's drafts (replies, comments) are the side panel's state
-  (`prDrafts.svelte.ts`, held by `PanelState`, in memory only); `prCompose.svelte.ts` sends
-  them as operations and loads the details again once done.
+  (`prDrafts.svelte.ts`, held by `PanelState`); `prCompose.svelte.ts` sends
+  them as operations and loads the details again once done. What the user writes (those
+  drafts, a commit message, a pull request's title and description) is kept across a quit by
+  `state/drafts.svelte.ts` through the core's `drafts` and `set_draft`.
 - `src/lib/graph/`: the virtualized graph. Rows are DOM, lanes are drawn on one canvas
   aligned with them (`lanesCanvas.ts`); `rowCache.ts` keeps a few pages of rows around the
   viewport.

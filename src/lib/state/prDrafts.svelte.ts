@@ -4,9 +4,16 @@
 // they survive switching the side panel's tabs and selecting other commits. Sending them is
 // prCompose.svelte.ts's.
 
+import { draftKey, keptDraft } from "./drafts.svelte";
+
+// What is written is kept across a quit too (drafts.svelte.ts), by the repository, pull request
+// and thread.
+
 export type Draft = {
   /** What is typed. */
   text: string;
+  /** What it is kept under across a quit (null: not kept). */
+  key: string | null;
   /** It is being sent (and the details loaded again after). */
   sending: boolean;
   /** Why the last send failed, in one line; null when it did not. */
@@ -32,12 +39,17 @@ export class PrCompose {
   private drafts = new Map<string, Draft>();
   private resolves = new Map<string, Resolving>();
 
+  /** `scope`: the repository its drafts are kept for across a quit (null: not kept). */
+  constructor(private scope: () => string | null = () => null) {}
+
   /** The draft of `thread` (null: the conversation) of pull request `number`, made on first use. */
   draft(number: number, thread: string | null): Draft {
     const key = keyOf(number, thread);
     const found = this.drafts.get(key);
     if (found) return found;
-    const made = $state<Draft>({ text: "", sending: false, error: null, logFrom: 0 });
+    const scope = this.scope();
+    const kept = scope === null ? null : draftKey.reply(scope, number, thread);
+    const made = $state<Draft>({ text: (kept && keptDraft(kept)) ?? "", key: kept, sending: false, error: null, logFrom: 0 });
     this.drafts.set(key, made);
     return made;
   }

@@ -197,8 +197,12 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   reply shows in its thread and the box is emptied. If it fails, what you wrote stays in the
   box and the reason shows under it, with Show log. Esc in a box leaves it for its thread (or
   the Comments section), what you wrote kept; the next Esc does what Esc does there (on a pull
-  request's page, back to the list). What you write is kept per thread while gg
-  runs, through the other tabs and other commits, never saved. The checks and comments
+  request's page, back to the list). What you write is kept per thread, through the other
+  tabs and other commits, and across a quit or an update (in gg's config folder,
+  `drafts.json`, never in the repository), until it is sent or you click **Discard** beside
+  it. A commit message (per worktree) and a pull request's title and description (per branch)
+  are kept the same way; one that comes back says "Kept from before gg was closed", with
+  Discard. A draft untouched for 30 days goes, and at most 200 are kept. The checks and comments
   are asked of `gh` when the tab shows the pull request, on Refresh, after the list reloads
   and after a push of the branch, and every 15 s only while a check runs, the tab shows and
   the window is in front (never more than once every 10 s per pull request). A failure keeps

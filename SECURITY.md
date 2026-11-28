@@ -50,7 +50,11 @@ gg runs git on repositories that may come from anyone, so these matter most:
   page shows, never in the background; it writes to a pull
   request (a reply, resolving a thread, a comment) and clones a repository only on the
   user's click, and keeps what it shows and what was seen only in its own config folder
-  (`pr-inbox.json`: the list, what was seen, pins, the grouping), never in a repository. Any way for it to ask a host that is not GitHub
+  (`pr-inbox.json`: the list, what was seen, pins, the grouping), never in a repository.
+  What the user was writing (a commit message, a pull request's title and description, a
+  reply or comment) is kept across a quit in the same folder (`drafts.json`: at most 200, each
+  at most 64 KB, dropped after 30 days untouched), never in a repository and never sent
+  anywhere until the user sends it. Any way for it to ask a host that is not GitHub
   (github.com, `*.ghe.com`, or a host `gh` has credentials stored for), to send a token
   anywhere, to open a page off a GitHub host as a pull request's page, to clone into a folder
   that is already there, or to write to a repository without the user asking, is in scope.

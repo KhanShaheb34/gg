@@ -322,7 +322,7 @@ export function inboxPrSource(pr: InboxPr): PrSource {
     target,
     // Its repository's own drafts (they are kept by pull request number), in memory only, as
     // the side panel's are.
-    compose: new PrCompose(),
+    compose: new PrCompose(() => key),
     showLog: () => {},
     openPage: (url) => void openWebPage("url", url),
     openLink: (url) => void openWebPage("link", url),

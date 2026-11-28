@@ -467,6 +467,10 @@ export const api = {
    * the worktree folder instead of the file), else null.
    */
   openInEditor: (repoId: number, path: string | null) => call<string | null>("open_in_editor", { repoId, path }),
+  /** The drafts kept across a quit, by key (state/drafts.svelte.ts). */
+  drafts: () => call<Record<string, string>>("drafts", {}),
+  /** Keeps `text` as the draft for `key` (empty: takes it away). */
+  setDraft: (key: string, text: string) => call<null>("set_draft", { key, text }),
   /** Shows file `path` (relative to the active worktree) in the file manager. */
   revealFile: (repoId: number, path: string) => call<string | null>("reveal_file", { repoId, path }),
   /**

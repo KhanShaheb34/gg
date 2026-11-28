@@ -34,6 +34,11 @@
   At the least window size the buttons stay in the panel: the message and what is said under
   it (an AI tool's failure) scroll in their own region when the panel is short.
 -->
+<script lang="ts" module>
+  /** Worktrees whose message came back from before gg was last closed (until it is emptied). */
+  const restoredFrom = new Set<string>();
+</script>
+
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { shortenPath, shortHash, visibleText } from "../format";
@@ -45,6 +50,7 @@
   import type { RepoView } from "../state/repo.svelte";
   import { closeCommit, commitDrafts, makeActive, openCommit, panelState } from "../state/worktrees.svelte";
   import { openFileMenu } from "../state/fileMenu";
+  import { draftKey, keepDraft, kept, keptDraft } from "../state/drafts.svelte";
   import { cancelGeneration, commitJob, generate, newRequestId } from "../state/ai.svelte";
   import type { FileEntry, HeadInfo, OpRequest } from "../types";
   import AiGenerate from "./AiGenerate.svelte";
@@ -217,10 +223,33 @@
     return () => clearTimeout(timer);
   });
 
-  // The message is kept for the worktree while the app runs.
+  // The message is kept for the worktree while the app runs, and across a quit (gg's config
+  // folder; not git's merge message left as offered). One kept from before fills an empty
+  // field once read, and says so, with Discard.
   $effect(() => {
     if (message === "") commitDrafts.delete(path);
     else commitDrafts.set(path, message);
+  });
+  let restored = $state(untrack(() => restoredFrom.has(path)));
+  $effect(() => {
+    if (!kept.loaded) return;
+    untrack(() => {
+      if (message !== "") return;
+      const was = keptDraft(draftKey.commit(path));
+      if (was === undefined) return;
+      message = was;
+      restored = true;
+      restoredFrom.add(path);
+    });
+  });
+  $effect(() => {
+    if (!kept.loaded) return;
+    const text = message;
+    keepDraft(draftKey.commit(path), text === offeredMergeMessage ? "" : text);
+    if (text === "") {
+      restored = false;
+      restoredFrom.delete(path);
+    }
   });
 
   // ---- Ticking ----
@@ -838,6 +867,12 @@
       onkeydown={onMessageKeydown}
       data-testid="commit-message"
     ></textarea>
+    {#if restored}
+      <p class="kept" data-testid="commit-kept">
+        Kept from before gg was closed.
+        <button type="button" class="mini-link" data-testid="commit-kept-discard" onclick={() => (message = "")}>Discard</button>
+      </p>
+    {/if}
     {#if aiFailure !== null && writing === null}
       <AiProblem failure={aiFailure} repoId={view.repoId} onretry={() => void writeMessage()} testid="commit-ai-problem" />
     {/if}
@@ -1290,6 +1325,12 @@
     border-radius: 3px;
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+
+  .kept {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
   }
 
   /* Locked while the tool writes: as it looks, a little quieter. */

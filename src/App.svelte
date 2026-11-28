@@ -45,6 +45,7 @@
   import { fromAppMenu, overlays } from "./lib/state/overlays.svelte";
   import { onUserPush } from "./lib/state/ops.svelte";
   import { runSync } from "./lib/state/branchSync.svelte";
+  import { loadDrafts } from "./lib/state/drafts.svelte";
   import { afterPush, forgetSuggestions, openPullRequestTab, prTabTitle, subjectOf } from "./lib/state/pullRequest.svelte";
   import { detailsBusy, prChecksOf } from "./lib/state/prDetails.svelte";
   import { repoView } from "./lib/state/repo.svelte";
@@ -235,6 +236,8 @@
 
   onMount(() => {
     void init();
+    // What was being written before gg last quit (commit messages, pull requests, replies).
+    void loadDrafts();
     // Looking for a new version of gg: once the first rows are on screen.
     const stopUpdates = initUpdates();
     const stopFocus = trackWindowFocus(window, document, windowFocusChanged);

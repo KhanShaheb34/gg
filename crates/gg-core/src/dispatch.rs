@@ -239,6 +239,15 @@ struct OpenInEditorArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetDraftArgs {
+    /// What it is for (the UI's: "commit:<worktree>", "pr:<root>:<branch>", …).
+    key: String,
+    /// What is written; empty takes the draft away.
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RevealFileArgs {
     repo_id: u32,
     /// A file of the active worktree, relative to it.
@@ -815,6 +824,12 @@ impl Core {
                     .open_in_editor(a.repo_id, a.path.as_deref(), command.as_deref())
                     .await?;
                 to_json(note)
+            }
+            "drafts" => to_json(self.drafts.all()),
+            "set_draft" => {
+                let a: SetDraftArgs = parse(cmd, args)?;
+                self.blocking(move |core| core.drafts.set(&a.key, &a.text, crate::now_ms())).await?;
+                to_json(())
             }
             "reveal_file" => {
                 let a: RevealFileArgs = parse(cmd, args)?;

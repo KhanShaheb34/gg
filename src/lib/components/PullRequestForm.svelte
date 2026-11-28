@@ -27,6 +27,7 @@
   import { copyLink } from "../state/prs.svelte";
   import { untrack } from "svelte";
   import { applySuggestion, defaultBranch, dropPrDraft, prDraft, prNumberOf, rememberMade, type PrFields } from "../state/pullRequest.svelte";
+  import { draftKey, keepDraft, kept, keptDraft } from "../state/drafts.svelte";
   import type { RepoView } from "../state/repo.svelte";
   import { cancelGeneration, generate, newRequestId } from "../state/ai.svelte";
   import type { OpOutcome, OpProgress, PrSuggestion } from "../types";
@@ -74,6 +75,49 @@
     if (d.base !== "" && !list.includes(d.base)) list.unshift(d.base);
     return list;
   });
+
+  // The title and description as the user wrote them, kept across a quit (never a suggestion
+  // left untouched); one kept from before fills an untouched form once read, and says so.
+  const keptKey = $derived(draftKey.pr(snap.rootPath, branch));
+  let restored = $state(false);
+  $effect(() => {
+    if (!kept.loaded) return;
+    const key = keptKey;
+    const draft = d;
+    untrack(() => {
+      if (draft.titleTouched || draft.bodyTouched) return;
+      const was = keptDraft(key);
+      if (was === undefined) return;
+      try {
+        const fields = JSON.parse(was) as { title?: unknown; body?: unknown };
+        if (typeof fields.title === "string") draft.title = fields.title;
+        if (typeof fields.body === "string") draft.body = fields.body;
+        draft.titleTouched = true;
+        draft.bodyTouched = true;
+        restored = true;
+      } catch {
+        // Not what gg keeps: left out.
+      }
+    });
+  });
+  $effect(() => {
+    if (!kept.loaded) return;
+    const touched = d.titleTouched || d.bodyTouched;
+    keepDraft(keptKey, touched && (d.title !== "" || d.body !== "") ? JSON.stringify({ title: d.title, body: d.body }) : "");
+  });
+
+  /** Throws away what was kept, back to the suggestion. */
+  function discardKept() {
+    restored = false;
+    d.titleTouched = false;
+    d.bodyTouched = false;
+    keepDraft(keptKey, "");
+    if (suggestion) applySuggestion(d, suggestion);
+    else {
+      d.title = "";
+      d.body = "";
+    }
+  }
 
   // A first guess until the suggestion comes: the default remote's default branch, if known.
   $effect(() => {
@@ -244,6 +288,7 @@
         });
       }
       dropPrDraft(root, branch);
+      keepDraft(draftKey.pr(root, branch), "");
     } catch (e) {
       if (e instanceof CoreError && (e.code === "bad_request" || e.code === "bad_name")) draft.refused = e.message;
       // Anything else was reported by runOp.
@@ -423,6 +468,12 @@
             />
           </span>
         </div>
+        {#if restored}
+          <p class="kept" data-testid="pr-kept">
+            Kept from before gg was closed.
+            <button type="button" class="kept-discard" data-testid="pr-kept-discard" onclick={discardKept}>Discard</button>
+          </p>
+        {/if}
         <input
           id="pr-title-{uid}"
           class="text-input"
@@ -563,6 +614,26 @@
 </form>
 
 <style>
+  /* A title and description kept from before gg was closed: one quiet line, with Discard. */
+  .kept {
+    margin: 0 0 4px;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+  }
+
+  .kept-discard {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font-size: var(--fs-xs);
+    font-weight: 550;
+  }
+
+  .kept-discard:hover {
+    text-decoration: underline;
+  }
+
   .pr-form {
     display: flex;
     flex-direction: column;

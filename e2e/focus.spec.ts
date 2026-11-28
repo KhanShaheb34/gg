@@ -138,3 +138,22 @@ test("a dialog never opens on a checkbox", async ({ gg }) => {
   await expect(dialog).toBeVisible();
   await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.type)).not.toBe("checkbox");
 });
+
+test("a notice reached with F6 and dismissed hands the focus on, never to nothing", async ({ gg }) => {
+  const { page } = gg;
+  await page.goto("/");
+  await open(gg, "small");
+  await page.evaluate(async () => {
+    const { toast } = await import("/src/lib/state/app.svelte.ts");
+    toast("info", "First thing");
+    toast("info", "Second thing");
+  });
+  await grid(page).focus();
+  await page.keyboard.press("F6");
+  await expect(page.getByRole("button", { name: "Dismiss notification" }).last()).toBeFocused();
+  await page.keyboard.press("Enter");
+  // The other notice has it now; dismissed too, the graph.
+  await expect(page.getByRole("button", { name: "Dismiss notification" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => focused(page)).toBe("Commits");
+});

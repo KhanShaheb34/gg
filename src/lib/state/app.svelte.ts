@@ -1,6 +1,7 @@
 // The app shell's state: open tabs, recents, settings and toasts, and the actions on them.
 // Every change to the tabs (or the active one) is saved as the session.
 
+import { tick } from "svelte";
 import { startMark } from "../perf/startMarks";
 import type { Rich } from "../notice";
 import { shortenPath } from "../format";
@@ -198,8 +199,21 @@ function reportSettingsProblem(problem: string): void {
   });
 }
 
+/**
+ * Takes notice `id` away. One that had the focus (reached with F6) hands it on, never to
+ * nothing: to the newest notice left, else to the main view (the graph, the Pull requests list).
+ */
 export function dismissToast(id: number): void {
+  const focused = typeof document === "undefined" ? null : document.activeElement;
+  const had = focused?.closest?.(`[data-toast-id="${id}"]`) != null;
   app.toasts = app.toasts.filter((t) => t.id !== id);
+  if (!had) return;
+  void tick().then(() => {
+    const now = document.activeElement;
+    if (now && now !== document.body && now.isConnected) return;
+    if (focusNewestNotice()) return;
+    document.querySelector<HTMLElement>('#repo-panel [role="grid"], [data-inbox-focus], [data-testid="inbox"]')?.focus({ preventScroll: true });
+  });
 }
 
 /**

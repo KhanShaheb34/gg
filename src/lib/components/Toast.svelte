@@ -97,7 +97,7 @@
   {#each app.toasts as toast (toast.id)}
     {@const said = shape(toast.message, toast.note)}
     {@const oneLine = { title: compact(said.title, "title"), note: compact(said.note, "note") }}
-    <div class="toast {toast.kind}" role={toast.kind === "error" ? "alert" : "status"} use:expire={toast}>
+    <div class="toast {toast.kind}" role={toast.kind === "error" ? "alert" : "status"} data-toast-id={toast.id} use:expire={toast}>
       <span class="icon" aria-hidden="true">
         {#if toast.kind === "error"}
           <svg width="16" height="16" viewBox="0 0 16 16">

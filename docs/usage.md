@@ -46,7 +46,8 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   Delete closes it. With more tabs than fit, the strip scrolls (the active tab is always in
   view) and **»** after it lists the tabs out of view with their folders.
 - In the graph: ↑/↓, Page Up/Down, Home/End select commits; Esc clears the selection.
-  Clicking a short hash copies the full one. Beside a subject, a long branch or tag name is cut
+  Clicking a short hash copies the full one; ⌘C (Ctrl+C) does too for the selected commit
+  (not while text is selected). A copy says "Copied" beside what was copied. Beside a subject, a long branch or tag name is cut
   in the middle and gives way before the subject does (never the current branch or a short
   name like `main`); past two labels the rest fold into **+k**; each tooltip has the whole name.
 - ⌘F searches subjects, authors and hashes (Enter / Shift+Enter: next / previous hit),
@@ -514,6 +515,7 @@ The same list is in the app: press **?** (⌘/ on macOS, F1 on Windows and Linux
 | ↑/↓, Page Up/Down, Home/End | Select commits in the graph |
 | Shift+F10, Menu key | The selected commit's menu (arrow keys, Enter, Esc in it) |
 | Esc | Clear the selection, close the search, a dialog, a menu or a panel |
+| ⌘C | Copy the selected commit's hash (in the graph) |
 | ⌘⇧F | Fetch from all remotes |
 | ⌘⇧↑, ⌘⇧↓ | Push the current branch (Publish one with no upstream); pull it |
 | ⌘R | Refresh (and the pull requests) |

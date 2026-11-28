@@ -507,7 +507,7 @@ for (const [prefix, width, height] of SIZES)
 
     // The routine: staging fast-forwarded, feature/login merged: the notice offers to push.
     await pick("staging", "Check out");
-    await dialog.getByRole("button", { name: "Yes", exact: true }).click();
+    await dialog.getByRole("button", { name: "Update and switch", exact: true }).click();
     await expect(grid.locator('[data-ref="staging"]').first()).toHaveClass(/current/);
     await pick("feature/login", "Merge feature/login into staging…");
     await dialog.getByRole("button", { name: "Merge", exact: true }).click();

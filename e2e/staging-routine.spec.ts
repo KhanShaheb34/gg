@@ -39,7 +39,7 @@ function remoteRef(gg: GG, rev: string): string {
 /** Checks out `staging` from its menu without fast-forwarding it: it stays 2 behind. */
 async function checkOutStagingAsIs(page: Page) {
   await pickOnLabel(page, "staging", "Check out");
-  await dialog(page).getByRole("button", { name: "No", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Switch without updating", exact: true }).click();
   await expect(label(page, "staging")).toHaveClass(/current/);
   await expect(label(page, "staging").locator(".ab")).toHaveText("↓2");
 }
@@ -64,14 +64,15 @@ test("checkout_staging_offers_fast_forward_then_merge_then_push", async ({ gg })
   // Check out: staging is behind its upstream and not ahead, so the app asks first.
   await pickOnLabel(page, "staging", "Check out");
   const ask = dialog(page);
-  await expect(ask.getByRole("heading")).toHaveText("Fast-forward 2 commits first?");
+  await expect(ask.getByRole("heading")).toHaveText("Update staging before switching to it?");
   // A dialog of words only is described by them.
   await expect(ask).toHaveAccessibleDescription(/staging is 2 commits behind origin\/staging/);
-  await expect(ask.getByRole("button", { name: "Yes", exact: true })).toBeFocused();
-  await expect(ask.getByRole("button", { name: "No", exact: true })).toBeVisible();
+  await expect(ask.getByRole("button", { name: "Update and switch", exact: true })).toBeFocused();
+  await expect(ask.getByRole("button", { name: "Switch without updating", exact: true })).toBeVisible();
   await expect(ask.getByRole("button", { name: "Cancel" })).toBeVisible();
-  await ask.getByRole("button", { name: "Yes", exact: true }).click();
-  await expect(notice(page, "Checked out staging. Fast-forwarded to origin.")).toBeVisible();
+  await ask.getByRole("button", { name: "Update and switch", exact: true }).click();
+  // Checked out: shown by the window's branch, no notice.
+  await expect(page.getByTestId("active-worktree")).toContainText("staging");
   await expect(label(page, "staging")).toHaveClass(/current/);
   await expect(label(page, "staging").locator(".ab")).toHaveText("");
   expect(gg.git("routine", "rev-parse", "staging").trim()).toBe(remoteRef(gg, "staging"));
@@ -102,7 +103,7 @@ test("the merge notice's push waits for the user, is reached from the keyboard, 
   await page.goto("/");
   await open(page, gg.repoPath("routine"));
   await pickOnLabel(page, "staging", "Check out");
-  await dialog(page).getByRole("button", { name: "Yes", exact: true }).click();
+  await dialog(page).getByRole("button", { name: "Update and switch", exact: true }).click();
   await expect(label(page, "staging")).toHaveClass(/current/);
   await pickOnLabel(page, "feature/login", "Merge feature/login into staging…");
   await dialog(page).getByRole("button", { name: "Merge", exact: true }).click();

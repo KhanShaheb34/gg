@@ -28,7 +28,9 @@
   import type { Probe } from "../perf/scrollProbe";
   import { hashMatch, needleOf, splitMatch } from "../search";
   import { api } from "../ipc";
-  import { app, toast } from "../state/app.svelte";
+  import { copyText } from "../copied";
+  import { isMac } from "../platform";
+  import { app } from "../state/app.svelte";
   import type { RepoView } from "../state/repo.svelte";
   import { clock, openPullRequest, staleSince } from "../state/prs.svelte";
   import { openCommit } from "../state/worktrees.svelte";
@@ -337,7 +339,7 @@
       return;
     }
     view.select(hit.row.hash, hit.index);
-    if (hit.row.kind !== "uncommitted" && (e.target as Element).closest(".hash")) copyHash(hit.row.hash);
+    if (hit.row.kind !== "uncommitted" && (e.target as Element).closest(".hash")) copyHash(hit.row.hash, (e.target as Element).closest(".hash"));
   }
 
   /**
@@ -362,11 +364,22 @@
     checkOutLabel(label, hit.row, view.snapshot);
   }
 
-  function copyHash(hash: string) {
-    navigator.clipboard.writeText(hash).then(
-      () => toast("info", "Copied the hash."),
-      () => toast("error", "Could not copy the hash."),
-    );
+  /** Copies `hash`, saying so beside `near` (its cell). */
+  function copyHash(hash: string, near: Element | null) {
+    void copyText(hash, "hash", near);
+  }
+
+  /**
+   * ⌘C (Ctrl+C) on the graph with a commit selected copies its hash, as a click on its hash
+   * does; not while text is selected (that copy is the text's).
+   */
+  function copySelected(): boolean {
+    const hash = view.selectedHash;
+    const sel = window.getSelection();
+    if (hash === null || (sel !== null && !sel.isCollapsed)) return false;
+    const row = scroller?.querySelector<HTMLElement>(`[role="row"][data-hash="${hash}"]`);
+    copyHash(hash, row?.querySelector(".hash") ?? row ?? scroller ?? null);
+    return true;
   }
 
   /**
@@ -597,6 +610,11 @@
     if (e.target === scroller && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
       e.preventDefault();
       void openMenuForSelection();
+      return;
+    }
+    const mod = isMac() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    if (e.target === scroller && mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "c" && copySelected()) {
+      e.preventDefault();
       return;
     }
     // Only plain keys on the grid itself: the shell's shortcuts and the splitters keep theirs.

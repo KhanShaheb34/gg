@@ -591,6 +591,21 @@ textarea.text-input {
   overflow-wrap: anywhere;
 }
 
+/* "Copied", beside what was copied, for a moment (src/lib/copied.ts). */
+.copied-flash {
+  position: fixed;
+  z-index: 80;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 18px;
+  pointer-events: none;
+  box-shadow: var(--shadow-pop);
+}
+
 /* Spinning for work in progress (an icon, or a ring). */
 @keyframes spin {
   to {

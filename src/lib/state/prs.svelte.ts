@@ -6,7 +6,7 @@
 
 import { clockTime, formatClock, relativeTime, type DateFormat } from "../format";
 import type { PrState, PullRequest } from "../types";
-import { toast } from "./app.svelte";
+import { copyText } from "../copied";
 import { openExternal } from "./editor";
 
 /** A list of pull requests older than this is shown as of when it was loaded. */
@@ -45,12 +45,6 @@ export function openPullRequest(repoId: number, pr: PullRequest): void {
 }
 
 /** Copies `url` (a pull request's, a compare page's). */
-export async function copyLink(url: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(url);
-  } catch {
-    toast("error", "Could not copy the link.");
-    return;
-  }
-  toast("info", "Copied the link.");
+export async function copyLink(url: string, near?: Element | null): Promise<void> {
+  await copyText(url, "link", near);
 }

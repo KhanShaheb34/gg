@@ -42,7 +42,12 @@ export type Toast = {
   holds?: () => boolean;
   actions?: ToastAction[];
   link?: ToastAction;
+  /** The same notice came this many times (merged into this one): shown when more than one. */
+  count?: number;
 };
+
+/** Most notices shown at once: past it, the oldest goes (one that waits for the user last). */
+export const MAX_TOASTS = 3;
 
 export const app = $state({
   tabs: [] as Tab[],
@@ -99,9 +104,39 @@ export const app = $state({
 
 let nextToastId = 1;
 
+/** What makes two notices the same one: their kind and words; one that offers something is never merged. */
+function sameAs(a: Omit<Toast, "id">, b: Omit<Toast, "id">): boolean {
+  const plain = (t: Omit<Toast, "id">) => !t.actions?.length && !t.link && !t.until && !t.holds;
+  return (
+    plain(a) &&
+    plain(b) &&
+    a.kind === b.kind &&
+    JSON.stringify([a.message, a.note ?? null, a.detail ?? null]) === JSON.stringify([b.message, b.note ?? null, b.detail ?? null])
+  );
+}
+
+/**
+ * Adds `notice`: one the same as a notice shown already takes its place, newest, counting
+ * them ("×3"), its time starting again; past MAX_TOASTS the oldest goes, a notice that waits
+ * for the user (persistent) only when every one does. Returns its id.
+ */
+function showNotice(notice: Omit<Toast, "id">): number {
+  const id = nextToastId++;
+  const same = app.toasts.find((t) => sameAs(t, notice));
+  const count = same ? (same.count ?? 1) + 1 : 1;
+  const kept = same ? app.toasts.filter((t) => t !== same) : app.toasts;
+  const next = [...kept, count > 1 ? { ...notice, id, count } : { ...notice, id }];
+  while (next.length > MAX_TOASTS) {
+    const old = next.findIndex((t) => !t.persistent);
+    next.splice(old >= 0 && old < next.length - 1 ? old : 0, 1);
+  }
+  app.toasts = next;
+  return id;
+}
+
 /** Shows a toast, a headline (with `note` under it); the Toast component dismisses it after a while. */
 export function toast(kind: ToastKind, message: Rich, note?: Rich): void {
-  app.toasts.push(note ? { id: nextToastId++, kind, message, note } : { id: nextToastId++, kind, message });
+  showNotice(note ? { kind, message, note } : { kind, message });
 }
 
 /**
@@ -119,9 +154,7 @@ export function focusNewestNotice(): boolean {
 
 /** Shows `notice`; returns its id. */
 export function notify(notice: Omit<Toast, "id">): number {
-  const id = nextToastId++;
-  app.toasts.push({ ...notice, id });
-  return id;
+  return showNotice(notice);
 }
 
 /**

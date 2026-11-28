@@ -16,6 +16,7 @@
   import { clock } from "../state/prs.svelte";
   import { api } from "../ipc";
   import { app, reportError, toast } from "../state/app.svelte";
+  import { copyText } from "../copied";
   import type { RepoView } from "../state/repo.svelte";
   import ChangedFiles from "./ChangedFiles.svelte";
   import Splitter from "./Splitter.svelte";
@@ -183,10 +184,7 @@
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed && hashEl?.contains(selection.anchorNode)) return;
     if (!hash) return;
-    navigator.clipboard.writeText(hash).then(
-      () => toast("info", "Copied the hash."),
-      () => toast("error", "Could not copy the hash."),
-    );
+    void copyText(hash, "hash", hashEl);
   }
 
   function onHashKey(e: KeyboardEvent) {

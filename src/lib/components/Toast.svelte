@@ -7,7 +7,9 @@
   inside it, holds them all. A persistent one stays until dismissed or one of its buttons is
   used; one that offers what to do next after an operation (`until`) also goes once a later
   operation runs there. Its buttons follow the text; a folded detail (git's own text) opens
-  below. F6 moves the focus to the newest one; Tab reaches the stack after the page.
+  below. F6 moves the focus to the newest one; Tab reaches the stack after the page. The same
+  notice again is one notice, newest, with how many times ("×3"); at most three show
+  (app.svelte.ts).
 -->
 <script lang="ts">
   import { homeInText, visibleText } from "../format";
@@ -118,9 +120,9 @@
       </span>
       <div class="body selectable">
         <!-- Read out as one sentence; the chips (whose cut names are painted) are for the eye. -->
-        <p class="spoken">{visibleText(homeInText(spoken(said.title, said.note), app.homeDir))}</p>
+        <p class="spoken">{visibleText(homeInText(spoken(said.title, said.note), app.homeDir))}{(toast.count ?? 1) > 1 ? ` (${toast.count} times)` : ""}</p>
         <p class="message" class:compact={oneLine.title} aria-hidden="true">
-          <NoticeText line={headline(said.title)} compact={oneLine.title} />
+          <NoticeText line={headline(said.title)} compact={oneLine.title} />{#if (toast.count ?? 1) > 1}<span class="times" data-testid="toast-count">×{toast.count}</span>{/if}
         </p>
         {#if partsOf(said.note).length > 0}
           <p class="note" class:compact={oneLine.note} class:whole={toast.persistent} aria-hidden="true"><NoticeText line={said.note} compact={oneLine.note} /></p>
@@ -261,6 +263,19 @@
     display: block;
     -webkit-line-clamp: none;
     line-clamp: none;
+  }
+
+  /* The same notice again: how many times, quietly, after its headline. */
+  .times {
+    flex: none;
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: var(--bg-hover);
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
   }
 
   .detail {

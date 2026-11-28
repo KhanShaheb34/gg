@@ -47,7 +47,10 @@ test("shows the commit: full hash, parents, author, date and the whole message",
 
   const p = panel(page);
   await expect(p).toBeVisible();
-  await expect(p.getByTestId("details-hash")).toHaveText(hash);
+  await expect(p.getByTestId("details-hash")).toHaveText(hash.slice(0, 8));
+  // One line, short; the whole hash in its tooltip and its name (and what is copied).
+  await expect(p.getByTestId("details-hash")).toHaveAttribute("title", new RegExp(hash));
+  await expect(p.getByTestId("details-hash")).toHaveAccessibleName(new RegExp(hash));
   await expect(p.getByTestId("details-parents").getByRole("button")).toHaveText([parent.slice(0, 8)]);
   await expect(p.getByTestId("details-author")).toHaveText("Ada Lovelace <ada@example.com>");
   await expect(p.getByTestId("details-committer")).toHaveCount(0); // same as the author
@@ -144,7 +147,7 @@ test("clicking a parent selects that commit and scrolls to it", async ({ gg }) =
 
   await panel(page).getByTestId("details-parents").getByRole("button", { name: parent.slice(0, 8) }).click();
   await expect(selectedRow(page).locator(".subject")).toHaveText("Initial import");
-  await expect(panel(page).getByTestId("details-hash")).toHaveText(parent);
+  await expect(panel(page).getByTestId("details-hash")).toHaveText(parent.slice(0, 8));
   await expect(panel(page).getByTestId("details-parents")).toHaveText(/root commit/);
 });
 
@@ -155,7 +158,9 @@ test("the hash is copied when clicked", async ({ gg, context }) => {
   await open(page, gg.repoPath("details"));
   await rowWith(page, "Main work").click();
   await panel(page).getByTestId("details-hash").click();
-  await expect(page.getByRole("status").filter({ hasText: "Copied the hash" })).toBeVisible();
+  // Said beside it, not in a notice.
+  await expect(page.getByTestId("copied")).toHaveText("Copied");
+  await expect(page.locator("[data-notices] .toast")).toHaveCount(0);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(hashOf(gg, "Main work"));
 });
 
@@ -175,11 +180,11 @@ test("clicking through rows quickly ends on the last one clicked, however late t
   for (const line of hashes) await rowWith(page, line.split("\t")[1]).click();
 
   const p = panel(page);
-  await expect(p.getByTestId("details-hash")).toHaveText(lastHash);
+  await expect(p.getByTestId("details-hash")).toHaveText(lastHash.slice(0, 8));
   await expect(p.getByTestId("details-message")).toHaveText(lastSubject);
   await expect(p.getByTestId("details-files-count")).toHaveText("1 file changed");
   await page.waitForTimeout(1200); // the late answers arrive
-  await expect(p.getByTestId("details-hash")).toHaveText(lastHash);
+  await expect(p.getByTestId("details-hash")).toHaveText(lastHash.slice(0, 8));
   await expect(p.getByTestId("details-message")).toHaveText(lastSubject);
 });
 

@@ -404,7 +404,8 @@ test("several branches with pull requests on one commit: the ones folded into +k
   const more = row.locator('[data-slot="more"]');
   await expect(more).toBeVisible();
   await expect(row.locator("button.pr-chip:not([hidden])").first()).toBeVisible();
-  await expect.poll(async () => ((await more.getAttribute("title")) ?? "").match(/pull request #\d+/g)?.length ?? 0).toBe(2);
+  // Past two labels the rest fold: the current one shown, three pull requests in the tooltip.
+  await expect.poll(async () => ((await more.getAttribute("title")) ?? "").match(/pull request #\d+/g)?.length ?? 0).toBe(3);
   // The markers shown are not cut off by the cell.
   for (const chipEl of await row.locator("button.pr-chip:not([hidden])").all()) {
     const box = (await chipEl.boundingBox())!;
@@ -616,7 +617,8 @@ test("a pull request's view: state, number, the title in full, base ← head, Op
   await view.getByRole("button", { name: "Open in browser" }).click();
   await expect.poll(() => gg.launches().some((l) => l.includes("https://github.com/octo/cat/pull/31"))).toBe(true);
   await view.getByRole("button", { name: "Copy link" }).click();
-  await expect(notice(page, "Copied the link")).toBeVisible();
+  // Said beside the button, not in a notice.
+  await expect(page.getByTestId("copied")).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("https://github.com/octo/cat/pull/31");
 
   // Refresh: the toolbar's refresh of the pull requests, busy while it runs.

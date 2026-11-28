@@ -63,7 +63,9 @@ test("check out a commit: HEAD moves there, detached, and reset then names HEAD"
   const hash = gg.git("small", "rev-parse", "HEAD~3").trim(); // "Add part 17"
   await pickOnRow(page, "Add part 17", "Check out this commit");
 
-  await expect(notice(page, `Checked out ${short(hash)}. HEAD is detached`)).toBeVisible();
+  // Checked out: the window says HEAD is detached; no notice besides.
+  await expect(page.getByTestId("active-worktree")).toContainText("(detached)");
+  await expect(notices(page)).toHaveCount(0);
   expect(gg.git("small", "rev-parse", "HEAD").trim()).toBe(hash);
   const row = rowOf(page, "Add part 17");
   await expect(row.locator('[data-ref="HEAD"]')).toBeVisible();

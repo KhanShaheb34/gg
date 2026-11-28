@@ -167,7 +167,7 @@
             />
           </svg>
         </button>
-        <button class="icon-btn small" type="button" aria-label="Copy link" title="Copy link" data-testid="pr-copy" onclick={() => void copyLink(pr.url)}>
+        <button class="icon-btn small" type="button" aria-label="Copy link" title="Copy link" data-testid="pr-copy" onclick={(e) => void copyLink(pr.url, e.currentTarget)}>
           <!-- Two links of a chain: a link. -->
           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
             <path

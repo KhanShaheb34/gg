@@ -410,7 +410,7 @@
 
   .files {
     /* Six rows and a bit; past that it scrolls, fading at the bottom edge (never more than a quarter of the window). */
-    max-height: min(151px, 25vh);
+    max-height: min(163px, 25vh);
     overflow-y: auto;
     padding: 4px 0;
     list-style: none;
@@ -419,7 +419,7 @@
 
   /* With a panel open below the graph: three rows and a bit. */
   .files-wrap.compact .files {
-    max-height: 85px;
+    max-height: 91px;
   }
 
   .files-wrap.more .files {
@@ -427,11 +427,12 @@
     mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
   }
 
+  /* 24 px apart, so each file's name takes the pointer over 24 px without taking its neighbour's. */
   .file-row {
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 22px;
+    height: 24px;
     padding: 0 12px 0 9px;
   }
 
@@ -465,10 +466,13 @@
     color: var(--text-muted);
   }
 
+  /* 24 px tall to the pointer, drawn as an 18 px line: the padding the margin takes back (it
+     cuts its own overflow, so a hit area drawn outside it would be cut too). */
   .file {
     flex: 0 1 auto;
     min-width: 0;
-    padding: 0 2px;
+    margin: -3px 0;
+    padding: 3px 2px;
     border: none;
     border-radius: 3px;
     background: none;

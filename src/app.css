@@ -32,17 +32,26 @@
   --border-strong: #c9cbd4;
   --text: #1b1d24;
   --text-muted: #5b5f6e;
-  --text-faint: #6e7280;
+  /* At least 4.5:1 on every surface it sits on: the page, the chrome, a selected row. */
+  --text-faint: #646876;
+  /* An unticked box, a radio, a field's edge: 3:1 against what is around it. */
+  --control-border: #868a97;
 
   --accent: #0a7c6c;
   --accent-hover: #086b5d;
   --accent-contrast: #ffffff;
-  --focus-ring: rgba(10, 124, 108, 0.55);
-  --danger-focus-ring: rgba(196, 49, 47, 0.55);
+  /* Opaque: 3:1 against the page, the chrome and a raised surface. */
+  --focus-ring: #0a7c6c;
+  --danger-focus-ring: #c4312f;
   --danger: #c4312f;
   --warning: #a35f00;
   --success: #2a7d3c;
   --info: #2563eb;
+  /* A file's status letter on its own 13% tint (and a hovered row): 4.5:1. */
+  --badge-success: #236932;
+  --badge-warning: #864e00;
+  --badge-danger: #a92a28;
+  --badge-info: #1f53c5;
 
   /* Search: hit rows are tinted; matches are marked, the current hit (selected) more strongly. */
   --hit-row: rgba(214, 150, 0, 0.075);
@@ -93,17 +102,22 @@
   --border-strong: #3a3d47;
   --text: #e7e8ec;
   --text-muted: #a3a7b4;
-  --text-faint: #878b99;
+  --text-faint: #9498a6;
+  --control-border: #6b6f7c;
 
   --accent: #3ccbb4;
   --accent-hover: #5ad8c3;
   --accent-contrast: #062521;
-  --focus-ring: rgba(60, 203, 180, 0.6);
-  --danger-focus-ring: rgba(255, 107, 102, 0.6);
+  --focus-ring: #3ccbb4;
+  --danger-focus-ring: #ff6b66;
   --danger: #ff6b66;
   --warning: #f0b232;
   --success: #5cc97a;
   --info: #6b9bff;
+  --badge-success: #5cc97a;
+  --badge-warning: #f0b232;
+  --badge-danger: #ff6b66;
+  --badge-info: #6b9bff;
 
   --hit-row: rgba(240, 178, 50, 0.07);
   --hit-mark: #c99a3c;
@@ -252,6 +266,21 @@ button {
   display: block;
 }
 
+/* A small control's hit area made at least 24 × 24 px, centred on it: its glyph, its look and
+   the layout stay as they are (the side panel's 22 px buttons, a tab's close, a notice's
+   dismiss, the search arrows…). */
+.hit-24,
+.icon-btn.small {
+  position: relative;
+}
+
+.hit-24::after,
+.icon-btn.small::after {
+  content: "";
+  position: absolute;
+  inset: min(0px, calc((100% - 24px) / 2));
+}
+
 /* Checkbox drawn to match the themes: a rounded box, accent-filled with a tick when on. */
 .checkbox {
   appearance: none;
@@ -262,7 +291,7 @@ button {
   width: 14px;
   height: 14px;
   margin: 0;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: 4px;
   background: var(--field-bg);
   transition: background-color 80ms linear, border-color 80ms linear;
@@ -330,7 +359,7 @@ button {
   width: 100%;
   height: 30px;
   padding: 0 9px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius);
   background: var(--field-bg);
   color: var(--text);
@@ -485,7 +514,7 @@ textarea.text-input {
   width: 14px;
   height: 14px;
   margin: 2px 0 0;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control-border);
   border-radius: 50%;
   background: var(--field-bg);
   transition: background-color 80ms linear, border-color 80ms linear;

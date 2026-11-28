@@ -413,20 +413,20 @@
   }
 
   .s-A {
-    color: var(--success);
+    color: var(--badge-success);
   }
 
   .s-M,
   .s-T {
-    color: var(--warning);
+    color: var(--badge-warning);
   }
 
   .s-D {
-    color: var(--danger);
+    color: var(--badge-danger);
   }
 
   .s-R,
   .s-C {
-    color: var(--info);
+    color: var(--badge-info);
   }
 </style>

@@ -445,7 +445,7 @@
     <div class="query" class:refused={problem !== null}>
       {#if step.kind !== "list"}
         <button
-          class="back"
+          class="back hit-24"
           aria-label="Back"
           title="Back (Esc)"
           tabindex="-1"

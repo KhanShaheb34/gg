@@ -1066,22 +1066,22 @@
 
   /* The details panel's file colours (ChangedFiles): A green, M amber, D red, R blue. */
   .s-A {
-    color: var(--success);
+    color: var(--badge-success);
   }
 
   .s-M,
   .s-T {
-    color: var(--warning);
+    color: var(--badge-warning);
   }
 
   .s-D,
   .s-U {
-    color: var(--danger);
+    color: var(--badge-danger);
   }
 
   .s-R,
   .s-C {
-    color: var(--info);
+    color: var(--badge-info);
   }
 
   .s-N {
@@ -1155,9 +1155,9 @@
     gap: 6px;
     min-height: 56px;
     overflow-y: auto;
-    /* Room for the field's focus ring inside the scroller. */
-    margin: -4px;
-    padding: 4px;
+    /* Room inside the scroller for the field's focus ring and the AI button's hit area. */
+    margin: -6px;
+    padding: 6px;
   }
 
   .footer {

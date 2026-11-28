@@ -159,21 +159,21 @@
 
   /* The app's file colours (ChangedFiles, the commit list above): A green, M amber, D red, R blue. */
   .s-A {
-    color: var(--success);
+    color: var(--badge-success);
   }
 
   .s-M,
   .s-T {
-    color: var(--warning);
+    color: var(--badge-warning);
   }
 
   .s-D {
-    color: var(--danger);
+    color: var(--badge-danger);
   }
 
   .s-R,
   .s-C {
-    color: var(--info);
+    color: var(--badge-info);
   }
 
   .more {

@@ -196,7 +196,7 @@
             <MiddleText class="name" text={tab.name} keep={8} title={null} />
           </button>
           <button
-            class="close"
+            class="close hit-24"
             tabindex="-1"
             aria-hidden="true"
             title="Close ({isMac() ? '⌘W' : 'Ctrl+W'})"

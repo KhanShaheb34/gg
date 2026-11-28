@@ -123,6 +123,17 @@
     font-size: var(--fs-xs);
   }
 
+  /* 24 px tall to the pointer, as drawn 20: a little above and below each segment. */
+  .section-head :global(.segment) {
+    position: relative;
+  }
+
+  .section-head :global(.segment)::after {
+    content: "";
+    position: absolute;
+    inset: -2px 0;
+  }
+
   .title {
     flex: none;
     color: var(--text);

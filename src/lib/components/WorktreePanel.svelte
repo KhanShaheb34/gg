@@ -310,7 +310,7 @@
                 {:else if n > 0 || (wt.status?.conflicted ?? 0) > 0}
                   <!-- The changes, a button: their commit panel. -->
                   <button
-                    class="changes"
+                    class="changes hit-24"
                     class:conflicts={(wt.status?.conflicted ?? 0) > 0}
                     tabindex="-1"
                     title="{changesText(wt)}. Commit…"

@@ -101,7 +101,7 @@
           {#if timing}<span class="timing">{timing}</span>{/if}
           {#if c.url}
             <button
-              class="icon-btn page"
+              class="icon-btn page hit-24"
               type="button"
               aria-label="Open {c.name} in the browser"
               title="Open in the browser: {c.url}"

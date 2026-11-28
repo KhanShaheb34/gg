@@ -109,7 +109,7 @@
     {#if at}<span class="time" title={at.title}>{at.text}</span>{/if}
     <span class="spacer"></span>
     <button
-      class="icon-btn page"
+      class="icon-btn page hit-24"
       type="button"
       aria-label="Open on GitHub"
       title="Open on GitHub"

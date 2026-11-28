@@ -166,7 +166,7 @@
           {/if}
         {/if}
       </div>
-      <button class="dismiss" aria-label="Dismiss notification" onclick={() => dismissToast(toast.id)}>
+      <button class="dismiss hit-24" aria-label="Dismiss notification" onclick={() => dismissToast(toast.id)}>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <path d="M2 2l6 6M8 2L2 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
         </svg>

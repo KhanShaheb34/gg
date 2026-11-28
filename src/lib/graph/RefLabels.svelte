@@ -249,7 +249,6 @@
     border-left: 1px solid color-mix(in srgb, var(--c) 34%, transparent);
     font-style: italic;
     font-weight: 500;
-    opacity: 0.85;
   }
 
   .current .remotes {

@@ -65,8 +65,8 @@ describe("prTooltip", () => {
 });
 
 describe("opening", () => {
-  it("a pull request opens at the address the core gave, through open_external", () => {
-    openPullRequest(1, pullRequest());
+  it("a pull request opens in the browser at the address the core gave, through open_external", () => {
+    openPullRequest(1, pullRequest(), true);
     expect(api.openExternal).toHaveBeenCalledWith(1, { target: "url", url: "https://github.com/octo/cat/pull/12" });
   });
 });

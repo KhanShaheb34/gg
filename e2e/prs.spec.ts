@@ -94,9 +94,9 @@ test("open pull requests are marked on their branches and worktrees; a marker op
 
   await expect(chip(page, 12)).toBeVisible();
   await expect(chip(page, 12)).toHaveText("#12");
-  await expect(chip(page, 12)).toHaveAttribute("title", "#12 Add the login form\nmain ← feature/login");
+  await expect(chip(page, 12)).toHaveAttribute("title", /^#12 Add the login form\nmain ← feature\/login\nClick: open it in gg · (⌘|Ctrl\+)click: in the browser$/);
   await expect(chip(page, 13)).toHaveClass(/draft/);
-  await expect(chip(page, 13)).toHaveAttribute("title", `#13 Index the search\nmain ← ${SEARCH}\nDraft`);
+  await expect(chip(page, 13)).toHaveAttribute("title", new RegExp(`^#13 Index the search\\nmain ← ${SEARCH.replaceAll("/", "\\/")}\\nDraft\\n`));
   // The marker sits right after its branch's label.
   const after = await label(page, "feature/login").evaluate((el) => (el.nextElementSibling as HTMLElement).dataset.pr);
   expect(after).toBe("12");
@@ -107,9 +107,10 @@ test("open pull requests are marked on their branches and worktrees; a marker op
   await expect(wt.locator("button.pr-chip")).toHaveText("#12");
   await expect(wt).toHaveAttribute("aria-label", /pull request #12/);
 
-  // Clicked: the page opens (recorded, never started), the row is not selected.
+  // ⌘-clicked: its page in the browser (recorded, never started), the row not selected. (A
+  // plain click opens gg's own page: below.)
   const selected = await grid(page).locator('[role="row"][aria-selected="true"]').count();
-  await chip(page, 12).click();
+  await chip(page, 12).click({ modifiers: ["ControlOrMeta"] });
   await expect.poll(() => gg.launches().some((l) => l.includes("https://github.com/octo/cat/pull/12"))).toBe(true);
   expect(await grid(page).locator('[role="row"][aria-selected="true"]').count()).toBe(selected);
   await expect(page.getByRole("region", { name: /commit details/i })).toHaveCount(0);
@@ -414,8 +415,26 @@ test("several branches with pull requests on one commit: the ones folded into +k
   }
   // A click opens it and leaves the focus where it was (the grid).
   await grid(page).focus();
-  await row.locator("button.pr-chip:not([hidden])").first().click();
+  await row.locator("button.pr-chip:not([hidden])").first().click({ modifiers: ["ControlOrMeta"] });
   await expect(grid(page)).toBeFocused();
+});
+
+test("a marker opens gg's own page of its pull request, as the Pull requests page does; back returns to the repository", async ({ gg }) => {
+  const { page } = gg;
+  await openListed(gg, [pr(12, "feature/login", "Add the login form")]);
+  await expect(chip(page, 12)).toBeVisible();
+  const launched = gg.launches().length;
+  await chip(page, 12).click();
+  await expect(page.getByTestId("inbox-pr-page")).toBeVisible();
+  await expect(page.getByTestId("pr-view-title")).toHaveText("Add the login form");
+  await expect(page.getByTestId("inbox-pr-repo")).toHaveText("octo/cat");
+  // Its details read by its repository's name.
+  await expect.poll(() => gg.gh.calls().some((c) => c[0] === "pr" && c[1] === "view" && c[2] === "12" && c.includes("octo/cat"))).toBe(true);
+  expect(gg.launches().length).toBe(launched);
+  // ⌘⇧I: back where the window was.
+  await page.keyboard.press("ControlOrMeta+Shift+I");
+  await expect(page.getByTestId("inbox-pr-page")).toHaveCount(0);
+  await expect(grid(page)).toBeVisible();
 });
 
 test("the branch a menu asked for: named at the top, back to the current branch with its button; the worktree menu asks too", async ({ gg }) => {

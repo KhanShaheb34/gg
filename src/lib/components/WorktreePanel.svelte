@@ -297,7 +297,7 @@
               {#if wt.branch !== null}
                 <MiddleText class="name" text={wt.branch} />
                 {#if wt.pr}
-                  <PrChip pr={wt.pr} stale={prStale} onOpen={(pr) => openPullRequest(view.repoId, pr)} />
+                  <PrChip pr={wt.pr} stale={prStale} onOpen={(pr, inBrowser) => openPullRequest(view.repoId, pr, inBrowser)} />
                 {/if}
               {:else}
                 <span class="name detached" title="Detached HEAD"

@@ -12,6 +12,7 @@
 
 import { api } from "../ipc";
 import { inboxKey, layoutOf, shownPrs, type Toggle, type Unfolded } from "../inbox";
+import { prRepoOf } from "../prDetails";
 import type { InboxGroupBy, InboxPr, InboxRepoMatch, PrFiles, PrInbox, PullRequest } from "../types";
 import { activate, app, reportError, toast } from "./app.svelte";
 import { openWebPage } from "./editor";
@@ -233,6 +234,49 @@ export function showInboxPr(pr: InboxPr): void {
     if (listed) listed.activity = "none";
   }
   api.prInboxSeen(pr.key).catch(() => {});
+}
+
+/**
+ * Shows gg's own page of `pr`, a pull request of an open repository's (its marker in the graph
+ * or on a worktree's row): as the Pull requests page has it when it lists it, else made from
+ * what the marker knows (its details are read when the page shows). False when its page's
+ * address does not name a repository (the caller opens the browser then).
+ */
+export function openPrPage(pr: PullRequest): boolean {
+  const repo = prRepoOf(pr.url);
+  if (!repo || repo.number !== pr.number) return false;
+  const key = `${repo.host}/${repo.owner}/${repo.name}#${repo.number}`.toLowerCase();
+  const listed = inbox.data?.prs.find((p) => p.key === key);
+  const made: InboxPr = listed ?? {
+    key,
+    group: "mine",
+    host: repo.host,
+    owner: repo.owner,
+    name: repo.name,
+    number: pr.number,
+    title: pr.title,
+    url: pr.url,
+    draft: pr.state === "draft",
+    head: pr.head,
+    base: pr.base,
+    headRepo: null,
+    cross: false,
+    author: null,
+    updatedAtMs: null,
+    checks: "none",
+    review: "none",
+    mentioned: false,
+    assigned: false,
+    activity: "none",
+    state: "open",
+    conflict: false,
+    details: false,
+    pinned: inbox.data?.pins.includes(key) ?? false,
+    listed: false,
+  };
+  openInbox();
+  showInboxPr(made);
+  return true;
 }
 
 /** Back from a pull request's page to the list (Escape, ⌘[ or ⌘←); ⌘] or ⌘→ goes forward to it again. */

@@ -128,7 +128,7 @@
 
   /** The repository its page is on: its files are read there. */
   const repo = $derived(prRepoOf(pr.url));
-  const filesRef = $derived(repo ? { ...repo, key: `${repo.host}/${repo.owner}/${repo.name}#${repo.number}` } : null);
+  const filesRef = $derived(repo ? { ...repo, key: `${repo.host}/${repo.owner}/${repo.name}#${repo.number}`.toLowerCase() } : null);
 
   const openLink = (url: string) => source.openLink(url);
   const openPage = (url: string) => source.openPage(url);

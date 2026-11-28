@@ -233,11 +233,12 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   branch with no pull request, other than the default branch, the tab shows by itself,
   without taking the focus (turn this off in Settings › Pull requests). Open pull requests
   show as markers beside their branches and worktrees, loaded with each fetch (at most once
-  a minute). What gg asks `gh`: `gh pr list` for the open pull requests (and a branch's,
+  a minute); a marker opens gg's own page of the pull request, as the Pull requests page does
+  (⌘-click, Ctrl-click elsewhere, opens it in the browser). What gg asks `gh`: `gh pr list` for the open pull requests (and a branch's,
   with `--head`), `gh repo view` for the default branch, `gh pr create` for a new one, `gh
   auth token --hostname` whether a host other than github.com is GitHub (its answer never
   read), `gh pr view <number> --json …` for one's
-  merge status, checks, comments and reviews, and `gh api graphql` with one read-only query
+  description, merge status, checks, comments and reviews, and `gh api graphql` with one read-only query
   for its review threads (and what you may do to each); each names the repository. Only when
   you click Reply, Resolve, Unresolve or Comment: `gh api graphql --input -` for a reply (the
   query and your text sent to `gh` as JSON on its input), `gh api graphql -f query=… -f

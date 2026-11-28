@@ -2,13 +2,14 @@
   The marker of a branch's open pull request: "#123" with the pull-request mark, after the
   branch's label in the graph and on its worktree's row. A draft is hollow and quiet; a marker
   from a list that may be out of date (older than 10 minutes, or the last reload failed) is
-  dimmed and its tooltip says as of when. A button: it opens the pull request in the browser,
-  and its click never reaches the row (no selection, no double-click action), nor takes the
+  dimmed and its tooltip says as of when. A button: it opens gg's own page of the pull request
+  (as the Pull requests page does; ⌘-click or Ctrl-click, the browser), and its click never reaches the row (no selection, no double-click action), nor takes the
   focus from where it is. Out of the Tab order, like the rows' other small buttons: the row's
   menu has "Open pull request #N".
   Always there, hidden without a pull request, so a recycled graph row only changes it.
 -->
 <script lang="ts">
+  import { isMac } from "../platform";
   import { prTooltip } from "../state/prs.svelte";
   import type { PullRequest } from "../types";
 
@@ -16,7 +17,8 @@
     pr: PullRequest | null;
     /** "as of 14:05" when the list it comes from may be out of date. */
     stale: string | null;
-    onOpen: (pr: PullRequest) => void;
+    /** `inBrowser`: a ⌘-click (Ctrl elsewhere), for the browser. */
+    onOpen: (pr: PullRequest, inBrowser: boolean) => void;
   };
 
   let { pr, stale, onOpen }: Props = $props();
@@ -29,12 +31,12 @@
   class:stale={stale !== null}
   hidden={!pr}
   tabindex="-1"
-  title={pr ? prTooltip(pr, stale) : undefined}
+  title={pr ? `${prTooltip(pr, stale)}\nClick: open it in gg · ${isMac() ? "⌘" : "Ctrl+"}click: in the browser` : undefined}
   aria-label={pr ? `Open ${pr.state === "draft" ? "draft " : ""}pull request #${pr.number}: ${pr.title}` : undefined}
   data-pr={pr?.number}
   onclick={(e) => {
     e.stopPropagation();
-    if (pr) onOpen(pr);
+    if (pr) onOpen(pr, isMac() ? e.metaKey : e.ctrlKey);
   }}
   ondblclick={(e) => e.stopPropagation()}
   onpointerdown={(e) => e.stopPropagation()}

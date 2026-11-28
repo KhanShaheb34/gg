@@ -47,7 +47,7 @@
     homeDir: string | null;
     /** "as of 14:05" when the pull-request markers may be out of date. */
     prStale?: string | null;
-    onOpenPr?: (pr: PullRequest) => void;
+    onOpenPr?: (pr: PullRequest, inBrowser: boolean) => void;
   };
 
   let { labels, detachedHead, detachedWorktrees, homeDir, prStale = null, onOpenPr = () => {} }: Props = $props();

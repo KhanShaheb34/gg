@@ -759,7 +759,7 @@
                 detachedWorktrees={otherDetached(r)}
                 homeDir={app.homeDir}
                 {prStale}
-                onOpenPr={(pr) => openPullRequest(view.repoId, pr)}
+                onOpenPr={(pr, inBrowser) => openPullRequest(view.repoId, pr, inBrowser)}
               />
               <span class="subject"
                 ><span>{subj ? subj[0] : r ? subjectOf(r) : ""}</span><mark>{subj ? subj[1] : ""}</mark><span

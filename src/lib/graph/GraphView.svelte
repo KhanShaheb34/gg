@@ -903,10 +903,11 @@
     padding-left: 8px;
   }
 
-  /* Gives way first: the labels (and their pull-request markers) keep their room. */
+  /* Gives way first, down to a readable width: then the labels (cut in the middle, the current
+     branch and short names last) give way to it. */
   .subject {
     flex: 1 1000 auto;
-    min-width: 0;
+    min-width: min(12em, 40%);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;

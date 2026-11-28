@@ -43,9 +43,12 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
     under it, and leaves everything as typed for another try.
 - ⌘1…⌘8 go to a tab, ⌘9 to the last one, Ctrl+Tab / Ctrl+Shift+Tab to the next or previous
   one; ⌘W closes the tab (with no tab open, the window). On a focused tab, ←/→ move and
-  Delete closes it.
+  Delete closes it. With more tabs than fit, the strip scrolls (the active tab is always in
+  view) and **»** after it lists the tabs out of view with their folders.
 - In the graph: ↑/↓, Page Up/Down, Home/End select commits; Esc clears the selection.
-  Clicking a short hash copies the full one.
+  Clicking a short hash copies the full one. Beside a subject, a long branch or tag name is cut
+  in the middle and gives way before the subject does (never the current branch or a short
+  name like `main`); past two labels the rest fold into **+k**; each tooltip has the whole name.
 - ⌘F searches subjects, authors and hashes (Enter / Shift+Enter: next / previous hit),
   ⌘⇧F fetches from all remotes, ⌘R re-reads the repository. On Windows and Linux, Ctrl
   stands for ⌘.

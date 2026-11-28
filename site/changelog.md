@@ -17,6 +17,17 @@ as the rest of the site does. Anything else stops the script with the line it is
 the newest entry here is not the version in public/latest.json.
 -->
 
+## 0.5.4 (2026-11-28)
+
+A Pull requests page: every open pull request that involves you, across all your repositories, in one place.
+
+### What changed
+
+- **Pull requests page.** The new icon at the left of the tab bar (or ⇧⌘I) lists the open pull requests you wrote, were asked to review, or are assigned to, across every repository, read through the GitHub CLI you already use. Each row's icon carries its state: red for failing checks, a conflict or changes requested, amber while checks run, green when they pass, muted for a draft.
+- **Organise it your way.** Group by role, repository or status (what needs attention comes first). Pull requests not updated for a month fold away at the end. Pin one to keep it at the top (**P**), and open one in the browser from its row (**O**).
+- **A pull request's own page.** Open one to see its checks, reviews and comments, reply and resolve threads, and see the files it changes, whichever branch you are on. From there, go to its repository in gg, check out its branch, or clone the repository if you do not have it yet. ⌘[ goes back to the list and ⌘] forward again.
+- The page keeps its place while gg runs, loads from what it read last time, and says plainly when the GitHub CLI is missing, signed out, rate limited or offline.
+
 ## 0.5.3 (2026-11-27)
 
 Commit messages and pull request text written by the AI tool you already use, shorter toasts, and a fix for graph lines that could go missing.

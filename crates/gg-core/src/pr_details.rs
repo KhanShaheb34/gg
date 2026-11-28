@@ -690,8 +690,15 @@ mod tests {
         assert_eq!(d.created_at_ms, Some(1_795_524_379_000));
         // None of it said: nothing, not a failure.
         let d = assemble(view(r#"{"number":8}"#), Ok(Threads::default()), 1);
-        assert_eq!((d.body.as_str(), d.author, d.created_at_ms), ("", None, None));
-        assert!(VIEW_FIELDS.contains("body") && VIEW_FIELDS.contains("author") && VIEW_FIELDS.contains("createdAt"));
+        assert_eq!(
+            (d.body.as_str(), d.author, d.created_at_ms),
+            ("", None, None)
+        );
+        assert!(
+            VIEW_FIELDS.contains("body")
+                && VIEW_FIELDS.contains("author")
+                && VIEW_FIELDS.contains("createdAt")
+        );
     }
 
     #[test]

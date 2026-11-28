@@ -117,7 +117,8 @@ impl Drafts {
         Self::trim_map(&mut data);
         if let Err(e) = self.write(&data) {
             *data = before;
-            return Err(CoreError::new(ErrorCode::Io, "Could not keep the draft").with_detail(e.to_string()));
+            return Err(CoreError::new(ErrorCode::Io, "Could not keep the draft")
+                .with_detail(e.to_string()));
         }
         Ok(())
     }
@@ -150,7 +151,9 @@ impl Drafts {
             };
         }
         let json = serde_json::to_vec(data).map_err(std::io::Error::other)?;
-        let tmp = self.dir.join(format!("{FILE_NAME}.{}.tmp", std::process::id()));
+        let tmp = self
+            .dir
+            .join(format!("{FILE_NAME}.{}.tmp", std::process::id()));
         let written = (|| {
             let mut file = fs::File::create(&tmp)?;
             file.write_all(&json)?;
@@ -164,7 +167,9 @@ impl Drafts {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Entry>> {
-        self.data.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -179,13 +184,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = Drafts::load(dir.path(), NOW);
         d.set("commit:/w/octo", "Half a message", NOW).unwrap();
-        d.set("reply:github.com/octo/cat#31:T1", "Half a reply", NOW).unwrap();
+        d.set("reply:github.com/octo/cat#31:T1", "Half a reply", NOW)
+            .unwrap();
         let again = Drafts::load(dir.path(), NOW + 1000);
-        assert_eq!(again.all().get("commit:/w/octo").map(String::as_str), Some("Half a message"));
+        assert_eq!(
+            again.all().get("commit:/w/octo").map(String::as_str),
+            Some("Half a message")
+        );
         again.set("commit:/w/octo", "", NOW + 2000).unwrap();
         let third = Drafts::load(dir.path(), NOW + 3000);
         assert_eq!(third.all().len(), 1);
-        third.set("reply:github.com/octo/cat#31:T1", "", NOW + 4000).unwrap();
+        third
+            .set("reply:github.com/octo/cat#31:T1", "", NOW + 4000)
+            .unwrap();
         assert!(!dir.path().join(FILE_NAME).exists(), "no drafts: no file");
     }
 

@@ -828,7 +828,8 @@ impl Core {
             "drafts" => to_json(self.drafts.all()),
             "set_draft" => {
                 let a: SetDraftArgs = parse(cmd, args)?;
-                self.blocking(move |core| core.drafts.set(&a.key, &a.text, crate::now_ms())).await?;
+                self.blocking(move |core| core.drafts.set(&a.key, &a.text, crate::now_ms()))
+                    .await?;
                 to_json(())
             }
             "reveal_file" => {

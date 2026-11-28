@@ -912,7 +912,9 @@ async fn reveal_file_shows_a_file_of_the_worktree_and_nothing_outside_it() {
     let launched = h.m.launches();
     assert_eq!(launched.len(), 1);
     let root = dunce::canonicalize(repo.path()).unwrap();
-    let shown = launched[0].iter().any(|a| a.contains("inner.txt") || a == &root.join("dir").display().to_string());
+    let shown = launched[0]
+        .iter()
+        .any(|a| a.contains("inner.txt") || a == &root.join("dir").display().to_string());
     assert!(shown, "{launched:?}");
 }
 

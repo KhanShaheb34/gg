@@ -319,14 +319,9 @@
     opacity: 1;
   }
 
+  /* Still when motion is reduced (app.css). */
   .spin {
     animation: spin 0.8s linear infinite;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .spin {
-      animation-duration: 2.4s;
-    }
   }
 
   /* Fixed over the window (see `position`): no scrolling panel clips it. */

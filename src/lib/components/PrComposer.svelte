@@ -73,9 +73,13 @@
       e.preventDefault();
       send();
     } else if (e.key === "Escape") {
-      // Leaves the box (the draft stays); the panel is not closed by it.
+      // Leaves the box for its thread (or the Comments section), the draft kept; the panel or
+      // page is not closed by it: the next Escape, from there, does what it does there.
       e.stopPropagation();
-      field?.blur();
+      e.preventDefault();
+      const home = field?.closest<HTMLElement>("[data-composer-home]");
+      if (home) home.focus({ preventScroll: true });
+      else field?.blur();
     }
   }
 </script>

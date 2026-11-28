@@ -38,7 +38,8 @@
   const shown = $derived(filterComments(details.comments, chosen.filter));
 </script>
 
-<section class="comments" aria-label="Comments" data-testid="pr-comments">
+<!-- tabindex -1: Escape in the comment box puts the focus here (PrComposer). -->
+<section class="comments" aria-label="Comments" tabindex="-1" data-composer-home data-testid="pr-comments">
   <div class="section-head">
     <span class="title">Comments</span>
     <span class="count" data-testid="pr-comments-count">{counts.all + details.commentsOmitted}</span>

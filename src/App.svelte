@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import CommandLog from "./lib/components/CommandLog.svelte";
   import CommitDetails from "./lib/components/CommitDetails.svelte";
   import ConflictBanner from "./lib/components/ConflictBanner.svelte";
@@ -157,6 +157,36 @@
       }
     }
   }
+
+  /**
+   * Whatever took the focus away as the window's main view changed (a tab's view replaced by
+   * another, the Pull requests page opened or left, a tab closed), it never stays on nothing:
+   * the main view takes it, so the keys go on working: the graph, or the Pull requests page
+   * (a pull request's page, else the list, else the page). Not while a dialog or menu has it.
+   */
+  function rescueFocus() {
+    const now = document.activeElement;
+    if (now !== null && now !== document.body) return;
+    if (overlays.dialogs.length > 0 || overlays.menu) return;
+    const pick = (...selectors: string[]) => {
+      for (const s of selectors) {
+        const el = document.querySelector<HTMLElement>(s);
+        if (el) return el;
+      }
+      return null;
+    };
+    const target = app.inboxOpen
+      ? pick('[data-testid="inbox-pr-scroll"]', "[data-inbox-focus]", '[data-testid="inbox"]')
+      : pick('#repo-panel [role="grid"]');
+    target?.focus({ preventScroll: true });
+  }
+
+  $effect(() => {
+    void app.activeRepoId;
+    void app.inboxOpen;
+    void app.tabs.length;
+    void tick().then(() => requestAnimationFrame(rescueFocus));
+  });
 
   /** Shows the side panel's Worktrees tab with the focus in its list (the header's worktree count). */
   function showWorktrees() {

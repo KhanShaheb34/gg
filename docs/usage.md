@@ -186,7 +186,9 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   no comment box when the repository is archived or the conversation locked to you. Once
   `gh` has it, the checks and comments are loaded again (what was shown stays meanwhile), the
   reply shows in its thread and the box is emptied. If it fails, what you wrote stays in the
-  box and the reason shows under it, with Show log. What you write is kept per thread while gg
+  box and the reason shows under it, with Show log. Esc in a box leaves it for its thread (or
+  the Comments section), what you wrote kept; the next Esc does what Esc does there (on a pull
+  request's page, back to the list). What you write is kept per thread while gg
   runs, through the other tabs and other commits, never saved. The checks and comments
   are asked of `gh` when the tab shows the pull request, on Refresh, after the list reloads
   and after a push of the branch, and every 15 s only while a check runs, the tab shows and
@@ -317,7 +319,7 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   removed, the count and totals in the header), read with `gh api --paginate
   repos/<owner>/<name>/pulls/<number>/files` (every page; GitHub lists 3,000 at most, and the
   section says so when there are more). It folds like Checks; closed when there are more than
-  50. Esc, ⌘[ or ⌘← (Ctrl on Windows and Linux; not ⌘← in a text field, where it moves the
+  50. The page opens with the focus on itself, so ↑/↓, Page Up/Down and Space scroll it. Esc, ⌘[ or ⌘← (Ctrl on Windows and Linux; not ⌘← in a text field, where it moves the
   caret), or the **‹** at the top, goes back to the list where you were; ⌘] or ⌘→ goes forward
   again to the pull request you just left. Its pin is an icon beside the other buttons. The page
   keeps its place while gg runs: going to the repository (or its worktree) and back to the

@@ -234,8 +234,9 @@
   function onKeydown(e: KeyboardEvent) {
     if (!overlays.menu || levels.length === 0 || overlays.dialog) return;
     if (e.metaKey || e.ctrlKey || e.altKey) {
-      // A shortcut: the menu goes, the shortcut does what it does.
-      closeMenu(false);
+      // A shortcut: the menu goes, the focus back where it was (never on nothing), and the
+      // shortcut does what it does from there.
+      closeMenu(true);
       return;
     }
     e.stopPropagation();

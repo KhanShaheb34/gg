@@ -71,9 +71,11 @@
     });
   });
 
-  let back: HTMLButtonElement | undefined = $state();
+  // Opened, the focus goes to the page itself (its scrolling region): the arrows and Page
+  // Up/Down scroll it, Tab reaches Back first, and Space does not go back by itself.
+  let scroller: HTMLDivElement | undefined = $state();
   onMount(() => {
-    void tick().then(() => back?.focus({ preventScroll: true }));
+    void tick().then(() => scroller?.focus({ preventScroll: true }));
   });
 
   function onKeydown(e: KeyboardEvent) {
@@ -101,7 +103,6 @@
     <button
       class="back"
       type="button"
-      bind:this={back}
       onclick={backToList}
       aria-label="Back to pull requests"
       title="Back to pull requests (Esc, {BACK_KEYS})"
@@ -156,7 +157,8 @@
     </div>
     </div>
   </header>
-  <div class="scroll" data-testid="inbox-pr-scroll">
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div class="scroll" tabindex="-1" role="region" aria-label="Pull request #{pr.number}" bind:this={scroller} data-testid="inbox-pr-scroll">
     <div class="column">
       {#key pr.key}
         <PullRequestView {source} pr={shown} {stale} ended={pr.state === "open" ? null : pr.state}>
@@ -287,6 +289,11 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+  }
+
+  /* The page itself has the focus (to scroll it from the keyboard): no ring around it all. */
+  .scroll:focus-visible {
+    outline: none;
   }
 
   /* As wide as reads well; the view inside lays itself out by this width. */

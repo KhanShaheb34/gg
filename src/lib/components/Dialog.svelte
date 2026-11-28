@@ -123,11 +123,13 @@
   onMount(() => {
     const before = document.activeElement;
     wordsOnly = box.querySelector("input, select, textarea") === null;
-    // A marked field first (a list matches in document order, so it is asked for alone).
+    // A marked field first (a list matches in document order, so it is asked for alone). Never
+    // a checkbox: Space out of habit, then Enter, would flip an option (delete the branch too,
+    // the tag on the remote) and confirm it; such a dialog opens on its button.
     const field =
       box.querySelector<HTMLElement>("[data-autofocus]") ??
       box.querySelector<HTMLElement>(
-        "input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled])",
+        "input:not([disabled]):not([type=hidden]):not([type=checkbox]), select:not([disabled]), textarea:not([disabled])",
       );
     const first = field ?? (danger || !valid ? cancelButton : primaryButton);
     first.focus();

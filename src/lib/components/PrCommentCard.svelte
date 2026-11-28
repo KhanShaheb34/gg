@@ -148,8 +148,11 @@
   </li>
 {/snippet}
 
+<!-- tabindex -1: Escape in its reply box puts the focus here (PrComposer). -->
 <article
   class="card"
+  tabindex="-1"
+  data-composer-home
   class:bot={comment.isBot}
   class:resolved={comment.thread?.resolved}
   aria-label="{comment.kind === 'thread' ? 'Code comment' : comment.kind === 'review' ? 'Review' : 'Comment'} by {comment.author}"

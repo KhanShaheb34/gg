@@ -608,3 +608,36 @@ test("a stash's file in its details: against the commit it was made on", async (
   await page.keyboard.press("Escape");
   await expect(view(page)).toBeHidden();
 });
+
+test("the keys follow the file the view shows, however it came to show it; F6 from the view's own buttons goes on to the side panel", async ({ gg }) => {
+  const { page } = gg;
+  await page.goto("/");
+  await open(page, gg.repoPath("diffs"));
+  await commitTab(page);
+  await file(page, "big.txt").locator(".path").click();
+  await page.getByTestId("diff-next").click();
+  await expect(view(page)).toHaveAttribute("data-path", "crlf.txt");
+  await files(page).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(view(page)).toHaveAttribute("data-path", "docs/notes.md");
+
+  // F6 from Wrap: the view is the main region, its header too.
+  await page.getByTestId("diff-wrap").focus();
+  await page.keyboard.press("F6");
+  await expect(page.getByTestId("commit-message")).toBeFocused();
+  await page.keyboard.press("Escape");
+
+  // Committed on branch: the same.
+  await open(page, gg.repoPath("branchfiles"));
+  await page.keyboard.press("ControlOrMeta+k");
+  const list = page.getByTestId("branch-files-list");
+  await expect(list).toBeVisible();
+  const paths = await list.locator('[role="option"]').evaluateAll((rows) => rows.map((r) => r.getAttribute("data-path")!));
+  expect(paths.length).toBeGreaterThanOrEqual(3);
+  await list.locator(`[data-path="${paths[0]}"]`).click();
+  await page.getByTestId("diff-next").click();
+  await expect(view(page)).toHaveAttribute("data-path", paths[1]);
+  await list.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(view(page)).toHaveAttribute("data-path", paths[2]);
+});

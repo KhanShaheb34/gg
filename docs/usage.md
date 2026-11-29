@@ -167,8 +167,9 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   would record, an untracked file every line added), a commit's files in its details (against
   its first parent, said quietly for a merge; a root commit against nothing; a stash, a commit
   in the graph, too), Committed on branch (over the branch's own commits), a pull request's
-  Files changed (from the lines GitHub gives with the list, followed when it is read again; it
-  leaves out those of large or binary files, a renamed one's too, and the view says so), and a file row's menu (**Show changes**, first). The
+  Files changed (from the lines GitHub gives with the list, followed when it is read again;
+  GitHub omits the lines of large or binary files, and can omit a renamed file's, and the view
+  says when it did; a rename with no changed line says that instead), and a file row's menu (**Show changes**, first). The
   file's row is marked as the current one. The header has its status letter, its path (cut in
   the middle; a rename as old → new), the lines added and removed, the previous and next file
   of its list (**[** and **]**), Copy path, Open in editor, **Wrap** (long lines wrap instead of

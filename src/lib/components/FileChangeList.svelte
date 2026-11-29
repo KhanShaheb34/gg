@@ -41,6 +41,12 @@
   const uid = Math.random().toString(36).slice(2, 8);
   /** The row the keys are on (-1: none yet). */
   let active = $state(-1);
+  // While this list's file is shown, the keys are on it, however it came to be shown (the
+  // view's previous and next, a menu, the list read again); otherwise they move on their own.
+  $effect(() => {
+    const at = current === null ? -1 : files.findIndex((f) => f.path === current);
+    if (at >= 0) active = at;
+  });
   let list: HTMLUListElement | undefined = $state();
 
   function menuAt(row: HTMLElement, at: { x: number; y: number }, keyboard: boolean) {

@@ -155,11 +155,17 @@
     );
     const regions = [graph, notice, panel];
     const focused = document.activeElement;
+    // The main region is all of the diff while one shows (its header's buttons too), else the graph.
+    const mainRegion = graph?.closest<HTMLElement>('[data-testid="diff-view"]') ?? graph;
     const at = regions.findIndex(
       (el, i) =>
         el !== null &&
         focused !== null &&
-        (i === 1 ? !!focused.closest("[data-notices]") : i === 2 ? !!focused.closest('[data-region="side-panel"]') : el.contains(focused)),
+        (i === 1
+          ? !!focused.closest("[data-notices]")
+          : i === 2
+            ? !!focused.closest('[data-region="side-panel"]')
+            : (mainRegion?.contains(focused) ?? false)),
     );
     if (at < 0) {
       if (!focusNewestNotice()) graph?.focus();

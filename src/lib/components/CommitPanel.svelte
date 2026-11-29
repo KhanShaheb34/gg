@@ -312,6 +312,12 @@
   let height = $state(0);
   /** The row the keys are on. */
   let cursor = $state(0);
+  // While this list's file is shown, the keys are on it, however it came to be shown (the
+  // view's previous and next, a menu, the list read again).
+  $effect(() => {
+    const at = current === null ? -1 : (files?.findIndex((f) => f.path === current) ?? -1);
+    if (at >= 0) cursor = at;
+  });
   const uid = Math.random().toString(36).slice(2, 8);
 
   /** Each row's top, and the list's height. */

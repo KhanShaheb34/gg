@@ -450,11 +450,12 @@ pub(crate) fn parse_patch(out: &[u8]) -> Vec<Section> {
                     s.old_path
                         .get_or_insert_with(|| p.strip_prefix("a/").unwrap_or(&p).to_owned());
                 }
-            } else if let Some(p) = line.strip_prefix(b"+++ ") {
-                if p != b"/dev/null" && s.path.is_empty() {
-                    let p = unquote(p);
-                    s.path = p.strip_prefix("b/").unwrap_or(&p).to_owned();
-                }
+            } else if let Some(p) = line.strip_prefix(b"+++ ")
+                && p != b"/dev/null"
+                && s.path.is_empty()
+            {
+                let p = unquote(p);
+                s.path = p.strip_prefix("b/").unwrap_or(&p).to_owned();
             }
             i += 1;
         }
@@ -602,7 +603,7 @@ fn header_paths(rest: &[u8]) -> (Option<String>, Option<String>) {
         return (Some(strip(a, "a/")), Some(strip(b, "b/")));
     }
     let n = rest.len();
-    if n >= 5 && (n - 5) % 2 == 0 {
+    if n >= 5 && (n - 5).is_multiple_of(2) {
         let half = (n - 5) / 2;
         let (a, b) = (&rest[2..2 + half], &rest[5 + half..]);
         if rest.starts_with(b"a/") && &rest[2 + half..5 + half] == b" b/" && a == b {

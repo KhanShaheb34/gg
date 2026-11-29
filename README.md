@@ -167,6 +167,15 @@ branch's own commits change since it left its base (the pull request's base, els
 branch it was created from, as the pull request form offers it): each file with its folder,
 lines added and removed, and its status.
 
+**A file's changes.** Click a file (its name: the box ticks it) in the Commit tab, a commit's
+details, Committed on branch or a pull request's Files changed, and its diff takes the
+graph's place: line numbers before and after, + and − lines tinted, the changed part of a line
+marked, hunks with the function they are in. Click the next file in the list and the diff
+follows (or **[** and **]**; **N** and **P** for the next and previous hunk; Esc closes it and
+the graph is as it was). It is read-only, has no syntax colouring, scrolls 50,000 lines
+smoothly, wraps long lines if you like, and copies just the lines' text. A file in the Commit
+tab is read again as it changes on disk.
+
 **Generate with AI.** The sparkle beside the message (or ⌘G in it) writes a commit message
 from the files you tick, and beside a pull request's title it writes the title and
 description from the branch's commits and changes. It uses the AI command-line tool you

@@ -176,3 +176,50 @@ for (const theme of ["light", "dark"] as const) {
     await shoot(page, "state-stale", theme);
   });
 }
+
+for (const theme of ["light", "dark"] as const) {
+  test(`the Pull requests page's comment counts, ${theme}`, async ({ gg }) => {
+    const { page } = gg;
+    await page.emulateMedia({ colorScheme: theme });
+    // Counts of 0, 3, 47 and 1200 beside the review chips (and none), one pinned, one old.
+    const DAY = 24 * 60;
+    replyInbox(gg, {
+      mine: [
+        { ...MIX.mine[0], totalComments: 3 },
+        { ...MIX.mine[1], totalComments: 0 },
+      ],
+      review: [
+        { ...MIX.review[0], totalComments: 1200 },
+        { ...MIX.review[1], totalComments: 47 },
+        { ...MIX.review[2], totalComments: 0 },
+        { number: 44, repo: "hub/dog", title: "Rework how the settings file is read, cached, watched for changes and written back so two windows never overwrite each other", author: "mia", checks: "PENDING", review: "CHANGES_REQUESTED", totalComments: 47, minutesAgo: 3 },
+      ],
+      mentioned: [{ ...MIX.mentioned[0], totalComments: 3 }],
+      assigned: [{ ...MIX.assigned[0], totalComments: 0 }, { number: 8, repo: "hub/dog", title: "Try the new parser behind a flag", author: "mia", minutesAgo: 40 * DAY, totalComments: 12 }],
+    });
+    await page.goto("/");
+    await page.getByTestId("inbox-button").click();
+    await expect(page.getByTestId("inbox-comments").first()).toBeVisible();
+    const owl = page.locator('[data-testid="inbox-pr"][data-key="github.com/hub/owl#7"]');
+    await owl.hover();
+    await owl.getByTestId("inbox-pin").click();
+    await page.locator('[data-testid="inbox-group"][data-group="older"]').click();
+    await shoot(page, "comments", theme);
+    // A row pointed at: its buttons beside the count.
+    await page.locator('[data-testid="inbox-pr"][data-key="github.com/hub/dog#42"]').hover();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(OUT, `inbox-comments-hover-${theme}.png`), animations: "disabled" });
+    await page.getByTestId("inbox-group-by").getByRole("radio", { name: "Repository" }).click();
+    await shoot(page, "comments-by-repository", theme);
+    await page.getByTestId("inbox-group-by").getByRole("radio", { name: "Status" }).click();
+    await shoot(page, "comments-by-status", theme);
+    await page.getByTestId("inbox-group-by").getByRole("radio", { name: "Role" }).click();
+    // The window's smallest.
+    await page.setViewportSize({ width: 800, height: 500 });
+    await shoot(page, "comments-small", theme);
+    await page.locator('[data-testid="inbox-pr"][data-key="github.com/hub/dog#44"]').hover();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(OUT, `inbox-comments-small-hover-${theme}.png`), animations: "disabled" });
+    await page.setViewportSize({ width: 1180, height: 760 });
+  });
+}

@@ -4,7 +4,8 @@
   one row: its state (open, a draft muted, merged or closed for a pinned one gone from the lists)
   as an icon in a column of its own, with a dot on it when something happened since it was last
   opened in gg (its title then bolder); its title, its repository and number, who opened it and
-  when it changed, its checks and its review decision, and a pin on hover, focus or selection.
+  when it changed, its checks and its review decision, how many comments it has (none: nothing
+  shown), and a pin on hover, focus or selection.
   Rows are fixed in height and only those in view (and a few screens around) are drawn, so
   hundreds scroll as smoothly as ten. The list scrolls the page's whole width: its scroll bar
   is at the window's edge; the rows are centred within it.
@@ -17,7 +18,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { relativeTime } from "../format";
-  import { involvedWhy, itemKey, lookOf, moveTo, reviewOf, ROW_H, visibleRange, HEAD_H, type InboxRow, type Item, type Toggle } from "../inbox";
+  import { commentsOf, involvedWhy, itemKey, lookOf, moveTo, reviewOf, ROW_H, visibleRange, HEAD_H, type InboxRow, type Item, type Toggle } from "../inbox";
   import { clock, copyLink } from "../state/prs.svelte";
   import { inbox, openInBrowser } from "../state/inbox.svelte";
   import { openMenu } from "../state/overlays.svelte";
@@ -264,6 +265,7 @@
         {@const review = reviewOf(pr.review)}
         {@const why = involvedWhy(pr)}
         {@const changed = when(pr.updatedAtMs)}
+        {@const comments = commentsOf(pr.comments)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div
           class="row"
@@ -274,7 +276,7 @@
           id="inbox-item-{row.index}"
           tabindex="-1"
           aria-selected={lit && row.index === at}
-          aria-label="{pr.title}, {pr.owner}/{pr.name} #{pr.number}, {look.label}{review && pr.review !== 'changes_requested' ? `, ${review.text}` : ''}{pr.activity === 'new'
+          aria-label="{pr.title}, {pr.owner}/{pr.name} #{pr.number}, {look.label}{review && pr.review !== 'changes_requested' ? `, ${review.text}` : ''}{comments ? `, ${comments.label}` : ''}{pr.activity === 'new'
             ? ', new'
             : pr.activity === 'updated'
               ? ', new activity'
@@ -324,6 +326,25 @@
                 <span class="long">{review.text}</span><span class="short">{review.short}</span>
               </span>
             {/if}
+            <!-- Its comments (GitHub's count: conversation and review), always in sight when it has
+                 any, nothing for none. A slot of its own, as wide as "999+" on every row, so the
+                 counts line up down the list and nothing moves when the buttons after it show. -->
+            <span class="comments" data-testid="inbox-comments-slot">
+              {#if comments}
+                <span class="comment-count" role="img" aria-label={comments.label} title={comments.label} data-testid="inbox-comments" data-count={pr.comments}>
+                  <svg width="13" height="13" viewBox="0 0 12 12" aria-hidden="true">
+                    <path
+                      d="M2.6 2.2h6.8a1.1 1.1 0 0 1 1.1 1.1v4a1.1 1.1 0 0 1-1.1 1.1H5.6L3.5 10.1V8.4h-.9a1.1 1.1 0 0 1-1.1-1.1v-4a1.1 1.1 0 0 1 1.1-1.1Z"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.15"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                  <span class="comment-n">{comments.text}</span>
+                </span>
+              {/if}
+            </span>
             <!-- Open in browser, then the pin: on hover or selection (the pin always on a pinned one);
                  their room kept either way, so nothing beside them moves. Mouse only (O and P from
                  the keyboard): a click keeps the list's focus and selection. -->
@@ -598,6 +619,32 @@
 
   .short {
     display: none;
+  }
+
+  /* The comment count's slot: as wide as the bubble and "999+" whatever it holds (or none),
+     the count against its right edge, its digits all one width. */
+  .comments {
+    display: flex;
+    justify-content: flex-end;
+    flex: none;
+    width: calc(13px + 4px + 4.4ch);
+    font-size: var(--fs-sm);
+  }
+
+  .comment-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .comment-count svg {
+    flex: none;
+    /* The bubble's body sits on the digits' middle (its tail hangs below). */
+    margin-top: 1px;
   }
 
   /* A repository's name as it is written (case matters): not the groups' small capitals. */

@@ -66,6 +66,7 @@ pub struct SettingsPatch {
     /// A full path; `Some(None)` (JSON `null`), or a blank one, goes back to the platform's.
     #[serde(default, deserialize_with = "present")]
     pub clone_dir: Option<Option<String>>,
+    pub diff_wrap: Option<bool>,
 }
 
 /// A change to [`RepoPrefs`]: only the fields present are changed.
@@ -441,6 +442,9 @@ impl Store {
             if let Some(open) = patch.open_pr_tab_after_push {
                 data.settings.open_pr_tab_after_push = open;
             }
+            if let Some(wrap) = patch.diff_wrap {
+                data.settings.diff_wrap = wrap;
+            }
             if let Some(tool) = patch.ai_tool {
                 data.settings.ai_tool = tool;
             }
@@ -633,6 +637,7 @@ impl StoreData {
                 ai_pr_prompt: field(settings, "aiPrPrompt"),
                 ai_notice_seen: list(settings, "aiNoticeSeen"),
                 clone_dir: field(settings, "cloneDir"),
+                diff_wrap: field(settings, "diffWrap").unwrap_or(defaults.diff_wrap),
             },
             repo_prefs,
         })
@@ -689,6 +694,7 @@ impl StoreData {
                     "aiPrPrompt",
                     "aiNoticeSeen",
                     "cloneDir",
+                    "diffWrap",
                 ],
             )
             || lost_prefs
@@ -1732,6 +1738,37 @@ mod tests {
         let edited = Store::load(config.path()).settings();
         assert_eq!(edited.clone_dir, None);
         assert_eq!(edited.theme, Theme::Dark);
+    }
+
+    /// The diff view's wrap: off by default, turned on and kept across a reload; a value that is
+    /// not a boolean reads as off; reset to defaults turns it off.
+    #[test]
+    fn diff_wrap_is_off_by_default_and_kept() {
+        let config = tempfile::tempdir().unwrap();
+        let store = Store::load(config.path());
+        assert!(!store.settings().diff_wrap);
+        let s = store
+            .update_settings(patch(serde_json::json!({ "diffWrap": true })))
+            .unwrap();
+        assert!(s.diff_wrap);
+        assert!(Store::load(config.path()).settings().diff_wrap);
+        assert!(
+            serde_json::from_value::<SettingsPatch>(serde_json::json!({"diffWrap": "yes"}))
+                .is_err()
+        );
+        fs::write(
+            config.path().join("state.json"),
+            r#"{"settings": {"diffWrap": 1, "theme": "dark"}}"#,
+        )
+        .unwrap();
+        let edited = Store::load(config.path()).settings();
+        assert!(!edited.diff_wrap);
+        assert_eq!(edited.theme, Theme::Dark);
+        let store = Store::load(config.path());
+        store
+            .update_settings(patch(serde_json::json!({ "diffWrap": true })))
+            .unwrap();
+        assert!(!store.restore_default_settings().unwrap().diff_wrap);
     }
 
     /// Showing the Pull request tab after a push: on by default, turned off and on, kept

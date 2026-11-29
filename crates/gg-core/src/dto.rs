@@ -1218,6 +1218,8 @@ pub struct Settings {
     /// The folder the Clone dialog clones into by default (a full path); `None` is the
     /// platform's (`AppState::clone_dir_default`). Made only when a clone goes there.
     pub clone_dir: Option<String>,
+    /// Whether the diff view wraps long lines (off: they scroll sideways).
+    pub diff_wrap: bool,
 }
 
 /// A command-line AI tool gg can run for "Generate with AI" (see [`crate::ai`]). Serialized
@@ -1390,6 +1392,7 @@ impl Default for Settings {
             ai_pr_prompt: None,
             ai_notice_seen: Vec::new(),
             clone_dir: None,
+            diff_wrap: false,
         }
     }
 }
@@ -2345,7 +2348,7 @@ mod tests {
                              "terminalCommand": null, "worktreePattern": "../{repo}.worktrees/{branch}",
                              "dateFormat": "standard", "checkForUpdates": true,
                              "openPrTabAfterPush": true, "aiTool": "auto", "aiModels": {}, "aiCommitPrompt": null, "aiPrPrompt": null, "aiNoticeSeen": [],
-                             "cloneDir": null},
+                             "cloneDir": null, "diffWrap": false},
                 "launchPath": "/l",
                 "homeDir": "/h",
                 "cloneDirDefault": "/h/Developer",
@@ -2772,6 +2775,102 @@ mod tests {
                 status
             );
         }
+    }
+
+    #[test]
+    fn file_diff_shape() {
+        let d = FileDiff {
+            path: "b.txt".into(),
+            old_path: Some("a.txt".into()),
+            status: EntryStatus::R,
+            old_mode: Some("100644".into()),
+            new_mode: Some("100644".into()),
+            similarity: Some(90),
+            additions: 1,
+            deletions: 0,
+            conflicted: false,
+            body: DiffBody::Text {
+                hunks: vec![DiffHunk {
+                    old_start: 1,
+                    old_lines: 1,
+                    new_start: 1,
+                    new_lines: 2,
+                    header: "fn x()".into(),
+                    lines: vec![
+                        DiffLine {
+                            kind: DiffLineKind::Context,
+                            old: Some(1),
+                            new: Some(1),
+                            text: "a".into(),
+                            cr: false,
+                        },
+                        DiffLine {
+                            kind: DiffLineKind::Add,
+                            old: None,
+                            new: Some(2),
+                            text: "b".into(),
+                            cr: true,
+                        },
+                    ],
+                }],
+                truncated: false,
+            },
+        };
+        let v = serde_json::to_value(&d).unwrap();
+        assert_eq!(
+            v,
+            json!({"path": "b.txt", "oldPath": "a.txt", "status": "R", "oldMode": "100644",
+                   "newMode": "100644", "similarity": 90, "additions": 1, "deletions": 0,
+                   "conflicted": false,
+                   "body": {"kind": "text", "truncated": false, "hunks": [
+                       {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 2, "header": "fn x()",
+                        "lines": [{"kind": "context", "old": 1, "new": 1, "text": "a"},
+                                  {"kind": "add", "old": null, "new": 2, "text": "b", "cr": true}]}]}})
+        );
+        assert_eq!(serde_json::from_value::<FileDiff>(v).unwrap(), d);
+        for (body, json) in [
+            (DiffBody::Binary, json!({"kind": "binary"})),
+            (
+                DiffBody::TooLarge {
+                    size: Some(9),
+                    can_show: true,
+                },
+                json!({"kind": "tooLarge", "size": 9, "canShow": true}),
+            ),
+            (DiffBody::NoText, json!({"kind": "noText"})),
+            (
+                DiffBody::Submodule {
+                    old: None,
+                    new: Some("c".into()),
+                },
+                json!({"kind": "submodule", "old": null, "new": "c"}),
+            ),
+            (DiffBody::Unchanged, json!({"kind": "unchanged"})),
+            (DiffBody::Missing, json!({"kind": "missing"})),
+            (DiffBody::NotGiven, json!({"kind": "notGiven"})),
+        ] {
+            assert_eq!(serde_json::to_value(&body).unwrap(), json);
+        }
+        assert_eq!(
+            serde_json::from_value::<DiffSource>(
+                json!({"kind": "worktree", "worktree": "/r", "untracked": true})
+            )
+            .unwrap(),
+            DiffSource::Worktree {
+                worktree: "/r".into(),
+                untracked: true
+            }
+        );
+        assert_eq!(
+            serde_json::from_value::<DiffSource>(
+                json!({"kind": "commits", "from": null, "to": "c"})
+            )
+            .unwrap(),
+            DiffSource::Commits {
+                from: None,
+                to: "c".into()
+            }
+        );
     }
 
     #[test]

@@ -167,8 +167,8 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   would record, an untracked file every line added), a commit's files in its details (against
   its first parent, said quietly for a merge; a root commit against nothing; a stash, a commit
   in the graph, too), Committed on branch (over the branch's own commits), a pull request's
-  Files changed (from the lines GitHub gives with the list; it leaves out those of large or
-  binary files, and the view says so), and a file row's menu (**Show changes**, first). The
+  Files changed (from the lines GitHub gives with the list, followed when it is read again; it
+  leaves out those of large or binary files, a renamed one's too, and the view says so), and a file row's menu (**Show changes**, first). The
   file's row is marked as the current one. The header has its status letter, its path (cut in
   the middle; a rename as old → new), the lines added and removed, the previous and next file
   of its list (**[** and **]**), Copy path, Open in editor, **Wrap** (long lines wrap instead of
@@ -180,11 +180,14 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   function git names; **N** and **P** go to the next and previous one. Text can be selected;
   ⌘C copies the lines' own text, without numbers or markers (⌘A, every line). There is no
   syntax colouring. A binary file, one too large to show at once (with its size, and **Show
-  anyway**), one with no line changed (a rename, a mode, an empty file), a submodule moved, a
+  anyway**), one with no line changed (a rename, a mode, an empty file), a file made a link (both
+  sides shown), a submodule moved, a
   file with conflicts (the working tree's lines, with git's markers), and one with no changes
   any more (committed, put back: in the Commit tab the next file takes its place) each say so
   in a line. A Commit tab file is read again when it changes on disk or the repository moves,
-  the view staying where it was. Closing returns to the graph as it was; each repository tab
+  the view staying where it was (a read that fails then says so over the lines, with Retry).
+  An untracked file is read only inside its worktree: a folder on its way that is a link is
+  refused, and a file that is a link shows its target. Closing returns to the graph as it was; each repository tab
   keeps its own, while you are on another. gg runs git for it with none of the repository's
   programs (no external diff, text conversion, filter or pager) and writes nothing into it.
 - The **Pull request** tab (⌘⇧P) needs `gh`, signed in. It is about one local branch: the

@@ -7,9 +7,8 @@
 
 mod common;
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::path::Path;
+use std::time::Duration;
 
 use common::{TIMEOUT, harness};
 use gg_core::dto::{DiffBody, DiffLineKind, DiffSource, EntryStatus, FileDiff};
@@ -514,9 +513,10 @@ async fn odd_names_are_read_as_they_are() {
     let h = harness().await;
     let id = h.open(repo.path()).await.repo_id;
     let wt = worktree(repo.path());
-    let mut all: Vec<&str> = names.to_vec();
-    #[cfg(unix)]
-    all.push("new\nline.txt");
+    let all = names
+        .iter()
+        .copied()
+        .chain(cfg!(unix).then_some("new\nline.txt"));
     for n in all {
         let d = diff_of(&h.m, id, &wt, n, None, false).await.unwrap();
         assert_eq!(d.path, n);
@@ -599,7 +599,11 @@ async fn what_is_not_a_plain_request_is_refused() {
 }
 
 /// Every file under `dir` (the git directory) with its size and modification time.
-fn listing(dir: &Path) -> BTreeMap<PathBuf, (u64, SystemTime)> {
+#[cfg(unix)]
+fn listing(
+    dir: &Path,
+) -> std::collections::BTreeMap<std::path::PathBuf, (u64, std::time::SystemTime)> {
+    use std::collections::BTreeMap;
     let mut out = BTreeMap::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {

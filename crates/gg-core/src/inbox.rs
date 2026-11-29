@@ -47,11 +47,12 @@ isCrossRepository repository{owner{login} name} headRepository{owner{login} name
 
 /// The details' query (`GgInboxDetails`): for pull requests by node id (`$ids`, at most
 /// [`DETAILS_BATCH`]), their state, draft, whether they conflict with their base, review
-/// decision, checks on their head commit, and
-/// what their activity is told by (the latest comment's and review's author, the counts, the
-/// head commit).
+/// decision, checks on their head commit, how many comments they have as GitHub's own list
+/// counts them (`totalCommentsCount`: conversation and review comments; a plain number, so
+/// asked here and not of the list's searches), and what their activity is told by (the latest
+/// comment's and review's author, the counts, the head commit).
 pub(crate) const DETAILS_QUERY: &str = "query GgInboxDetails($ids:[ID!]!){nodes(ids:$ids){\
-... on PullRequest{id state isDraft mergeable reviewDecision \
+... on PullRequest{id state isDraft mergeable reviewDecision totalCommentsCount \
 comments(last:1){totalCount nodes{author{login}}} reviews(last:1){totalCount nodes{author{login}}} \
 commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}}}";
 
@@ -89,6 +90,8 @@ pub(crate) struct Details {
     pub conflict: bool,
     pub checks: InboxChecks,
     pub review: ReviewDecision,
+    /// Its comments as GitHub's list counts them; `None`: the answer did not say.
+    pub comments: Option<u32>,
     pub seen: Seen,
     pub own_last_comment: bool,
     pub own_last_review: bool,
@@ -124,10 +127,21 @@ fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn count(v: &Value, key: &str) -> u32 {
-    v.get(key)
-        .and_then(|c| c.get("totalCount"))
-        .and_then(Value::as_u64)
-        .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX))
+    count_of(v.get(key).and_then(|c| c.get("totalCount"))).unwrap_or(0)
+}
+
+/// A count GitHub gave (`v`), if it is one.
+fn count_of(v: Option<&Value>) -> Option<u32> {
+    v.and_then(Value::as_u64)
+        .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+/// How many comments pull request node `node` has, as GitHub's own list counts them:
+/// `totalCommentsCount` (conversation and review comments), else, when that is missing or
+/// null, its conversation's (`comments.totalCount`); `None` when neither is said.
+fn comments_of(node: &Value) -> Option<u32> {
+    count_of(node.get("totalCommentsCount"))
+        .or_else(|| count_of(node.get("comments").and_then(|c| c.get("totalCount"))))
 }
 
 /// The login of the author of the last node of `v[key]` (`comments(last:1)`).
@@ -223,6 +237,7 @@ fn entry_of(node: &Value, host: &str, group: InboxGroup, viewer: Option<&str>) -
         activity: InboxActivity::None,
         state: InboxState::Open,
         conflict: false,
+        comments: None,
         details: false,
         pinned: false,
         listed: true,
@@ -277,6 +292,7 @@ fn details_of(node: &Value, viewer: Option<&str>) -> Option<Details> {
             .unwrap_or(false),
         checks: checks_of(rollup),
         review: review_of(text(node, "reviewDecision")),
+        comments: comments_of(node),
         seen: Seen {
             comments: count(node, "comments"),
             reviews: count(node, "reviews"),
@@ -331,6 +347,7 @@ impl Entry {
         self.pr.conflict = d.conflict;
         self.pr.checks = d.checks;
         self.pr.review = d.review;
+        self.pr.comments = d.comments;
         self.pr.details = true;
         self.seen = d.seen;
         self.own_last_comment = d.own_last_comment;
@@ -349,6 +366,7 @@ impl Entry {
         self.pr.conflict = old.pr.conflict;
         self.pr.checks = old.pr.checks;
         self.pr.review = old.pr.review;
+        self.pr.comments = old.pr.comments;
         self.pr.details = true;
         self.seen = old.seen.clone();
         self.own_last_comment = old.own_last_comment;
@@ -1443,6 +1461,132 @@ mod tests {
         assert!(parse_details(br#"{"errors":[{"message":"nope"}]}"#, None).is_err());
     }
 
+    /// The count a row shows is GitHub's own list's (`totalCommentsCount`: conversation and
+    /// review comments); without it (null, or not in the answer), the conversation's; with
+    /// neither, unknown.
+    #[test]
+    fn the_comment_count_is_github_s_with_the_conversation_s_to_fall_back_on() {
+        let with = |total: Option<Value>, comments: Option<Value>| {
+            let mut n = details_node(1, "OPEN", "SUCCESS", 3, "ada");
+            let o = n.as_object_mut().unwrap();
+            o.remove("comments");
+            if let Some(t) = total {
+                o.insert("totalCommentsCount".into(), t);
+            }
+            if let Some(c) = comments {
+                o.insert("comments".into(), c);
+            }
+            let found = parse_details(&details_answer(vec![n]), None).unwrap();
+            found[0].1.comments
+        };
+        let three = || Some(serde_json::json!({"totalCount": 3, "nodes": []}));
+        assert_eq!(with(Some(12.into()), three()), Some(12));
+        assert_eq!(with(Some(0.into()), three()), Some(0));
+        assert_eq!(with(Some(Value::Null), three()), Some(3));
+        assert_eq!(with(None, three()), Some(3));
+        assert_eq!(with(Some("many".into()), three()), Some(3));
+        assert_eq!(with(None, None), None);
+        assert_eq!(with(Some(Value::Null), Some(Value::Null)), None);
+        assert_eq!(with(Some(u64::MAX.into()), None), Some(u32::MAX));
+
+        // Listed lean: unknown until the details are read; then kept across lean lists.
+        let json = answer(&[(
+            "review",
+            vec![lean(1, "octo/cat", "ada", "2026-03-01T10:00:00Z")],
+        )]);
+        let mut data = InboxData::default();
+        data.take_answer(
+            "github.com",
+            parse_answer(&json, "github.com").unwrap(),
+            1,
+            true,
+        );
+        assert_eq!(data.page(true).prs[0].comments, None);
+        let mut n = details_node(1, "OPEN", "SUCCESS", 3, "ada");
+        n["totalCommentsCount"] = 47.into();
+        data.take_details(
+            "github.com",
+            parse_details(&details_answer(vec![n]), None).unwrap(),
+            2,
+        );
+        assert_eq!(data.page(false).prs[0].comments, Some(47));
+        // What tells activity apart is still the conversation's count.
+        assert_eq!(data.hosts["github.com"].entries[0].seen.comments, 3);
+        data.take_answer(
+            "github.com",
+            parse_answer(&json, "github.com").unwrap(),
+            3,
+            false,
+        );
+        assert_eq!(data.page(true).prs[0].comments, Some(47));
+        // Pinned, then gone from the lists: as last read.
+        assert!(data.set_pin("github.com/octo/cat#1", true));
+        data.take_answer("github.com", Answer::default(), 4, false);
+        let gone = &data.page(true).prs[0];
+        assert!(gone.pinned && !gone.listed);
+        assert_eq!(gone.comments, Some(47));
+    }
+
+    /// A page kept by a gg that did not read comment counts still loads, each count unknown.
+    #[test]
+    fn a_page_kept_without_comment_counts_loads_with_them_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = InboxStore::load(dir.path());
+        store.change(|d| {
+            let a = parse_answer(
+                &answer(&[(
+                    "review",
+                    vec![
+                        lean(1, "octo/cat", "ada", "2026-03-01T10:00:00Z"),
+                        lean(2, "octo/cat", "ada", "2026-03-01T10:00:00Z"),
+                    ],
+                )]),
+                "github.com",
+            )
+            .unwrap();
+            d.take_answer("github.com", a, 1, true);
+            let mut n = details_node(1, "OPEN", "FAILURE", 3, "ada");
+            n["totalCommentsCount"] = 5.into();
+            d.take_details(
+                "github.com",
+                parse_details(&details_answer(vec![n]), None).unwrap(),
+                2,
+            );
+            assert!(d.set_pin("github.com/octo/cat#1", true));
+        });
+        // The file as an older gg wrote it: no `comments` on any pull request.
+        let file = dir.path().join(FILE_NAME);
+        let mut v: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        let mut stripped = 0;
+        for e in v["hosts"]["github.com"]["entries"].as_array_mut().unwrap() {
+            stripped += usize::from(
+                e["pr"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("comments")
+                    .is_some(),
+            );
+        }
+        for e in v["pinned"].as_object_mut().unwrap().values_mut() {
+            stripped += usize::from(
+                e["pr"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("comments")
+                    .is_some(),
+            );
+        }
+        assert_eq!(stripped, 3);
+        fs::write(&file, serde_json::to_vec(&v).unwrap()).unwrap();
+
+        let page = InboxStore::load(dir.path()).data().page(false);
+        assert_eq!(page.prs.len(), 2);
+        assert!(page.prs.iter().all(|p| p.comments.is_none()));
+        let one = page.prs.iter().find(|p| p.number == 1).unwrap();
+        assert!(one.details && one.pinned);
+        assert_eq!(one.checks, InboxChecks::Failing);
+    }
+
     #[test]
     fn an_older_answer_never_overwrites_a_newer_one_and_a_pin_keeps_its_details() {
         let mut data = InboxData::default();
@@ -1621,6 +1765,7 @@ mod tests {
             "comments",
             "reviews",
             "mergeable",
+            "totalCommentsCount",
         ] {
             assert!(!QUERY.contains(slow), "{slow}");
             assert!(DETAILS_QUERY.contains(slow), "{slow}");

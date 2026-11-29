@@ -270,6 +270,7 @@ export function openPrPage(pr: PullRequest): boolean {
     activity: "none",
     state: "open",
     conflict: false,
+    comments: null,
     details: false,
     pinned: inbox.data?.pins.includes(key) ?? false,
     listed: false,

@@ -193,6 +193,67 @@ async fn new_deleted_renamed_mode_binary_and_unchanged() {
     assert_eq!(same.body, DiffBody::Unchanged);
 }
 
+/// A file made a link is one change of kind (`T`): its old lines and the link's target, both
+/// shown, in the worktree and in a commit.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_made_a_link_shows_both_sides() {
+    let repo = TestRepo::new();
+    repo.write("f", "one\ntwo\n");
+    let base = repo.commit_all("base");
+    std::fs::remove_file(repo.path().join("f")).unwrap();
+    std::os::unix::fs::symlink("target/path", repo.path().join("f")).unwrap();
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let want = [
+        "-one",
+        "-two",
+        "+target/path",
+        "\\No newline at end of file",
+    ];
+    let d = diff_of(&h.m, id, &worktree(repo.path()), "f", None, false)
+        .await
+        .unwrap();
+    assert_eq!(d.status, EntryStatus::T);
+    assert_eq!(
+        (d.old_mode.as_deref(), d.new_mode.as_deref()),
+        (Some("100644"), Some("120000"))
+    );
+    assert_eq!(lines(&d), want);
+    assert_eq!((d.additions, d.deletions), (1, 2));
+    let head = repo.commit_all("a link now");
+    let d = diff_of(&h.m, id, &commits(Some(&base), &head), "f", None, false)
+        .await
+        .unwrap();
+    assert_eq!(d.status, EntryStatus::T);
+    assert_eq!(lines(&d), want);
+}
+
+/// A rename staged and then changed past git's likeness: git says the old name was deleted
+/// and the new one made, the old one first; the new name's is the one shown.
+#[tokio::test]
+async fn a_rename_changed_past_recognition_shows_the_new_name() {
+    let repo = TestRepo::new();
+    repo.write("a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n");
+    repo.commit_all("base");
+    repo.git(&["mv", "a.txt", "z.txt"]);
+    repo.write("z.txt", "q\nw\ne\nr\nt\ny\nu\ni\n");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let d = diff_of(
+        &h.m,
+        id,
+        &worktree(repo.path()),
+        "z.txt",
+        Some("a.txt"),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(d.path, "z.txt");
+    assert_eq!(lines(&d)[0], "+q");
+}
+
 #[tokio::test]
 async fn an_untracked_file_is_read_from_the_disk_every_line_added() {
     let repo = TestRepo::new();

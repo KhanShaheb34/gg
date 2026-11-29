@@ -108,12 +108,15 @@ impl RepoManager {
 
 /// A pull request's file `path` (`old_path` before a rename or copy, `status` its letter as
 /// GitHub's list gave it) from `patch`, the lines GitHub gave for it (`None`: it gave none, as
-/// for a large or binary file).
+/// for a large or binary file). `lines_changed`: GitHub's list counted lines added or removed;
+/// a rename or a copy without lines is "no line changed" only when it counted none, else its
+/// lines were left out and the view says so.
 pub fn patch_diff(
     path: &str,
     old_path: Option<&str>,
     status: EntryStatus,
     patch: Option<&str>,
+    lines_changed: bool,
 ) -> FileDiff {
     let hunks = patch.map(parse_hunks).unwrap_or_default();
     let mut diff = crate::git::diff::Section {
@@ -128,9 +131,8 @@ pub fn patch_diff(
     }
     .into_diff(false, false);
     diff.status = status;
-    if patch.is_none_or(|p| p.trim().is_empty())
-        && !matches!(status, EntryStatus::R | EntryStatus::C)
-    {
+    let only_moved = matches!(status, EntryStatus::R | EntryStatus::C) && !lines_changed;
+    if patch.is_none_or(|p| p.trim().is_empty()) && !only_moved {
         diff.body = DiffBody::NotGiven;
     }
     diff
@@ -186,12 +188,29 @@ async fn empty_tree(runner: &GitRunner, cwd: &Path) -> Result<String> {
     Ok(out.text().trim().to_owned())
 }
 
-/// The section of `out` that is `path`'s (by either name), when there is one; a name that
-/// was not valid UTF-8 is matched as the UI got it (lossily).
+/// The section of `out` that is `path`'s, when there is one: the one under that name, or
+/// only when there is none, one under its old name; a name that was not valid UTF-8 is matched
+/// as the UI got it (lossily). A change of kind (a file made a link, a link a file, a folder a
+/// submodule) is two sections under the same name, the old one deleted and the new one made:
+/// they are joined into one, its old mode and lines and its new ones (a `T`).
 fn section_of(out: &[u8], path: &str, old_path: Option<&str>) -> Option<crate::git::diff::Section> {
-    parse_patch(out).into_iter().find(|s| {
-        s.path == path || old_path.is_some_and(|o| s.old_path.as_deref() == Some(o) || s.path == o)
-    })
+    let sections = parse_patch(out);
+    let mut mine = sections.iter().filter(|s| s.path == path).cloned();
+    if let Some(mut first) = mine.next() {
+        for next in mine {
+            if first.deleted && next.new_file {
+                first.deleted = false;
+                first.new_mode = next.new_mode;
+                first.binary |= next.binary;
+                first.hunks.extend(next.hunks);
+            }
+        }
+        return Some(first);
+    }
+    let old = old_path?;
+    sections
+        .into_iter()
+        .find(|s| s.old_path.as_deref() == Some(old) || s.path == old)
 }
 
 /// The file's size in bytes at `spec` (`<commit>:<path>`), when git can say.
@@ -493,17 +512,25 @@ mod tests {
             None,
             EntryStatus::M,
             Some("@@ -1,2 +1,2 @@\n a\n-b\n+c"),
+            true,
         );
         assert_eq!((d.additions, d.deletions), (1, 1));
         assert!(matches!(d.body, DiffBody::Text { .. }));
         // Left out by GitHub (large, binary): said so.
-        let d = patch_diff("logo.png", None, EntryStatus::A, None);
+        let d = patch_diff("logo.png", None, EntryStatus::A, None, false);
         assert_eq!(d.body, DiffBody::NotGiven);
         assert_eq!(d.status, EntryStatus::A);
         // A rename with no change of lines: nothing to show but the rename.
-        let d = patch_diff("b.md", Some("a.md"), EntryStatus::R, None);
+        let d = patch_diff("b.md", Some("a.md"), EntryStatus::R, None, false);
         assert_eq!(d.body, DiffBody::NoText);
         assert_eq!(d.old_path.as_deref(), Some("a.md"));
+        // A rename whose changed lines GitHub left out: said to be left out, still a rename.
+        for status in [EntryStatus::R, EntryStatus::C] {
+            let d = patch_diff("b.md", Some("a.md"), status, None, true);
+            assert_eq!(d.body, DiffBody::NotGiven);
+            assert_eq!(d.status, status);
+            assert_eq!(d.old_path.as_deref(), Some("a.md"));
+        }
     }
 
     #[test]

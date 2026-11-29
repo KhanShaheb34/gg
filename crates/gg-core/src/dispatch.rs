@@ -282,6 +282,9 @@ struct PatchDiffArgs {
     /// The lines GitHub gave for the file; none when it gave none.
     #[serde(default)]
     patch: Option<String>,
+    /// GitHub's list counted lines added or removed for it.
+    #[serde(default)]
+    lines_changed: bool,
 }
 
 #[derive(Deserialize)]
@@ -842,6 +845,7 @@ impl Core {
                     a.old_path.as_deref(),
                     a.status,
                     a.patch.as_deref(),
+                    a.lines_changed,
                 ))
             }
             "worktree_default_path" => {

@@ -2438,6 +2438,18 @@ async fn file_diff_and_patch_diff_via_dispatch() {
         )
         .await;
     assert_eq!(d["body"]["kind"], "notGiven");
+    // A rename: no line changed, or its lines left out, as GitHub's counts say.
+    for (changed, kind) in [(false, "noText"), (true, "notGiven")] {
+        let d = h
+            .call(
+                "patch_diff",
+                json!({"path": "b.md", "oldPath": "a.md", "status": "R", "patch": null,
+                       "linesChanged": changed}),
+            )
+            .await;
+        assert_eq!(d["body"]["kind"], kind, "{changed}");
+        assert_eq!(d["oldPath"], "a.md");
+    }
 
     if gg_core::testutil::is_unwatchable(&repo.path().join(".git")) {
         return;

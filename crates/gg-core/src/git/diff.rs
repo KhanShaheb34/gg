@@ -123,28 +123,7 @@ pub(crate) async fn read_capped(
             if n == 0 {
                 return io::Result::Ok((out, false));
             }
-            let chunk = &buf[..n];
-            let room = cap.bytes.saturating_sub(out.len());
-            // Where the cap falls in this chunk: its bytes, or the line past the most.
-            let mut end = chunk.len().min(room);
-            let newlines = chunk[..end].iter().filter(|&&b| b == b'\n').count();
-            if lines + newlines > cap.lines {
-                let mut seen = 0;
-                for (i, &b) in chunk.iter().enumerate() {
-                    if b == b'\n' {
-                        seen += 1;
-                        if lines + seen == cap.lines {
-                            end = i + 1;
-                            break;
-                        }
-                    }
-                }
-                out.extend_from_slice(&chunk[..end]);
-                return Ok((out, true));
-            }
-            lines += newlines;
-            out.extend_from_slice(&chunk[..end]);
-            if end < chunk.len() {
+            if take_capped(&mut out, &mut lines, &buf[..n], cap) {
                 return Ok((out, true));
             }
         }
@@ -200,6 +179,35 @@ pub(crate) async fn read_capped(
         code: if over { -1 } else { code },
         stderr,
     })
+}
+
+/// Adds `chunk` (more of git's output) to `out` (`lines` lines so far) up to `cap`; whether
+/// the cap was passed (then `out` ends at it: its bytes, or its last line's newline).
+fn take_capped(out: &mut Vec<u8>, lines: &mut usize, chunk: &[u8], cap: Cap) -> bool {
+    if chunk.is_empty() {
+        return false;
+    }
+    // Every line allowed is read: anything more is past the cap.
+    let left = cap.lines.saturating_sub(*lines);
+    if left == 0 {
+        return true;
+    }
+    let end = chunk.len().min(cap.bytes.saturating_sub(out.len()));
+    let mut seen = 0;
+    for (i, &b) in chunk[..end].iter().enumerate() {
+        if b == b'\n' {
+            seen += 1;
+            if seen == left {
+                // The last line allowed ends here: more after it in this chunk is past it.
+                out.extend_from_slice(&chunk[..=i]);
+                *lines = cap.lines;
+                return i + 1 < chunk.len();
+            }
+        }
+    }
+    *lines += seen;
+    out.extend_from_slice(&chunk[..end]);
+    end < chunk.len()
 }
 
 /// [`read_capped`], failing as git did when it exited with an error (and was not stopped at
@@ -695,7 +703,10 @@ pub(crate) fn untracked_diff(
         return diff;
     }
     let cap = Cap::of(anyway);
-    let lines_over = content.iter().filter(|&&b| b == b'\n').count() > cap.lines;
+    // Its lines: one per newline, and a last one without its newline.
+    let line_count = content.iter().filter(|&&b| b == b'\n').count()
+        + usize::from(!content.is_empty() && !content.ends_with(b"\n"));
+    let lines_over = line_count > cap.lines;
     if (over || lines_over) && !anyway {
         diff.body = DiffBody::TooLarge {
             size: Some(size),
@@ -1127,6 +1138,47 @@ diff --git a/plain \"b/caf\\303\\251 \\\"q\\\"\"\nsimilarity index 80%\nrename f
         assert_eq!(read.out.len(), 10);
     }
 
+    /// Output fed in chunks, as git writes it: what is kept, and whether the cap was passed.
+    fn capped(chunks: &[&[u8]], cap: Cap) -> (String, bool) {
+        let mut out = Vec::new();
+        let mut lines = 0;
+        for chunk in chunks {
+            if take_capped(&mut out, &mut lines, chunk, cap) {
+                return (String::from_utf8(out).unwrap(), true);
+            }
+        }
+        (String::from_utf8(out).unwrap(), false)
+    }
+
+    #[test]
+    fn the_cap_holds_wherever_a_chunk_ends() {
+        let two = Cap {
+            bytes: 1 << 20,
+            lines: 2,
+        };
+        // Exactly the most, then the output ends: all of it, not over.
+        assert_eq!(capped(&[b"a\nb\n"], two), ("a\nb\n".to_owned(), false));
+        // Exactly the most in one chunk, more in the next: nothing of the next.
+        assert_eq!(
+            capped(&[b"a\nb\n", b"c\nd\n"], two),
+            ("a\nb\n".to_owned(), true)
+        );
+        assert_eq!(capped(&[b"a\nb\n", b"c"], two), ("a\nb\n".to_owned(), true));
+        // The most falls inside a chunk.
+        assert_eq!(
+            capped(&[b"a\n", b"b\nc\n"], two),
+            ("a\nb\n".to_owned(), true)
+        );
+        assert_eq!(capped(&[b"a\nb\nc"], two), ("a\nb\n".to_owned(), true));
+        // Bytes.
+        let four = Cap {
+            bytes: 4,
+            lines: 100,
+        };
+        assert_eq!(capped(&[b"ab", b"cdef"], four), ("abcd".to_owned(), true));
+        assert_eq!(capped(&[b"abcd"], four), ("abcd".to_owned(), false));
+    }
+
     #[test]
     fn an_untracked_file_is_every_line_added() {
         let d = untracked_diff("n.txt", b"one\r\ntwo\nthree", false, 15, false, false);
@@ -1166,5 +1218,34 @@ diff --git a/plain \"b/caf\\303\\251 \\\"q\\\"\"\nsimilarity index 80%\nrename f
         };
         assert!(truncated);
         assert_eq!(kinds(&hunks[0]), "++");
+    }
+
+    /// A last line without a newline counts as a line: one past the most is too large.
+    #[test]
+    fn an_untracked_files_last_line_counts_against_the_most() {
+        let exactly = "x\n".repeat(DIFF_LINES);
+        assert!(matches!(
+            untracked_diff("f", exactly.as_bytes(), false, 1, false, false).body,
+            DiffBody::Text {
+                truncated: false,
+                ..
+            }
+        ));
+        let one_more = format!("{exactly}tail");
+        assert!(matches!(
+            untracked_diff("f", one_more.as_bytes(), false, 1, false, false).body,
+            DiffBody::TooLarge { .. }
+        ));
+        let exactly_with_tail = format!("{}tail", "x\n".repeat(DIFF_LINES - 1));
+        let d = untracked_diff("f", exactly_with_tail.as_bytes(), false, 1, false, false);
+        assert_eq!(d.additions as usize, DIFF_LINES);
+        // Shown anyway past the most: cut, and said to be.
+        let many = format!("{}tail", "x\n".repeat(DIFF_LINES_MAX));
+        let d = untracked_diff("f", many.as_bytes(), false, 1, false, true);
+        let DiffBody::Text { truncated, .. } = d.body else {
+            panic!()
+        };
+        assert!(truncated);
+        assert_eq!(d.additions as usize, DIFF_LINES_MAX);
     }
 }

@@ -327,10 +327,11 @@ impl Section {
         (add, del)
     }
 
-    /// A submodule on either side.
+    /// A submodule on every side it has (added, removed, moved): its two commits are all
+    /// there is to show. One made a file, or a file made one, shows its lines.
     pub fn is_submodule(&self) -> bool {
-        self.old_mode.as_deref() == Some(SUBMODULE_MODE)
-            || self.new_mode.as_deref() == Some(SUBMODULE_MODE)
+        let modes = [self.old_mode.as_deref(), self.new_mode.as_deref()];
+        modes.iter().any(Option::is_some) && modes.iter().flatten().all(|m| *m == SUBMODULE_MODE)
     }
 
     /// The file's diff: its body read from what was parsed; `truncated` when the output was
@@ -718,21 +719,15 @@ pub(crate) fn untracked_diff(
         return diff;
     }
     let mut lines: Vec<DiffLine> = Vec::new();
-    let mut pieces: Vec<&[u8]> = content.split(|&b| b == b'\n').collect();
     let ends_in_newline = content.ends_with(b"\n");
-    if ends_in_newline {
-        pieces.pop();
-    }
     let cut = over || lines_over;
-    if cut && !ends_in_newline {
-        // The last line was cut short at the cap.
-        pieces.pop();
-    }
-    pieces.truncate(cap.lines);
-    for (i, piece) in pieces.iter().enumerate() {
+    // The lines kept, never more than the most (a file of blank lines is not split whole):
+    // without a last line cut short at the cap (one without its newline when the file is cut).
+    let keep = (line_count - usize::from(cut && !ends_in_newline)).min(cap.lines);
+    for (i, piece) in content.split(|&b| b == b'\n').take(keep).enumerate() {
         let (body, cr) = match piece.strip_suffix(b"\r") {
             Some(b) => (b, true),
-            None => (*piece, false),
+            None => (piece, false),
         };
         lines.push(DiffLine {
             kind: DiffLineKind::Add,

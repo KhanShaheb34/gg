@@ -229,6 +229,57 @@ async fn a_file_made_a_link_shows_both_sides() {
     assert_eq!(lines(&d), want);
 }
 
+/// A submodule made a file, and a file made a submodule: the file's lines and the submodule's
+/// commit, both shown (not only the submodule's two commits).
+#[tokio::test]
+async fn a_submodule_made_a_file_and_back_shows_the_files_lines() {
+    let repo = TestRepo::new();
+    let sub = "1234567890123456789012345678901234567890";
+    repo.commit("base");
+    repo.git(&[
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        &format!("160000,{sub},thing"),
+    ]);
+    repo.git(&["commit", "-q", "-m", "a submodule"]);
+    let with_sub = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    repo.git(&["rm", "-q", "--cached", "thing"]);
+    repo.write("thing", "now a file\n");
+    repo.git(&["add", "thing"]);
+    repo.git(&["commit", "-q", "-m", "a file"]);
+    let with_file = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let d = diff_of(
+        &h.m,
+        id,
+        &commits(Some(&with_sub), &with_file),
+        "thing",
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(d.status, EntryStatus::T);
+    let l = lines(&d);
+    assert!(l.contains(&format!("-Subproject commit {sub}")), "{l:?}");
+    assert!(l.contains(&"+now a file".to_owned()), "{l:?}");
+    let back = diff_of(
+        &h.m,
+        id,
+        &commits(Some(&with_file), &with_sub),
+        "thing",
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    let l = lines(&back);
+    assert!(l.contains(&"-now a file".to_owned()), "{l:?}");
+    assert!(l.contains(&format!("+Subproject commit {sub}")), "{l:?}");
+}
+
 /// A rename staged and then changed past git's likeness: git says the old name was deleted
 /// and the new one made, the old one first; the new name's is the one shown.
 #[tokio::test]
@@ -396,6 +447,14 @@ async fn a_junction_to_an_untracked_file_is_never_followed() {
         assert!(made.status.success(), "{made:?}");
     };
     junction("out");
+    repo.write("real/inner.txt", "inner\n");
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(repo.path().join("alias"))
+        .arg(repo.path().join("real"))
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
     let h = harness().await;
     let id = h.open(repo.path()).await.repo_id;
     let src = untracked(repo.path());
@@ -409,6 +468,16 @@ async fn a_junction_to_an_untracked_file_is_never_followed() {
         panic!("{:?}", at.body)
     };
     assert!(hunks[0].lines.iter().all(|l| !l.text.contains("secret")));
+    // A junction on the way that stays inside the worktree is not followed either (as a link
+    // folder on Unix); the folder itself is read.
+    let err = diff_of(&h.m, id, &src, "alias/inner.txt", None, false)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    let inner = diff_of(&h.m, id, &src, "real/inner.txt", None, false)
+        .await
+        .unwrap();
+    assert_eq!(lines(&inner), ["+inner"]);
 }
 
 #[tokio::test]
@@ -711,6 +780,66 @@ async fn a_name_that_is_not_utf8_is_found_by_how_it_reads() {
     .await
     .unwrap();
     assert_eq!(lines(&d), ["+x"]);
+    // Two names that read the same: which one was meant cannot be told, so neither is shown.
+    std::fs::write(
+        repo.path().join(std::ffi::OsStr::from_bytes(b"n\xfe.txt")),
+        "tracked or not, another file\n",
+    )
+    .unwrap();
+    let err = diff_of(
+        &h.m,
+        id,
+        &untracked(repo.path()),
+        "n\u{FFFD}.txt",
+        None,
+        false,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    // Behind a folder that is a link, nothing is listed: refused whether or not a name there
+    // reads the same.
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(
+        outside
+            .path()
+            .join(std::ffi::OsStr::from_bytes(b"s\xe9.txt")),
+        "secret\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(outside.path(), repo.path().join("out")).unwrap();
+    for asked in ["out/s\u{FFFD}.txt", "out/none\u{FFFD}.txt"] {
+        let err = diff_of(&h.m, id, &untracked(repo.path()), asked, None, false)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadRequest, "{asked}");
+    }
+}
+
+/// A folder that may only be searched (not read) still leads to the file in it (Linux, where
+/// its folders are opened with `O_PATH`).
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn an_untracked_file_under_a_folder_that_may_only_be_searched_is_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = TestRepo::new();
+    repo.commit("base");
+    repo.write("locked/f.txt", "inside\n");
+    let locked = repo.path().join("locked");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o311)).unwrap();
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let d = diff_of(
+        &h.m,
+        id,
+        &untracked(repo.path()),
+        "locked/f.txt",
+        None,
+        false,
+    )
+    .await;
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(lines(&d.unwrap()), ["+inside"]);
 }
 
 #[tokio::test]

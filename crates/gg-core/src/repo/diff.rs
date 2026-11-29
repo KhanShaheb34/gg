@@ -189,11 +189,17 @@ async fn empty_tree(runner: &GitRunner, cwd: &Path) -> Result<String> {
 }
 
 /// The section of `out` that is `path`'s, when there is one: the one under that name, or
-/// only when there is none, one under its old name; a name that was not valid UTF-8 is matched
+/// only when there is none and the output is `complete` (not cut at the cap: what was cut off
+/// may be the one under its name), one under its old name; a name that was not valid UTF-8 is matched
 /// as the UI got it (lossily). A change of kind (a file made a link, a link a file, a folder a
 /// submodule) is two sections under the same name, the old one deleted and the new one made:
 /// they are joined into one, its old mode and lines and its new ones (a `T`).
-fn section_of(out: &[u8], path: &str, old_path: Option<&str>) -> Option<crate::git::diff::Section> {
+fn section_of(
+    out: &[u8],
+    path: &str,
+    old_path: Option<&str>,
+    complete: bool,
+) -> Option<crate::git::diff::Section> {
     let sections = parse_patch(out);
     let mut mine = sections.iter().filter(|s| s.path == path).cloned();
     if let Some(mut first) = mine.next() {
@@ -207,7 +213,7 @@ fn section_of(out: &[u8], path: &str, old_path: Option<&str>) -> Option<crate::g
         }
         return Some(first);
     }
-    let old = old_path?;
+    let old = old_path.filter(|_| complete)?;
     sections
         .into_iter()
         .find(|s| s.old_path.as_deref() == Some(old) || s.path == old)
@@ -233,7 +239,7 @@ async fn finish(
     conflicted: bool,
     size: impl std::future::Future<Output = Option<u64>>,
 ) -> FileDiff {
-    match section_of(&read.out, path, old_path) {
+    match section_of(&read.out, path, old_path, !read.over) {
         // Its header is read even when its lines are not (what changed, its modes).
         Some(section) if read.over && !anyway => FileDiff {
             additions: 0,
@@ -245,7 +251,8 @@ async fn finish(
             ..section.into_diff(conflicted, false)
         },
         Some(section) => section.into_diff(conflicted, read.over),
-        None if read.over && !anyway => FileDiff {
+        // Cut before its own part: too large, or (shown anyway) too large even so.
+        None if read.over => FileDiff {
             path: path.to_owned(),
             old_path: old_path.map(str::to_owned),
             status: EntryStatus::M,
@@ -257,7 +264,7 @@ async fn finish(
             conflicted,
             body: DiffBody::TooLarge {
                 size: size.await,
-                can_show: true,
+                can_show: !anyway,
             },
         },
         None => FileDiff {
@@ -420,7 +427,7 @@ fn read_untracked_now(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff> 
         body: DiffBody::Missing,
     };
     let root = canonical(dir);
-    let Some(names) = resolve(&root, path) else {
+    let Some(names) = resolve(&root, path)? else {
         return Ok(missing());
     };
     let cap = Cap::of(anyway);
@@ -477,28 +484,47 @@ fn read_untracked_now(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff> 
 
 /// The names of `path` under `root`, each as given or (one the UI got lossily, with U+FFFD)
 /// the name of the entry of its folder that reads the same; `None` when there is no such
-/// entry. Only names are found here; nothing is opened by this path (see `open_inside`).
-fn resolve(root: &Path, path: &str) -> Option<Vec<OsString>> {
+/// entry. Several that read the same are refused (which one the UI meant cannot be told).
+/// Only names are found here; nothing is opened by this path (see `open_inside`), and no
+/// folder behind a link is listed: past one, the names stay as given, for `open_inside` to
+/// refuse the link.
+fn resolve(root: &Path, path: &str) -> Result<Option<Vec<OsString>>> {
     let mut at = root.to_path_buf();
     let mut names = Vec::new();
+    let mut linked = false;
     for c in Path::new(path).components() {
         let Component::Normal(name) = c else {
             continue;
         };
         let lossy = name.to_string_lossy();
-        let name = if lossy.contains('\u{FFFD}') {
-            std::fs::read_dir(&at)
-                .ok()?
+        let name = if lossy.contains('\u{FFFD}') && !linked {
+            let Ok(entries) = std::fs::read_dir(&at) else {
+                return Ok(None);
+            };
+            let mut found = entries
                 .filter_map(|e| e.ok())
-                .find(|e| e.file_name().to_string_lossy() == lossy)?
-                .file_name()
+                .map(|e| e.file_name())
+                .filter(|n| n.to_string_lossy() == lossy);
+            let Some(one) = found.next() else {
+                return Ok(None);
+            };
+            if found.next().is_some() {
+                return Err(CoreError::new(
+                    ErrorCode::BadRequest,
+                    format!(
+                        "Several files in its folder read as \u{201c}{path}\u{201d}: gg cannot tell which to show."
+                    ),
+                ));
+            }
+            one
         } else {
             name.to_os_string()
         };
         at.push(&name);
+        linked = linked || std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink());
         names.push(name);
     }
-    Some(names)
+    Ok(Some(names))
 }
 
 #[cfg(test)]
@@ -531,6 +557,18 @@ mod tests {
             assert_eq!(d.status, status);
             assert_eq!(d.old_path.as_deref(), Some("a.md"));
         }
+    }
+
+    /// The old name's part stands in only when the output is whole: cut at the cap, the part
+    /// under the name asked for may be what was cut off.
+    #[test]
+    fn the_old_names_part_only_from_whole_output() {
+        let out = b"diff --git a/a.txt b/a.txt\ndeleted file mode 100644\n--- a/a.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n";
+        assert_eq!(
+            section_of(out, "z.txt", Some("a.txt"), true).map(|s| s.path),
+            Some("a.txt".to_owned())
+        );
+        assert!(section_of(out, "z.txt", Some("a.txt"), false).is_none());
     }
 
     #[test]

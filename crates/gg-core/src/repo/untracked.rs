@@ -4,13 +4,14 @@
 //!
 //! - Unix: each folder is opened from the one before it (`openat` with `O_NOFOLLOW` and
 //!   `O_DIRECTORY`, starting at the worktree's own folder), and the file from the last of them
-//!   with `O_NOFOLLOW` (and `O_NONBLOCK`: one swapped for a pipe does not wait for a writer).
+//!   with `O_NOFOLLOW` (and `O_NONBLOCK`: one swapped for a pipe does not wait for a writer);
+//!   on Linux the folders with `O_PATH`, so one that may only be searched still leads on.
 //!   A folder that is a link is refused, as git never lists a file under one; a file that is a
 //!   link is read as one (its target, as git has it); one that became a link meanwhile too.
 //! - Windows: the file is opened without following its last name if that is a link or a
 //!   junction (`FILE_FLAG_OPEN_REPARSE_POINT`); then where the open handle really is (every
-//!   folder resolved, `GetFinalPathNameByHandleW`) must be inside the worktree before a byte is
-//!   read. What a link holds is read by its name after that check (its target's text, never
+//!   folder resolved, `GetFinalPathNameByHandleW`) must be inside the worktree and the path its
+//!   names make (no folder on the way a junction or a link) before a byte is read. What a link holds is read by its name after that check (its target's text, never
 //!   what it points to).
 
 use std::ffi::OsString;
@@ -47,7 +48,7 @@ pub(super) fn open_inside(root: &Path, names: &[OsString]) -> Result<Found, Refu
     let Some((last, folders)) = names.split_last() else {
         return Err(Refused::Outside);
     };
-    let mut dir = File::open(root).map_err(Refused::Io)?;
+    let mut dir = sys::open_folder(root).map_err(Refused::Io)?;
     for name in folders {
         match sys::kind_at(&dir, name) {
             Ok(Kind::Folder) => {}
@@ -56,7 +57,11 @@ pub(super) fn open_inside(root: &Path, names: &[OsString]) -> Result<Found, Refu
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Found::Missing),
             Err(e) => return Err(Refused::Io(e)),
         }
-        dir = match sys::open_at(&dir, name, libc::O_DIRECTORY | libc::O_NOFOLLOW) {
+        dir = match sys::open_at(
+            &dir,
+            name,
+            libc::O_DIRECTORY | libc::O_NOFOLLOW | sys::TRAVERSE,
+        ) {
             Ok(d) => d,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Found::Missing),
             // Made a link (or a file) since it was looked at: never followed.
@@ -112,9 +117,12 @@ pub(super) fn open_inside(root: &Path, names: &[OsString]) -> Result<Found, Refu
         Err(e) if e.raw_os_error() == Some(267) => return Ok(Found::Missing),
         Err(e) => return Err(Refused::Io(e)),
     };
-    // Where the open handle really is, each folder on the way resolved: inside, or never read.
+    // Where the open handle really is, each folder on the way resolved: inside, and where its
+    // names say (no folder on the way a junction or a link, even one that stays inside, as on
+    // Unix), or never read.
     let real = sys::final_path(&file).map_err(Refused::Io)?;
-    if !real.starts_with(root) {
+    let lower = |p: &Path| p.to_string_lossy().to_lowercase();
+    if !real.starts_with(root) || lower(&real) != lower(&path) {
         return Err(Refused::Outside);
     }
     let meta = file.metadata().map_err(Refused::Io)?;
@@ -162,6 +170,22 @@ mod sys {
         Folder,
         File,
         Other,
+    }
+
+    /// Opened only to find what is under it: on Linux `O_PATH`, which needs no permission to
+    /// read the folder (one that may only be searched still leads to a file in it).
+    #[cfg(target_os = "linux")]
+    pub(super) const TRAVERSE: libc::c_int = libc::O_PATH;
+    #[cfg(not(target_os = "linux"))]
+    pub(super) const TRAVERSE: libc::c_int = 0;
+
+    /// The worktree's own folder, opened to find what is under it.
+    pub(super) fn open_folder(path: &std::path::Path) -> io::Result<File> {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC | TRAVERSE)
+            .open(path)
     }
 
     fn c_name(name: &OsStr) -> io::Result<CString> {

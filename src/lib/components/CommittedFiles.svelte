@@ -107,6 +107,8 @@
         testid="branch-file"
         listTestid="branch-files-list"
         moreTestid="branch-files-more"
+        repoId={view.repoId}
+        notHere={path === snap.activeWorktree ? undefined : "Make this worktree active to open its files"}
       />
     {/if}
   </section>

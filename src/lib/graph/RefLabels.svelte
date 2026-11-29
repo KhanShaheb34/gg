@@ -6,23 +6,36 @@
   edge. A branch checked out in another worktree carries a folder mark (the side panel's), and a
   worktree detached at a commit a folder pill; the active worktree's HEAD stays the boldest. Never wraps; the description cell clips what does not fit. The graph finds the label
   a right-click is on by its `data-slot` (a slot's index, or "more" for the "+k" pill).
+
+  The subject beside them keeps a readable width (GraphView): a long name is cut in the middle
+  (its start and its distinguishing end kept) and a label gives way before the subject's
+  least width is reached, never the current branch or a short name like `main`, which keep
+  theirs. Past two labels the rest fold into "+k". Each tooltip has the whole name.
 -->
 <script lang="ts" module>
   /** Label slots per row: rows are recycled while scrolling, and so are their labels. */
-  const SLOTS = [0, 1, 2] as const;
+  const SLOTS = [0, 1] as const;
 
   /**
-   * How many of `count` labels have a slot of their own: all of up to 3; else 2, and a "+k"
-   * pill stands for the rest.
+   * How many of `count` labels have a slot of their own: all of up to 2; else 1 (the first:
+   * the current branch, when it is one of them, comes first), and a "+k" pill stands for the
+   * rest.
    */
   export function ownLabels(count: number): number {
     return count <= SLOTS.length ? count : SLOTS.length - 1;
   }
+
+  /** Characters a label's name shows before it loses its middle; the current branch's, more. */
+  export const NAME_MAX = 24;
+  export const CURRENT_NAME_MAX = 40;
+  /** A name this short is never cut. */
+  export const SHORT_NAME = 8;
 </script>
 
 <script lang="ts">
   import PrChip from "../components/PrChip.svelte";
   import { shortenPath } from "../format";
+  import { shown } from "../menus/common";
   import type { PullRequest, RefLabel } from "../types";
 
   type Props = {
@@ -34,7 +47,7 @@
     homeDir: string | null;
     /** "as of 14:05" when the pull-request markers may be out of date. */
     prStale?: string | null;
-    onOpenPr?: (pr: PullRequest) => void;
+    onOpenPr?: (pr: PullRequest, inBrowser: boolean) => void;
   };
 
   let { labels, detachedHead, detachedWorktrees, homeDir, prStale = null, onOpenPr = () => {} }: Props = $props();
@@ -85,6 +98,7 @@
   <span
     class="ref {label?.kind ?? ''}"
     class:current={label?.current}
+    class:short={!!label && [...label.name].length <= SHORT_NAME}
     hidden={!label}
     data-slot={k}
     data-ref={label?.name}
@@ -110,7 +124,7 @@
         <path d="M3 2v6M7.2 3.4c0 2.2-4.2 1.6-4.2 3.8" fill="none" stroke="currentColor" stroke-width="1.1" />
       </g>
     </svg>
-    <span class="name">{label?.name ?? ""}</span>
+    <span class="name">{label ? shown(label.name, label.current ? CURRENT_NAME_MAX : NAME_MAX) : ""}</span>
     <span class="remotes">{label ? label.remotes.join(", ") : ""}</span>
     <span class="ab">{label ? aheadBehind(label) : ""}</span>
     <svg
@@ -151,8 +165,10 @@
     gap: 4px;
     /* A long name gives way (cut at its end) before its pull-request marker is cut off by
        the cell, once the subject beside it has none left. */
-    flex: 0 1 auto;
+    flex: 0 100 auto;
     min-width: 0;
+    /* At most about a third of the cell: the subject keeps the rest. */
+    max-width: max(7em, 34%);
     /* Squeezed below what it holds (a narrow description column), it cuts its own end rather
        than drawing it over the next pill. */
     overflow: hidden;
@@ -223,6 +239,17 @@
     font-weight: 700;
   }
 
+  /* The current branch, and a short name like main, keep their width: the others give way
+     (100 times as fast; a short name never), then the current branch if it must. */
+  .ref.current {
+    flex-shrink: 1;
+    max-width: none;
+  }
+
+  .ref.short {
+    flex-shrink: 0;
+  }
+
   /* Only on the remote: a quieter fill. */
   .remote {
     --tint: color-mix(in srgb, var(--c) 6%, var(--bg));
@@ -249,7 +276,6 @@
     border-left: 1px solid color-mix(in srgb, var(--c) 34%, transparent);
     font-style: italic;
     font-weight: 500;
-    opacity: 0.85;
   }
 
   .current .remotes {

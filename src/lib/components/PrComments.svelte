@@ -38,7 +38,8 @@
   const shown = $derived(filterComments(details.comments, chosen.filter));
 </script>
 
-<section class="comments" aria-label="Comments" data-testid="pr-comments">
+<!-- tabindex -1: Escape in the comment box puts the focus here (PrComposer). -->
+<section class="comments" aria-label="Comments" tabindex="-1" data-composer-home data-testid="pr-comments">
   <div class="section-head">
     <span class="title">Comments</span>
     <span class="count" data-testid="pr-comments-count">{counts.all + details.commentsOmitted}</span>
@@ -120,6 +121,17 @@
     padding: 0 7px;
     border-radius: 5px;
     font-size: var(--fs-xs);
+  }
+
+  /* 24 px tall to the pointer, as drawn 20: a little above and below each segment. */
+  .section-head :global(.segment) {
+    position: relative;
+  }
+
+  .section-head :global(.segment)::after {
+    content: "";
+    position: absolute;
+    inset: -2px 0;
   }
 
   .title {

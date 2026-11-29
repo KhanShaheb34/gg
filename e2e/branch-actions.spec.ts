@@ -70,7 +70,9 @@ test("check out: a level branch directly; double-clicking a label does the same,
   await open(page, gg.repoPath("routine"));
 
   await pickOnLabel(page, "feature/login", "Check out");
-  await expect(notice(page, "Checked out feature/login")).toBeVisible();
+  // Checked out: shown by the window's branch, no notice.
+  await expect(page.getByTestId("active-worktree")).toContainText("feature/login");
+  await expect(page.locator("[data-notices] .toast")).toHaveCount(0);
   await expect(dialog(page)).toHaveCount(0);
   await expect(label(page, "feature/login")).toHaveClass(/current/);
   expect(current(gg)).toBe("feature/login");
@@ -82,7 +84,8 @@ test("check out: a level branch directly; double-clicking a label does the same,
   expect(current(gg)).toBe("feature/login");
   // A double click checks it out.
   await label(page, "main").locator(".name").dblclick();
-  await expect(notice(page, "Checked out main")).toBeVisible();
+  // Checked out: shown by the window's branch, no notice.
+  await expect(page.getByTestId("active-worktree")).toContainText("main");
   await expect(label(page, "main")).toHaveClass(/current/);
   await expect(rowOf(page, "Initial commit")).toHaveAttribute("aria-selected", "true");
   expect(current(gg)).toBe("main");
@@ -102,15 +105,16 @@ test("the fast-forward question: Cancel does nothing, No checks out as is; a fas
 
   await label(page, "staging").locator(".name").dblclick();
   const ask = dialog(page);
-  await expect(ask.getByRole("heading")).toHaveText("Fast-forward 2 commits first?");
+  await expect(ask.getByRole("heading")).toHaveText("Update staging before switching to it?");
   await expect(ask).toContainText("staging is 2 commits behind origin/staging.");
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(ask).toHaveCount(0);
   expect(current(gg)).toBe("main");
 
   await pickOnLabel(page, "staging", "Check out");
-  await ask.getByRole("button", { name: "No", exact: true }).click();
-  await expect(notice(page, "Checked out staging")).toBeVisible();
+  await ask.getByRole("button", { name: "Switch without updating", exact: true }).click();
+  // Checked out: shown by the window's branch, no notice.
+  await expect(page.getByTestId("active-worktree")).toContainText("staging");
   await expect(label(page, "staging").locator(".ab")).toHaveText("↓2");
   expect(current(gg)).toBe("staging");
 
@@ -119,11 +123,11 @@ test("the fast-forward question: Cancel does nothing, No checks out as is; a fas
   await label(page, "main").locator(".name").dblclick();
   await expect(label(page, "main")).toHaveClass(/current/);
   await label(page, "staging").locator(".name").dblclick();
-  await expect(ask.getByRole("heading")).toHaveText("Fast-forward 2 commits first?");
+  await expect(ask.getByRole("heading")).toHaveText("Update staging before switching to it?");
   const tree = gg.git("routine", "rev-parse", "staging^{tree}").trim();
   const own = gg.git("routine", "commit-tree", tree, "-p", "staging", "-m", "Own work").trim();
   gg.git("routine", "update-ref", "refs/heads/staging", own);
-  await ask.getByRole("button", { name: "Yes", exact: true }).click();
+  await ask.getByRole("button", { name: "Update and switch", exact: true }).click();
   await expect(
     notice(page, "Checked out staging. Not fast-forwarded to origin: it has commits origin does not have."),
   ).toBeVisible();
@@ -283,7 +287,8 @@ test("check out a remote branch as a local one; an existing local name offers to
   await expect(field).toHaveValue("feature/login");
   await expect(d.getByText("A branch named feature/login exists here: check it out instead, or choose another name.")).toBeVisible();
   await d.getByRole("button", { name: "Check out feature/login" }).click();
-  await expect(notice(page, "Checked out feature/login")).toBeVisible();
+  // Checked out: shown by the window's branch, no notice.
+  await expect(page.getByTestId("active-worktree")).toContainText("feature/login");
   expect(current(gg)).toBe("feature/login");
 
   // A new one tracks the remote branch.
@@ -292,7 +297,8 @@ test("check out a remote branch as a local one; an existing local name offers to
   await pickOnLabel(page, "origin/release", "Check out as a local branch…");
   await expect(field).toHaveValue("release");
   await d.getByRole("button", { name: "Check out", exact: true }).click();
-  await expect(notice(page, "Checked out release. A new branch tracking origin/release.")).toBeVisible();
+  // Checked out: shown by the window's branch, no notice.
+  await expect(page.getByTestId("active-worktree")).toContainText("release");
   await expect(label(page, "release")).toHaveClass(/current/);
   expect(gg.git("routine", "rev-parse", "--abbrev-ref", "release@{upstream}").trim()).toBe("origin/release");
 });

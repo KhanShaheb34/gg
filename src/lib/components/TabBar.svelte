@@ -3,10 +3,19 @@
   and the theme toggle. On macOS in the app it doubles as the title bar: empty space drags the window and
   the traffic lights sit in the left inset. On Windows and Linux the window has its system's own
   title bar above it, which drags the window: this bar is only the tabs.
+
+  Tabs share the room down to 104 px each, their names cut in the middle so similar names
+  keep the end that tells them apart; past that the strip scrolls sideways. The active tab is
+  always brought into view: when it is chosen (a click, ⌘1–9, Ctrl+Tab, a menu, a repository
+  opened) and when the window or the strip changes size. Tabs out of view are listed, with
+  their folders, in the » menu after the strip. Some empty bar is always left to drag the
+  window by.
 -->
 <script lang="ts">
   import { tick } from "svelte";
   import { colorIndex, shortenPath } from "../format";
+  import { openMenu } from "../state/overlays.svelte";
+  import MiddleText from "./MiddleText.svelte";
   import { isMac, isTauri } from "../platform";
   import { activate, app, closeTab, cycleTheme } from "../state/app.svelte";
   import { openNewTab } from "../state/clone.svelte";
@@ -33,6 +42,76 @@
   /** The folder a tab's operations run in (its active worktree), as its tooltip says. */
   function worktreeOf(tab: { repoId: number; path: string }): string {
     return findRepoView(tab.repoId)?.snapshot.activeWorktree ?? tab.path;
+  }
+
+  /** The tabs (repository ids) not wholly in view in the strip. */
+  let hidden: number[] = $state([]);
+  let moreBtn: HTMLButtonElement | undefined = $state();
+
+  const tabEl = (repoId: number) =>
+    list?.querySelector<HTMLElement>(`[data-repo-id="${repoId}"]`)?.closest<HTMLElement>(".tab") ?? null;
+
+  /** Which tabs are out of view, as the strip is scrolled now. */
+  function measure() {
+    if (!list) {
+      hidden = [];
+      return;
+    }
+    const box = list.getBoundingClientRect();
+    const out: number[] = [];
+    for (const tab of app.tabs) {
+      const r = tabEl(tab.repoId)?.getBoundingClientRect();
+      if (r && (r.left < box.left - 0.5 || r.right > box.right + 0.5)) out.push(tab.repoId);
+    }
+    if (out.length !== hidden.length || out.some((id, i) => id !== hidden[i])) hidden = out;
+  }
+
+  /** Scrolls the strip, if it must, so the active tab is wholly in view. */
+  function reveal() {
+    const id = app.activeRepoId;
+    const el = id === null ? null : tabEl(id);
+    if (list && el) {
+      const left = el.offsetLeft - list.offsetLeft;
+      const right = left + el.offsetWidth;
+      if (left < list.scrollLeft) list.scrollLeft = left;
+      else if (right > list.scrollLeft + list.clientWidth) list.scrollLeft = right - list.clientWidth;
+    }
+    measure();
+  }
+
+  // The active tab comes into view whenever it changes, and when tabs come or go.
+  $effect(() => {
+    void app.activeRepoId;
+    void app.tabs.length;
+    void tick().then(reveal);
+  });
+
+  // ...and when the strip changes size (the window, a tab's name).
+  $effect(() => {
+    const el = list;
+    if (!el) return;
+    const observer = new ResizeObserver(() => reveal());
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+
+  /** The wheel scrolls the strip sideways, as a trackpad's swipe does. */
+  function onWheel(e: WheelEvent) {
+    if (!list || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+    list.scrollLeft += e.deltaY;
+    e.preventDefault();
+  }
+
+  /** The » menu: the tabs out of view, each with its folder; picking one makes it active. */
+  function openMore(keyboard: boolean) {
+    if (!moreBtn) return;
+    measure();
+    const r = moreBtn.getBoundingClientRect();
+    const items = app.tabs
+      .filter((t) => hidden.includes(t.repoId))
+      .map((t) => ({ id: String(t.repoId), label: t.name, detail: shortenPath(worktreeOf(t), app.homeDir) }));
+    if (items.length === 0) return;
+    openMenu({ x: r.left, y: r.bottom + 4 }, items, (id) => activate(Number(id)), { keyboard });
   }
 
   async function focusTab(repoId: number) {
@@ -94,15 +173,16 @@
   </button>
   {#if app.tabs.length > 0}
     <span class="divider" aria-hidden="true"></span>
-    <div class="tabs" role="tablist" aria-label="Open repositories" bind:this={list}>
+    <div class="tabs" role="tablist" aria-label="Open repositories" bind:this={list} onscroll={measure} onwheel={onWheel}>
       {#each app.tabs as tab, i (tab.repoId)}
         {@const selected = tab.repoId === app.activeRepoId && !app.inboxOpen}
         <!-- The list holds only tabs: the close button is for the mouse (keys: Delete, ⌘W). -->
-        <div class="tab" class:selected role="presentation" title={shortenPath(worktreeOf(tab), app.homeDir)}>
+        <div class="tab" class:selected role="presentation" title={`${tab.name}\n${shortenPath(worktreeOf(tab), app.homeDir)}`}>
           <button
             class="tab-main"
             role="tab"
             id="tab-{tab.repoId}"
+            aria-label={tab.name}
             data-repo-id={tab.repoId}
             aria-selected={selected}
             aria-controls="repo-panel"
@@ -113,10 +193,10 @@
             onauxclick={(e) => onAuxClick(e, tab.repoId)}
           >
             <span class="dot" style:background="var(--lane-{colorIndex(tab.path)})" aria-hidden="true"></span>
-            <span class="name">{tab.name}</span>
+            <MiddleText class="name" text={tab.name} keep={8} title={null} />
           </button>
           <button
-            class="close"
+            class="close hit-24"
             tabindex="-1"
             aria-hidden="true"
             title="Close ({isMac() ? '⌘W' : 'Ctrl+W'})"
@@ -129,6 +209,23 @@
         </div>
       {/each}
     </div>
+    {#if hidden.length > 0}
+      <button
+        class="icon-btn more"
+        aria-label="{hidden.length} more {hidden.length === 1 ? 'tab' : 'tabs'}"
+        aria-haspopup="menu"
+        title="Tabs out of view"
+        data-testid="tabs-more"
+        bind:this={moreBtn}
+        onclick={(e) => openMore(e.detail === 0)}
+      >
+        <!-- Two chevrons: more this way. -->
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M2.5 3 5.5 6l-3 3M6.5 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span class="more-count" aria-hidden="true">{hidden.length}</span>
+      </button>
+    {/if}
   {/if}
 
   <button
@@ -275,20 +372,30 @@
     background: var(--border-strong);
   }
 
+  /* Scrolls sideways once every tab is at its narrowest; no scrollbar (the » menu and the
+     wheel reach what is out of view). */
   .tabs {
     display: flex;
     align-items: center;
     gap: 2px;
     min-width: 0;
-    overflow: hidden;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .tab {
     position: relative;
     display: flex;
     align-items: center;
+    flex: 0 1 auto;
     height: 28px;
-    min-width: 72px;
+    /* Room for the dot and about ten characters of the name. */
+    min-width: 104px;
     max-width: 220px;
     border-radius: var(--radius);
     color: var(--text-muted);
@@ -365,10 +472,23 @@
     opacity: 0;
   }
 
-  .name {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  .tab-main :global(.name) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .more {
+    position: relative;
+    flex: none;
+    width: 34px;
+    gap: 1px;
+    grid-auto-flow: column;
+  }
+
+  .more-count {
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
   }
 
   .close {
@@ -401,8 +521,9 @@
     background: var(--bg-pressed);
   }
 
+  /* Always some room to drag the window by, however many tabs. */
   .drag {
-    flex: 1;
+    flex: 1 0 56px;
     align-self: stretch;
   }
 </style>

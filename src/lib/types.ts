@@ -178,6 +178,13 @@ export type CloneProgress = { cloneId: string; line: string };
 export type PrDetails = {
   number: number;
   url: string;
+  /** Its description as written: untrusted Markdown, drawn as the comments are. */
+  body: string;
+  /** Who opened it, when gh says. */
+  author: string | null;
+  authorIsBot: boolean;
+  /** When it was opened. */
+  createdAtMs: number | null;
   state: "open" | "merged" | "closed" | "unknown";
   merge: MergeStatus;
   review: ReviewDecision;

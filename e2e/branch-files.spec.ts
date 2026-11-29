@@ -73,9 +73,9 @@ test("the branch's committed files, under the message: name, folder, counts, sta
   const renamed = page.locator('[data-testid="branch-file"][data-path="docs/guide.md"]');
   await expect(renamed.locator(".from")).toHaveText("← docs/old-guide.md");
   await expect(renamed).toHaveAttribute("title", "Renamed: docs/old-guide.md → docs/guide.md (+1 −0)");
-  // A binary file: no counts.
+  // A binary file: "binary" where the counts go, as the details say it.
   const logo = page.locator('[data-testid="branch-file"][data-path="assets/logo.bin"]');
-  await expect(logo.locator(".counts")).toHaveCount(0);
+  await expect(logo.locator(".counts")).toHaveText("binary");
   await expect(logo).toHaveAttribute("aria-label", "added, assets/logo.bin, binary");
   // A file at the top: no folder.
   await expect(page.locator('[data-testid="branch-file"][data-path="legacy.txt"] .folder')).toHaveCount(0);
@@ -133,9 +133,8 @@ test("closed by default with uncommitted changes, open without; the user's click
   await message(page).fill("Scratch notes");
   await page.getByTestId("commit-button").click();
   await expect(page.locator("[data-notices] .toast", { hasText: /Committed 2 files/ })).toBeVisible();
-  // Nothing left to commit: the panel goes back to the worktree list, as it does; back to the tab.
-  await expect(page.getByTestId("commit-panel")).toHaveCount(0);
-  await page.getByTestId("side-tab-commit").click();
+  // Nothing left to commit: the Commit tab stays, all committed, the committed files open under it.
+  await expect(page.getByTestId("commit-clean")).toHaveText("All changes committed");
   await expect(page.getByTestId("branch-files-count")).toHaveText("7");
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
   await expect(rows(page).filter({ hasText: "scratch.txt" })).toHaveCount(1);

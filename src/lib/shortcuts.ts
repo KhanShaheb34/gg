@@ -14,6 +14,8 @@ export type Shortcut =
   | { kind: "jump"; index: number }
   | { kind: "search" }
   | { kind: "fetch" }
+  | { kind: "push" }
+  | { kind: "pull" }
   | { kind: "refresh" }
   | { kind: "regions"; delta: 1 | -1 }
   | { kind: "log" }
@@ -38,6 +40,8 @@ export const SHORTCUT_KINDS = [
   "jump",
   "search",
   "fetch",
+  "push",
+  "pull",
   "refresh",
   "regions",
   "log",
@@ -204,6 +208,21 @@ export const SHORTCUT_TABLE: readonly ShortcutRow[] = [
   },
   {
     group: "Actions",
+    does: "Push the current branch (Publish one with no upstream)",
+    keys: [["Mod", "Shift", "ArrowUp"]],
+    kind: "push",
+    // ⌘⇧↑ in a text field selects to its start: left to it.
+    match: (e, c) => (c.command && e.shiftKey && e.key === "ArrowUp" && !c.typing ? { kind: "push" } : null),
+  },
+  {
+    group: "Actions",
+    does: "Pull the current branch",
+    keys: [["Mod", "Shift", "ArrowDown"]],
+    kind: "pull",
+    match: (e, c) => (c.command && e.shiftKey && e.key === "ArrowDown" && !c.typing ? { kind: "pull" } : null),
+  },
+  {
+    group: "Actions",
     does: "Refresh (and the pull requests)",
     keys: [["Mod", "R"]],
     kind: "refresh",
@@ -341,7 +360,7 @@ export function repeatable(shortcut: Shortcut): boolean {
 
 /** A key token as `isMac` shows it ("⌘", "⇧", "Ctrl"…). */
 export function keyName(token: string, isMac: boolean): string {
-  const arrows: Record<string, string> = { ArrowLeft: "←", ArrowRight: "→" };
+  const arrows: Record<string, string> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
   const mac: Record<string, string> = { Mod: "⌘", Shift: "⇧", Alt: "⌥", Ctrl: "⌃", Enter: "↩", Tab: "⇥", Esc: "Esc", ...arrows };
   const other: Record<string, string> = { Mod: "Ctrl", Alt: "Alt", Ctrl: "Ctrl", ...arrows };
   return (isMac ? mac[token] : other[token]) ?? token;

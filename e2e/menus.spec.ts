@@ -137,7 +137,7 @@ test("the +k pill lists the hidden labels, each with its menu", async ({ gg }) =
   await grid(page).evaluate((el) => (el.scrollTop = 300 * 26 - 120));
   const row = rowOf(page, "Big commit 300");
   await row.locator(".ref.more").click({ button: "right" });
-  expect(await itemNames(page)).toEqual(["Tag x3", "Tag x4", "Tag x5"]);
+  expect(await itemNames(page)).toEqual(["Tag x2", "Tag x3", "Tag x4", "Tag x5"]);
   await item(page, "Tag x4").hover();
   await expect(menus(page).nth(1).getByRole("menuitem")).toHaveText(["Push…", "Delete…", "Copy name"]);
   await menus(page).nth(1).getByRole("menuitem", { name: "Copy name" }).click();

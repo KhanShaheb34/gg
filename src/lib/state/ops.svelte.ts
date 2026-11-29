@@ -153,6 +153,9 @@ function settle(repoId: number, outcome: OpOutcome): void {
   }
 }
 
+/** Operations whose success shows by itself: HEAD moves, the window's branch changes. */
+const CHECKOUTS = new Set<OpRequest["op"]>(["checkout_branch", "checkout_remote", "checkout_commit"]);
+
 function report(repoId: number, outcome: OpOutcome, request: OpRequest): void {
   // Where the operation ran: the worktree it was asked for, not whichever is active by the
   // time its outcome arrives (one that names none ran from the active one).
@@ -188,6 +191,10 @@ function report(repoId: number, outcome: OpOutcome, request: OpRequest): void {
   // A Skip applies while git is stopped on the commit it is for.
   const skip = outcome.hints.find((h) => h.kind === "skip");
   const holds = skip ? () => findRepoView(repoId)?.snapshot.inProgress?.commit === skip.commit : undefined;
+  // A checkout that went as asked says nothing: the branch at the top of the window and the
+  // graph show it. One with something to add (git's output: not fast-forwarded) still does.
+  const shownAlready = CHECKOUTS.has(request.op) && actions.length === 0 && !outcome.detail;
+  if (outcome.status === "done" && shownAlready) return;
   if (outcome.status === "done") {
     notify({ kind: "success", message, note, detail, foldDetail: true, actions, persistent: !!until, until, holds });
   } else if (outcome.status === "failed") {

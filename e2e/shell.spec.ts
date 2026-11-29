@@ -174,10 +174,7 @@ test("a notice's line of names wraps rather than clip one, and a lasting notice'
     notify({ kind: "success", message: "Pull request #22 opened", note: flow("feature/a-very-long-branch-name-that-goes-on", "main"), persistent: true });
     const long = Array.from({ length: 8 }, (_, i) => `Sentence ${i + 1} of what went wrong, all of which is worth reading.`).join(" ");
     notify({ kind: "info", message: "Lasting", note: long, persistent: true });
-    notify({ kind: "info", message: "Passing", note: long });
   });
-  // Held while measured: a passing notice goes after a few seconds.
-  await page.locator("[data-notices] .toast", { hasText: "Passing" }).hover();
   const note = (headline: string) => page.locator("[data-notices] .toast", { hasText: headline }).locator(".note");
   const box = (headline: string) =>
     note(headline).evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, sh: el.scrollHeight, ch: el.clientHeight, line: parseFloat(getComputedStyle(el).lineHeight) }));
@@ -192,6 +189,13 @@ test("a notice's line of names wraps rather than clip one, and a lasting notice'
   const lasting = await box("Lasting");
   expect(lasting.sh).toBeLessThanOrEqual(lasting.ch);
   expect(lasting.ch).toBeGreaterThan(4 * lasting.line);
+  // A passing one (at most three show: the oldest goes), held while measured.
+  await page.evaluate(async () => {
+    const { notify } = await import("/src/lib/state/app.svelte.ts");
+    const long = Array.from({ length: 8 }, (_, i) => `Sentence ${i + 1} of what went wrong, all of which is worth reading.`).join(" ");
+    notify({ kind: "info", message: "Passing", note: long });
+  });
+  await page.locator("[data-notices] .toast", { hasText: "Passing" }).hover();
   const passing = await box("Passing");
   expect(passing.ch).toBeLessThanOrEqual(4 * passing.line);
   expect(passing.sh).toBeGreaterThan(passing.ch);

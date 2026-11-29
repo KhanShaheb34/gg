@@ -11,7 +11,8 @@
   import { formatDateLong, shortenPath } from "../format";
   import { item } from "../menus/common";
   import { revealLabel } from "../platform";
-  import { app, toast } from "../state/app.svelte";
+  import { app } from "../state/app.svelte";
+  import { copyText } from "../copied";
   import { openExternal } from "../state/editor";
   import { openMenu, overlays } from "../state/overlays.svelte";
   import type { RepoView } from "../state/repo.svelte";
@@ -72,10 +73,7 @@
       [item("copy", "Copy path"), item("reveal", revealLabel())],
       (id) => {
         if (id === "copy") {
-          navigator.clipboard.writeText(target).then(
-            () => toast("info", "Copied the path."),
-            () => toast("error", "Could not copy the path."),
-          );
+          void copyText(target, "path", button);
         } else if (id === "reveal") {
           void openExternal(view.repoId, { target: "reveal", path: target });
         }

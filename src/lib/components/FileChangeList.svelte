@@ -2,11 +2,14 @@
   A read-only list of the files a change touches, as the Commit tab's "Committed on branch"
   shows them (and a pull request's page, its Files): each file's name, its folder muted (its
   old path after a rename), the lines added and removed (none when there is no count, as for a
-  binary file) and its status letter in the app's file colours. A row opens nothing (gg has no
-  view of one file's changes). `more`: how many more there are than listed ("and N more").
+  binary file: "binary", as the commit details say it) and its status letter in the app's file colours. A row opens nothing (gg has no
+  view of one file's changes); its text can be selected, and its menu (a right-click) copies
+  its path, or opens it in the editor or the file manager when it is in the active worktree
+  of `repoId`. `more`: how many more there are than listed ("and N more").
 -->
 <script lang="ts">
   import { groupDigits, visibleText } from "../format";
+  import { openFileMenu } from "../state/fileMenu";
   import type { FileChange } from "../types";
 
   type Props = {
@@ -18,9 +21,21 @@
     testid: string;
     listTestid: string;
     moreTestid: string;
+    /** The open repository the files are in (its active worktree), for Open in editor and Reveal; null: Copy path only. */
+    repoId?: number | null;
+    /** Why none of them can be opened from here (another worktree's), if so. */
+    notHere?: string;
   };
 
-  let { id, label, files, more = 0, testid, listTestid, moreTestid }: Props = $props();
+  let { id, label, files, more = 0, testid, listTestid, moreTestid, repoId = null, notHere }: Props = $props();
+
+  function onContextMenu(e: MouseEvent) {
+    const row = (e.target as Element).closest<HTMLElement>("[data-path]");
+    if (!row?.dataset.path) return;
+    e.preventDefault();
+    const deleted = row.dataset.status === "D" ? "Deleted: it is not in the worktree" : undefined;
+    openFileMenu(repoId, { path: row.dataset.path, notHere: notHere ?? deleted }, { x: e.clientX, y: e.clientY }, row);
+  }
 
   const STATUS_NAMES: Record<FileChange["status"], string> = {
     M: "Modified",
@@ -52,17 +67,21 @@
   }
 </script>
 
-<ul class="file-list" {id} aria-label={label} data-testid={listTestid}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<ul class="file-list" {id} aria-label={label} data-testid={listTestid} oncontextmenu={onContextMenu}>
   {#each files as f (f.path)}
     {@const [name, folder] = split(f.path)}
     <li class="row" title={rowTitle(f)} aria-label={rowLabel(f)} data-path={f.path} data-status={f.status} data-testid={testid}>
-      <span class="name" class:deleted={f.status === "D"} dir="auto">{visibleText(name)}</span>
-      <span class="where">
+      <span class="name selectable" class:deleted={f.status === "D"} dir="auto">{visibleText(name)}</span>
+      <span class="where selectable">
         {#if folder}<span class="folder" dir="auto">{visibleText(folder)}</span>{/if}
         {#if f.oldPath !== null}<span class="from" dir="auto">← {visibleText(f.oldPath)}</span>{/if}
       </span>
       {#if !binary(f)}
         <span class="counts" aria-hidden="true"><span class="add">+{f.additions ?? 0}</span><span class="del">−{f.deletions ?? 0}</span></span>
+      {:else}
+        <!-- As the commit details' list says it. -->
+        <span class="counts binary" aria-hidden="true">binary</span>
       {/if}
       <span class="status s-{f.status}" aria-hidden="true">{f.status}</span>
     </li>
@@ -136,6 +155,12 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .binary {
+    color: var(--text-faint);
+    font-family: var(--font-ui);
+    font-style: italic;
+  }
+
   .add {
     color: var(--success);
   }
@@ -159,21 +184,21 @@
 
   /* The app's file colours (ChangedFiles, the commit list above): A green, M amber, D red, R blue. */
   .s-A {
-    color: var(--success);
+    color: var(--badge-success);
   }
 
   .s-M,
   .s-T {
-    color: var(--warning);
+    color: var(--badge-warning);
   }
 
   .s-D {
-    color: var(--danger);
+    color: var(--badge-danger);
   }
 
   .s-R,
   .s-C {
-    color: var(--info);
+    color: var(--badge-info);
   }
 
   .more {

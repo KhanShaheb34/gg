@@ -7,6 +7,7 @@ pub mod ai;
 pub mod cli;
 pub mod clone;
 mod dispatch;
+pub mod drafts;
 pub mod dto;
 pub mod error;
 pub mod gh;
@@ -63,6 +64,8 @@ pub struct Core {
     repos: std::result::Result<Arc<RepoManager>, CoreError>,
     log: Arc<CommandLog>,
     store: Arc<Store>,
+    /// What the user was writing, kept across a quit (see [`drafts`]).
+    drafts: Arc<drafts::Drafts>,
     launch_path: Option<String>,
     perf: Mutex<Perf>,
     /// Store and perf-log writes take turns here, first come first served, so they land in
@@ -75,6 +78,13 @@ pub struct Core {
     /// gg updating itself (see [`update`]): without a backend, `unavailable`.
     updates: Arc<update::Updates>,
     sink: Arc<dyn EventSink>,
+}
+
+/// Now, unix milliseconds.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 /// Most perf marks kept in memory; older ones go first (the perf log keeps them all).
@@ -116,6 +126,7 @@ impl Core {
         runner: Result<GitRunner>,
     ) -> Arc<Self> {
         let store = Arc::new(Store::load(&config_dir));
+        let drafts = Arc::new(drafts::Drafts::load(&config_dir, now_ms()));
         // Every event leaves the core with credentials in URLs masked.
         let sink: Arc<dyn EventSink> = Arc::new(mask::MaskingSink(sink));
         let repos = runner.map(|runner| {
@@ -131,6 +142,7 @@ impl Core {
             repos,
             log,
             store,
+            drafts,
             launch_path: launch_path.map(|p| p.to_string_lossy().into_owned()),
             perf: Mutex::new(Perf::default()),
             io_turn: tokio::sync::Mutex::new(()),

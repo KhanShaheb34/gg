@@ -18,10 +18,11 @@ use crate::dto::{
     PrLifecycle, PrReply, PrThread, ReviewDecision, ReviewState,
 };
 
-/// The fields `gh pr view` is asked for.
+/// The fields `gh pr view` is asked for: the description, its author and when it was opened
+/// come in the same call as the rest.
 pub(crate) const VIEW_FIELDS: &str = "number,state,isDraft,mergeable,mergeStateStatus,\
                                       reviewDecision,statusCheckRollup,comments,reviews,url,\
-                                      updatedAt";
+                                      updatedAt,body,author,createdAt";
 
 /// The review threads (their first 50, the first 30 comments of each) with what the user may
 /// do to each (`viewerCan…`), and the authors of the reviews and conversation comments with
@@ -49,6 +50,12 @@ const GHOST: &str = "ghost";
 pub(crate) struct View {
     number: u32,
     url: String,
+    /// The description, as written (Markdown).
+    body: String,
+    /// Who opened it (`None`: not said), and whether `gh` says it is a bot.
+    author: Option<String>,
+    author_bot: bool,
+    created_at_ms: Option<i64>,
     state: PrLifecycle,
     merge: MergeStatus,
     review: ReviewDecision,
@@ -361,6 +368,14 @@ pub(crate) fn parse_view(json: &[u8]) -> std::result::Result<View, String> {
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(0),
         url: https_url(text(&v, "url")).unwrap_or_default(),
+        body: text(&v, "body").unwrap_or_default().to_owned(),
+        // gh writes an app as `app/<name>` (with `is_bot`).
+        author: v
+            .get("author")
+            .and_then(|a| text(a, "login"))
+            .map(|l| l.strip_prefix("app/").unwrap_or(l).to_owned()),
+        author_bot: v.get("author").is_some_and(|a| flag(a, "is_bot")),
+        created_at_ms: time(&v, "createdAt"),
         state: lifecycle(text(&v, "state")),
         merge: merge_status(
             flag(&v, "isDraft"),
@@ -620,9 +635,20 @@ pub(crate) fn assemble(
     comments.sort_by_key(|c| c.created_at_ms.unwrap_or(i64::MAX));
     let omitted = comments.len().saturating_sub(MAX_COMMENTS);
     comments.drain(..omitted);
+    let (author, author_is_bot) = match view.author {
+        Some(login) => {
+            let (a, bot) = who(&Some(login));
+            (Some(a), bot || view.author_bot)
+        }
+        None => (None, false),
+    };
     PrDetails {
         number: view.number,
         url: view.url,
+        body: view.body,
+        author,
+        author_is_bot,
+        created_at_ms: view.created_at_ms,
         state: view.state,
         merge: view.merge,
         review: view.review,
@@ -647,6 +673,32 @@ mod tests {
 
     fn view(json: &str) -> View {
         parse_view(json.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn the_description_its_author_and_when_it_was_opened_come_with_the_view() {
+        let v = view(
+            r#"{"number":7,"url":"https://github.com/octo/cat/pull/7","state":"OPEN",
+                "body":"Fixes the **parser**.\n\n<script>x</script>","author":{"login":"app/dependabot","is_bot":true},
+                "createdAt":"2026-11-24T12:46:19Z"}"#,
+        );
+        let d = assemble(v, Ok(Threads::default()), 1);
+        // Kept as written: the UI draws it without its HTML.
+        assert_eq!(d.body, "Fixes the **parser**.\n\n<script>x</script>");
+        assert_eq!(d.author.as_deref(), Some("dependabot"));
+        assert!(d.author_is_bot);
+        assert_eq!(d.created_at_ms, Some(1_795_524_379_000));
+        // None of it said: nothing, not a failure.
+        let d = assemble(view(r#"{"number":8}"#), Ok(Threads::default()), 1);
+        assert_eq!(
+            (d.body.as_str(), d.author, d.created_at_ms),
+            ("", None, None)
+        );
+        assert!(
+            VIEW_FIELDS.contains("body")
+                && VIEW_FIELDS.contains("author")
+                && VIEW_FIELDS.contains("createdAt")
+        );
     }
 
     #[test]

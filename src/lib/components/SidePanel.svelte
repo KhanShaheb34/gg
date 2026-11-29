@@ -59,9 +59,9 @@
 
   let startW = 0;
 
-  // Docked, notices keep clear of it (Toast reads --side-w), as they do of the command log.
+  // Notices keep clear of it (Toast reads --side-w), docked or over the graph, as they do of
+  // the command log: never over its buttons (Commit) or what has the focus in it.
   $effect(() => {
-    if (overlay) return;
     const root = document.documentElement;
     root.style.setProperty("--side-w", `${width}px`);
     return () => root.style.removeProperty("--side-w");

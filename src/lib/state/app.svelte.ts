@@ -1,6 +1,7 @@
 // The app shell's state: open tabs, recents, settings and toasts, and the actions on them.
 // Every change to the tabs (or the active one) is saved as the session.
 
+import { tick } from "svelte";
 import { startMark } from "../perf/startMarks";
 import type { Rich } from "../notice";
 import { shortenPath } from "../format";
@@ -42,7 +43,12 @@ export type Toast = {
   holds?: () => boolean;
   actions?: ToastAction[];
   link?: ToastAction;
+  /** The same notice came this many times (merged into this one): shown when more than one. */
+  count?: number;
 };
+
+/** Most notices shown at once: past it, the oldest goes (one that waits for the user last). */
+export const MAX_TOASTS = 3;
 
 export const app = $state({
   tabs: [] as Tab[],
@@ -99,9 +105,39 @@ export const app = $state({
 
 let nextToastId = 1;
 
+/** What makes two notices the same one: their kind and words; one that offers something is never merged. */
+function sameAs(a: Omit<Toast, "id">, b: Omit<Toast, "id">): boolean {
+  const plain = (t: Omit<Toast, "id">) => !t.actions?.length && !t.link && !t.until && !t.holds;
+  return (
+    plain(a) &&
+    plain(b) &&
+    a.kind === b.kind &&
+    JSON.stringify([a.message, a.note ?? null, a.detail ?? null]) === JSON.stringify([b.message, b.note ?? null, b.detail ?? null])
+  );
+}
+
+/**
+ * Adds `notice`: one the same as a notice shown already takes its place, newest, counting
+ * them ("×3"), its time starting again; past MAX_TOASTS the oldest goes, a notice that waits
+ * for the user (persistent) only when every one does. Returns its id.
+ */
+function showNotice(notice: Omit<Toast, "id">): number {
+  const id = nextToastId++;
+  const same = app.toasts.find((t) => sameAs(t, notice));
+  const count = same ? (same.count ?? 1) + 1 : 1;
+  const kept = same ? app.toasts.filter((t) => t !== same) : app.toasts;
+  const next = [...kept, count > 1 ? { ...notice, id, count } : { ...notice, id }];
+  while (next.length > MAX_TOASTS) {
+    const old = next.findIndex((t) => !t.persistent);
+    next.splice(old >= 0 && old < next.length - 1 ? old : 0, 1);
+  }
+  app.toasts = next;
+  return id;
+}
+
 /** Shows a toast, a headline (with `note` under it); the Toast component dismisses it after a while. */
 export function toast(kind: ToastKind, message: Rich, note?: Rich): void {
-  app.toasts.push(note ? { id: nextToastId++, kind, message, note } : { id: nextToastId++, kind, message });
+  showNotice(note ? { kind, message, note } : { kind, message });
 }
 
 /**
@@ -119,9 +155,7 @@ export function focusNewestNotice(): boolean {
 
 /** Shows `notice`; returns its id. */
 export function notify(notice: Omit<Toast, "id">): number {
-  const id = nextToastId++;
-  app.toasts.push({ ...notice, id });
-  return id;
+  return showNotice(notice);
 }
 
 /**
@@ -165,8 +199,21 @@ function reportSettingsProblem(problem: string): void {
   });
 }
 
+/**
+ * Takes notice `id` away. One that had the focus (reached with F6) hands it on, never to
+ * nothing: to the newest notice left, else to the main view (the graph, the Pull requests list).
+ */
 export function dismissToast(id: number): void {
+  const focused = typeof document === "undefined" ? null : document.activeElement;
+  const had = focused?.closest?.(`[data-toast-id="${id}"]`) != null;
   app.toasts = app.toasts.filter((t) => t.id !== id);
+  if (!had) return;
+  void tick().then(() => {
+    const now = document.activeElement;
+    if (now && now !== document.body && now.isConnected) return;
+    if (focusNewestNotice()) return;
+    document.querySelector<HTMLElement>('#repo-panel [role="grid"], [data-inbox-focus], [data-testid="inbox"]')?.focus({ preventScroll: true });
+  });
 }
 
 /**

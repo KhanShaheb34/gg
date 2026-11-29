@@ -301,10 +301,46 @@
         ? "Checking out…"
         : "Creating…",
   );
+
+  /** Characters at a long branch name's end that always show. */
+  const TAIL = 12;
+
+  /** `parts` (a name's, marked where they match) split at character `at` of the name. */
+  function splitAt(parts: { text: string; match: boolean }[], at: number): [typeof parts, typeof parts] {
+    const head: typeof parts = [];
+    const tail: typeof parts = [];
+    let pos = 0;
+    for (const p of parts) {
+      const end = pos + p.text.length;
+      if (end <= at) head.push(p);
+      else if (pos >= at) tail.push(p);
+      else {
+        head.push({ ...p, text: p.text.slice(0, at - pos) });
+        tail.push({ ...p, text: p.text.slice(at - pos) });
+      }
+      pos = end;
+    }
+    return [head, tail];
+  }
 </script>
 
 {#snippet highlighted(name: string)}
   {#each matchParts(name, pattern) as part, k (k)}{#if part.match}<mark>{visibleText(part.text)}</mark>{:else}{visibleText(part.text)}{/if}{/each}
+{/snippet}
+
+<!-- A branch's name, cut in the middle when it does not fit: its start gives way (an ellipsis)
+     and its last characters stay, so similar names keep what tells them apart; what matches the
+     filter is marked in both halves. The whole name is its tooltip. -->
+{#snippet branchName(name: string)}
+  {@const chars = [...name]}
+  {#if chars.length > TAIL + 4}
+    {@const cut = chars.length - TAIL}
+    {@const parts = matchParts(name, pattern)}
+    <span class="name-head">{#each splitAt(parts, chars.slice(0, cut).join("").length)[0] as part, k (k)}{#if part.match}<mark>{visibleText(part.text)}</mark>{:else}{visibleText(part.text)}{/if}{/each}</span
+    ><span class="name-tail">{#each splitAt(parts, chars.slice(0, cut).join("").length)[1] as part, k (k)}{#if part.match}<mark>{visibleText(part.text)}</mark>{:else}{visibleText(part.text)}{/if}{/each}</span>
+  {:else}
+    {@render highlighted(name)}
+  {/if}
 {/snippet}
 
 {#snippet branchIcon()}
@@ -358,7 +394,7 @@
       {@const b = row.branch}
       <div class="line one">
         {@render branchIcon()}
-        <span class="name" class:current={b.current}>{@render highlighted(b.name)}</span>
+        <span class="name split" class:current={b.current} title={b.name}>{@render branchName(b.name)}</span>
         {#if b.current}
           <svg class="head" width="10" height="10" viewBox="0 0 10 10" aria-label="checked out here" role="img">
             <circle cx="5" cy="5" r="3.1" fill="none" stroke="currentColor" stroke-width="1.6" />
@@ -380,8 +416,8 @@
       </div>
       <div class="line two">
         {#if b.author !== "" || b.subject !== ""}
-          <span class="author">{visibleText(b.author)}</span><span class="dot" aria-hidden="true">•</span><span class="subject"
-            >{visibleText(b.subject)}</span
+          <span class="author" title={b.author}>{visibleText(b.author)}</span><span class="dot" aria-hidden="true">•</span><span class="subject"
+            title={b.subject}>{visibleText(b.subject)}</span
           >
         {/if}
       </div>
@@ -445,7 +481,7 @@
     <div class="query" class:refused={problem !== null}>
       {#if step.kind !== "list"}
         <button
-          class="back"
+          class="back hit-24"
           aria-label="Back"
           title="Back (Esc)"
           tabindex="-1"
@@ -701,6 +737,22 @@
 
   .name.current {
     font-weight: 600;
+  }
+
+  /* Cut in the middle (branchName): the start gives way, the end stays. */
+  .name.split {
+    display: flex;
+    white-space: pre;
+  }
+
+  .name-head {
+    min-width: 1.5em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .name-tail {
+    flex: none;
   }
 
   .action {

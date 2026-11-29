@@ -486,4 +486,12 @@
       transform: translateX(340%);
     }
   }
+
+  /* Motion reduced: a still line along the whole edge, not a stopped sweep at its start. */
+  @media (prefers-reduced-motion: reduce) {
+    .loading::after {
+      width: 100%;
+      background: color-mix(in srgb, var(--accent) 55%, transparent);
+    }
+  }
 </style>

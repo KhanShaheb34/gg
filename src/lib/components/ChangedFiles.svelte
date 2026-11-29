@@ -11,6 +11,7 @@
   import { untrack } from "svelte";
   import { countWidths, fileTreeOf, flattenTree, listRowsOf, type TreeNode, type TreeRow } from "../fileTree";
   import { visibleText } from "../format";
+  import { openFileMenu } from "../state/fileMenu";
   import type { FileChange } from "../types";
 
   type Props = {
@@ -18,9 +19,26 @@
     mode: "tree" | "list";
     /** The commit shown: a new one starts at the top with every folder open. */
     commit: string;
+    /** The open repository it is of: a file's menu opens the file in its active worktree. */
+    repoId?: number | null;
   };
 
-  let { files, mode, commit }: Props = $props();
+  let { files, mode, commit, repoId = null }: Props = $props();
+
+  /** A file row's menu (right-click, or Shift+F10 on the row the keys are on): Copy path, Open in editor, Reveal. */
+  function fileMenuAt(row: HTMLElement, at: { x: number; y: number }, keyboard: boolean) {
+    const path = row.dataset.file;
+    if (!path) return;
+    const deleted = row.dataset.status === "D";
+    openFileMenu(repoId, { path, notHere: deleted ? "Deleted in this commit: it is not in the worktree" : undefined }, at, row, keyboard);
+  }
+
+  function onContextMenu(e: MouseEvent) {
+    const row = (e.target as Element).closest<HTMLElement>("[data-file]");
+    if (!row) return;
+    e.preventDefault();
+    fileMenuAt(row, { x: e.clientX, y: e.clientY }, false);
+  }
 
   /** Height of one row, px. */
   const ROW_H = 24;
@@ -80,6 +98,15 @@
 
   /** Arrow keys walk the tree, Left and Right close and open folders (as in a file tree). */
   function onKeydown(e: KeyboardEvent) {
+    if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      const row = scroller?.querySelector<HTMLElement>(`[data-row].active[data-file]`);
+      if (row) {
+        e.preventDefault();
+        const r = row.getBoundingClientRect();
+        fileMenuAt(row, { x: r.left + 24, y: r.bottom }, true);
+      }
+      return;
+    }
     if (!tree || rows.length === 0 || e.metaKey || e.ctrlKey || e.altKey) return;
     const at = active < 0 ? 0 : Math.min(active, rows.length - 1);
     const current = rows[at];
@@ -192,6 +219,7 @@
   style:--del-w="{widths.del}ch"
   onscroll={() => (top = scroller!.scrollTop)}
   onkeydown={onKeydown}
+  oncontextmenu={onContextMenu}
 >
   <div class="files-inner" style:height="{rows.length * ROW_H}px">
     {#each shown as item, k (`${item.node.file ? "f" : "d"}:${item.node.path}`)}
@@ -413,20 +441,20 @@
   }
 
   .s-A {
-    color: var(--success);
+    color: var(--badge-success);
   }
 
   .s-M,
   .s-T {
-    color: var(--warning);
+    color: var(--badge-warning);
   }
 
   .s-D {
-    color: var(--danger);
+    color: var(--badge-danger);
   }
 
   .s-R,
   .s-C {
-    color: var(--info);
+    color: var(--badge-info);
   }
 </style>

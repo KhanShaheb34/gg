@@ -114,7 +114,7 @@
     <span class="count" class:none={shown === "No results"} data-testid="search-count" aria-live="polite">{shown}</span>
     <span class="divider" aria-hidden="true"></span>
     <button
-      class="step"
+      class="step hit-24"
       aria-label="Previous match"
       title="Previous match (Shift+Enter)"
       disabled={hits.length === 0}
@@ -125,7 +125,7 @@
       </svg>
     </button>
     <button
-      class="step"
+      class="step hit-24"
       aria-label="Next match"
       title="Next match (Enter)"
       disabled={hits.length === 0}
@@ -135,7 +135,7 @@
         <path d="M3 4.5 6 7.5l3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
     </button>
-    <button class="step" aria-label="Close search" title="Close search (Esc)" onclick={close}>
+    <button class="step hit-24" aria-label="Close search" title="Close search (Esc)" onclick={close}>
       <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
         <path d="M2 2l6 6M8 2L2 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
       </svg>
@@ -225,12 +225,15 @@
     background: var(--border);
   }
 
+  /* Drawn 22 px, each 24 px apart so each takes the pointer over 24 (hit-24) without taking
+     its neighbour's. */
   .step {
     display: grid;
     place-items: center;
     flex: none;
     width: 22px;
     height: 22px;
+    margin: 0 1px;
     padding: 0;
     border: 0;
     border-radius: 4px;

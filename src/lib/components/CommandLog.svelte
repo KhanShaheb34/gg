@@ -24,6 +24,7 @@
   import { commandLine, formatClock, formatDuration, outputLines, shortenPath, visibleText } from "../format";
   import { isMac } from "../platform";
   import { app, toast } from "../state/app.svelte";
+  import { copyText } from "../copied";
   import {
     commandLog,
     focusCameFrom,
@@ -298,11 +299,8 @@
 
   // --- Copy ----------------------------------------------------------------------------------
 
-  function copy(r: CommandRecord) {
-    navigator.clipboard.writeText(commandLine(r.args, r.program)).then(
-      () => toast("info", "Copied the command line."),
-      () => toast("error", "Could not copy the command line."),
-    );
+  function copy(r: CommandRecord, near?: Element | null) {
+    void copyText(commandLine(r.args, r.program), "command line", near);
   }
 
   // --- Words ---------------------------------------------------------------------------------
@@ -356,7 +354,7 @@
       tabindex={isTab(rowKey(r), rowKey(r) === lastKey) ? 0 : -1}
       aria-label="Copy command line"
       title="Copy the command line"
-      onclick={() => copy(r)}
+      onclick={(e) => copy(r, e.currentTarget)}
     >
       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"
         ><rect x="3.75" y="3.75" width="6.5" height="6.5" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.1" /><path

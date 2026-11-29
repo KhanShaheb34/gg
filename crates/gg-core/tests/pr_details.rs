@@ -18,7 +18,7 @@ const VIEW: &str = include_str!("fixtures/gh/pr22-view.json");
 const VIEW_PENDING: &str = include_str!("fixtures/gh/pr25-view-pending.json");
 const THREADS: &str = include_str!("fixtures/gh/pr22-threads.json");
 const VIEW_FIELDS: &str = "number,state,isDraft,mergeable,mergeStateStatus,reviewDecision,\
-                           statusCheckRollup,comments,reviews,url,updatedAt";
+                           statusCheckRollup,comments,reviews,url,updatedAt,body,author,createdAt";
 
 struct Setup {
     _repo: TestRepo,

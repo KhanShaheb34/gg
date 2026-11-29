@@ -12,6 +12,7 @@
 
 import { api } from "../ipc";
 import { inboxKey, layoutOf, shownPrs, type Toggle, type Unfolded } from "../inbox";
+import { prRepoOf } from "../prDetails";
 import type { InboxGroupBy, InboxPr, InboxRepoMatch, PrFiles, PrInbox, PullRequest } from "../types";
 import { activate, app, reportError, toast } from "./app.svelte";
 import { openWebPage } from "./editor";
@@ -235,6 +236,49 @@ export function showInboxPr(pr: InboxPr): void {
   api.prInboxSeen(pr.key).catch(() => {});
 }
 
+/**
+ * Shows gg's own page of `pr`, a pull request of an open repository's (its marker in the graph
+ * or on a worktree's row): as the Pull requests page has it when it lists it, else made from
+ * what the marker knows (its details are read when the page shows). False when its page's
+ * address does not name a repository (the caller opens the browser then).
+ */
+export function openPrPage(pr: PullRequest): boolean {
+  const repo = prRepoOf(pr.url);
+  if (!repo || repo.number !== pr.number) return false;
+  const key = `${repo.host}/${repo.owner}/${repo.name}#${repo.number}`.toLowerCase();
+  const listed = inbox.data?.prs.find((p) => p.key === key);
+  const made: InboxPr = listed ?? {
+    key,
+    group: "mine",
+    host: repo.host,
+    owner: repo.owner,
+    name: repo.name,
+    number: pr.number,
+    title: pr.title,
+    url: pr.url,
+    draft: pr.state === "draft",
+    head: pr.head,
+    base: pr.base,
+    headRepo: null,
+    cross: false,
+    author: null,
+    updatedAtMs: null,
+    checks: "none",
+    review: "none",
+    mentioned: false,
+    assigned: false,
+    activity: "none",
+    state: "open",
+    conflict: false,
+    details: false,
+    pinned: inbox.data?.pins.includes(key) ?? false,
+    listed: false,
+  };
+  openInbox();
+  showInboxPr(made);
+  return true;
+}
+
 /** Back from a pull request's page to the list (Escape, ⌘[ or ⌘←); ⌘] or ⌘→ goes forward to it again. */
 export function backToList(): void {
   if (inbox.pr) inbox.forward = inbox.pr;
@@ -278,7 +322,7 @@ export function inboxPrSource(pr: InboxPr): PrSource {
     target,
     // Its repository's own drafts (they are kept by pull request number), in memory only, as
     // the side panel's are.
-    compose: new PrCompose(),
+    compose: new PrCompose(() => key),
     showLog: () => {},
     openPage: (url) => void openWebPage("url", url),
     openLink: (url) => void openWebPage("link", url),
@@ -294,14 +338,17 @@ export function inboxPrSource(pr: InboxPr): PrSource {
 const files = new Map<string, { data: PrFiles | null; error: string | null; loading: boolean }>();
 const filesState = $state({ tick: 0 });
 
+/** A pull request named by its repository (`key`: as the Pull requests page keys it, `host/owner/name#number`). */
+export type PrRef = Pick<InboxPr, "key" | "host" | "owner" | "name" | "number">;
+
 /** What is known of the files of `pr` (read with loadFiles). */
-export function filesOf(pr: InboxPr): { data: PrFiles | null; error: string | null; loading: boolean } | null {
+export function filesOf(pr: PrRef): { data: PrFiles | null; error: string | null; loading: boolean } | null {
   void filesState.tick;
   return files.get(pr.key) ?? null;
 }
 
 /** Reads the files `pr` changes (when its page shows, and on Refresh); a failure keeps what was shown. */
-export async function loadFiles(pr: InboxPr): Promise<void> {
+export async function loadFiles(pr: PrRef): Promise<void> {
   const known = files.get(pr.key) ?? { data: null, error: null, loading: false };
   if (known.loading) return;
   files.set(pr.key, { ...known, loading: true });

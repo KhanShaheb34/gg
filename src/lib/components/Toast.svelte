@@ -7,7 +7,9 @@
   inside it, holds them all. A persistent one stays until dismissed or one of its buttons is
   used; one that offers what to do next after an operation (`until`) also goes once a later
   operation runs there. Its buttons follow the text; a folded detail (git's own text) opens
-  below. F6 moves the focus to the newest one; Tab reaches the stack after the page.
+  below. F6 moves the focus to the newest one; Tab reaches the stack after the page. The same
+  notice again is one notice, newest, with how many times ("×3"); at most three show
+  (app.svelte.ts).
 -->
 <script lang="ts">
   import { homeInText, visibleText } from "../format";
@@ -95,7 +97,7 @@
   {#each app.toasts as toast (toast.id)}
     {@const said = shape(toast.message, toast.note)}
     {@const oneLine = { title: compact(said.title, "title"), note: compact(said.note, "note") }}
-    <div class="toast {toast.kind}" role={toast.kind === "error" ? "alert" : "status"} use:expire={toast}>
+    <div class="toast {toast.kind}" role={toast.kind === "error" ? "alert" : "status"} data-toast-id={toast.id} use:expire={toast}>
       <span class="icon" aria-hidden="true">
         {#if toast.kind === "error"}
           <svg width="16" height="16" viewBox="0 0 16 16">
@@ -118,9 +120,9 @@
       </span>
       <div class="body selectable">
         <!-- Read out as one sentence; the chips (whose cut names are painted) are for the eye. -->
-        <p class="spoken">{visibleText(homeInText(spoken(said.title, said.note), app.homeDir))}</p>
+        <p class="spoken">{visibleText(homeInText(spoken(said.title, said.note), app.homeDir))}{(toast.count ?? 1) > 1 ? ` (${toast.count} times)` : ""}</p>
         <p class="message" class:compact={oneLine.title} aria-hidden="true">
-          <NoticeText line={headline(said.title)} compact={oneLine.title} />
+          <NoticeText line={headline(said.title)} compact={oneLine.title} />{#if (toast.count ?? 1) > 1}<span class="times" data-testid="toast-count">×{toast.count}</span>{/if}
         </p>
         {#if partsOf(said.note).length > 0}
           <p class="note" class:compact={oneLine.note} class:whole={toast.persistent} aria-hidden="true"><NoticeText line={said.note} compact={oneLine.note} /></p>
@@ -166,7 +168,7 @@
           {/if}
         {/if}
       </div>
-      <button class="dismiss" aria-label="Dismiss notification" onclick={() => dismissToast(toast.id)}>
+      <button class="dismiss hit-24" aria-label="Dismiss notification" onclick={() => dismissToast(toast.id)}>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <path d="M2 2l6 6M8 2L2 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
         </svg>
@@ -178,7 +180,8 @@
 <style>
   .stack {
     position: fixed;
-    /* Beside the docked side panel (it sets --side-w), never over its buttons (Commit). */
+    /* Beside the side panel, docked or over the graph (it sets --side-w), never over its
+       buttons (Commit). */
     right: calc(16px + var(--side-w, 0px));
     /* Above the status bar (it sets --status-h), and above the command log while it is open
        (it sets --log-h), so it never hides the entry a notice's Show log went to. */
@@ -188,7 +191,7 @@
     flex-direction: column;
     align-items: flex-end;
     gap: 8px;
-    width: min(380px, calc(100vw - 32px));
+    width: min(380px, calc(100vw - 32px - var(--side-w, 0px)));
     pointer-events: none;
   }
 
@@ -260,6 +263,19 @@
     display: block;
     -webkit-line-clamp: none;
     line-clamp: none;
+  }
+
+  /* The same notice again: how many times, quietly, after its headline. */
+  .times {
+    flex: none;
+    margin-left: 6px;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: var(--bg-hover);
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
   }
 
   .detail {

@@ -8,9 +8,11 @@ import {
   checkTiming,
   commentCounts,
   filterComments,
+  ghProblem,
   mergeWording,
   noComments,
   orderChecks,
+  prRepoOf,
   reviewWording,
   shortDuration,
   shouldPoll,
@@ -202,5 +204,35 @@ describe("asking again while checks run", () => {
       expect(shouldPoll({ ...all, [key]: false }), key).toBe(false);
     }
     expect(shouldPoll({ pending: false, tabShown: false, focused: false, visible: false })).toBe(false);
+  });
+});
+
+describe("prRepoOf", () => {
+  it("reads the host, owner, name and number of a pull request's page", () => {
+    expect(prRepoOf("https://github.com/octo/cat/pull/31")).toEqual({ host: "github.com", owner: "octo", name: "cat", number: 31 });
+    expect(prRepoOf("https://GHE.example.com/team/app/pull/7/files")).toEqual({ host: "ghe.example.com", owner: "team", name: "app", number: 7 });
+    expect(prRepoOf("https://github.com/octo/cat/pull/31#issuecomment-1")?.number).toBe(31);
+  });
+
+  it("is null for anything else", () => {
+    for (const url of ["", "http://github.com/octo/cat/pull/31", "https://github.com/octo/cat/issues/31", "https://github.com/octo/pull/31", "javascript:alert(1)"]) {
+      expect(prRepoOf(url)).toBeNull();
+    }
+  });
+});
+
+describe("ghProblem", () => {
+  it("says what gh's failure comes to, in a few words", () => {
+    expect(ghProblem("GraphQL: API rate limit exceeded for user ID 1.")).toBe("GitHub's rate limit was reached");
+    expect(ghProblem("HTTP 403: You have exceeded a secondary rate limit.")).toBe("GitHub's rate limit was reached");
+    expect(ghProblem("error connecting to api.github.com")).toBe("GitHub could not be reached");
+    expect(ghProblem("Post \"https://api.github.com/graphql\": dial tcp: lookup api.github.com: no such host")).toBe("GitHub could not be reached");
+    expect(ghProblem("gh: Bad credentials")).toBe("gh is not signed in");
+    expect(ghProblem("To get started with GitHub CLI, please run:  gh auth login")).toBe("gh is not signed in");
+    expect(ghProblem("GraphQL: Could not resolve to a PullRequest with the number of 99.")).toBe("GitHub does not know this pull request");
+  });
+
+  it("is null for what it cannot tell", () => {
+    expect(ghProblem("gh: Something went wrong while executing your query.")).toBeNull();
   });
 });

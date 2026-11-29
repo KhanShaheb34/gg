@@ -10,7 +10,7 @@
   scroll bar is at the window's edge; what is in them is centred.
 -->
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { hostNotes, inboxStale, layoutOf, pageState } from "../inbox";
   import { isMac } from "../platform";
   import { app } from "../state/app.svelte";
@@ -45,6 +45,25 @@
     showInboxPr(pr);
   }
 
+  // Opened with the focus on nothing (its shortcut pressed in a view that is gone now), the
+  // page takes it, so the keys reach the list at once; the list, once it shows, takes it from
+  // the page itself (where it went while the list was loading). Opened by its button, the
+  // button keeps it.
+  onMount(() => {
+    const now = document.activeElement;
+    if ((now === null || now === document.body) && inbox.pr === null) {
+      void tick().then(() =>
+        (page?.querySelector<HTMLElement>("[data-inbox-focus]") ?? page)?.focus({ preventScroll: true }),
+      );
+    }
+  });
+  $effect(() => {
+    void inbox.data;
+    void tick().then(() => {
+      if (document.activeElement === page) page?.querySelector<HTMLElement>("[data-inbox-focus]")?.focus({ preventScroll: true });
+    });
+  });
+
   // Back on the list (from a pull request's page): the list takes the focus again.
   let wasPr = false;
   $effect(() => {
@@ -62,7 +81,8 @@
   };
 </script>
 
-<section class="inbox" bind:this={page} data-testid="inbox" aria-labelledby="inbox-title">
+<!-- tabindex -1: it holds the focus, with nothing in it yet to take it, as the page opens. -->
+<section class="inbox" tabindex="-1" bind:this={page} data-testid="inbox" aria-labelledby="inbox-title">
   {#if inbox.pr}
     <InboxPrPage pr={inbox.pr} />
   {:else}
@@ -163,6 +183,10 @@
     height: 100%;
     min-height: 0;
     background: var(--bg);
+  }
+
+  .inbox:focus-visible {
+    outline: none;
   }
 
   .head {

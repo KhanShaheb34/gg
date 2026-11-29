@@ -94,9 +94,9 @@ test("open pull requests are marked on their branches and worktrees; a marker op
 
   await expect(chip(page, 12)).toBeVisible();
   await expect(chip(page, 12)).toHaveText("#12");
-  await expect(chip(page, 12)).toHaveAttribute("title", "#12 Add the login form\nmain ← feature/login");
+  await expect(chip(page, 12)).toHaveAttribute("title", /^#12 Add the login form\nmain ← feature\/login\nClick: open it in gg · (⌘|Ctrl\+)click: in the browser$/);
   await expect(chip(page, 13)).toHaveClass(/draft/);
-  await expect(chip(page, 13)).toHaveAttribute("title", `#13 Index the search\nmain ← ${SEARCH}\nDraft`);
+  await expect(chip(page, 13)).toHaveAttribute("title", new RegExp(`^#13 Index the search\\nmain ← ${SEARCH.replaceAll("/", "\\/")}\\nDraft\\n`));
   // The marker sits right after its branch's label.
   const after = await label(page, "feature/login").evaluate((el) => (el.nextElementSibling as HTMLElement).dataset.pr);
   expect(after).toBe("12");
@@ -107,9 +107,10 @@ test("open pull requests are marked on their branches and worktrees; a marker op
   await expect(wt.locator("button.pr-chip")).toHaveText("#12");
   await expect(wt).toHaveAttribute("aria-label", /pull request #12/);
 
-  // Clicked: the page opens (recorded, never started), the row is not selected.
+  // ⌘-clicked: its page in the browser (recorded, never started), the row not selected. (A
+  // plain click opens gg's own page: below.)
   const selected = await grid(page).locator('[role="row"][aria-selected="true"]').count();
-  await chip(page, 12).click();
+  await chip(page, 12).click({ modifiers: ["ControlOrMeta"] });
   await expect.poll(() => gg.launches().some((l) => l.includes("https://github.com/octo/cat/pull/12"))).toBe(true);
   expect(await grid(page).locator('[role="row"][aria-selected="true"]').count()).toBe(selected);
   await expect(page.getByRole("region", { name: /commit details/i })).toHaveCount(0);
@@ -404,7 +405,8 @@ test("several branches with pull requests on one commit: the ones folded into +k
   const more = row.locator('[data-slot="more"]');
   await expect(more).toBeVisible();
   await expect(row.locator("button.pr-chip:not([hidden])").first()).toBeVisible();
-  await expect.poll(async () => ((await more.getAttribute("title")) ?? "").match(/pull request #\d+/g)?.length ?? 0).toBe(2);
+  // Past two labels the rest fold: the current one shown, three pull requests in the tooltip.
+  await expect.poll(async () => ((await more.getAttribute("title")) ?? "").match(/pull request #\d+/g)?.length ?? 0).toBe(3);
   // The markers shown are not cut off by the cell.
   for (const chipEl of await row.locator("button.pr-chip:not([hidden])").all()) {
     const box = (await chipEl.boundingBox())!;
@@ -413,8 +415,26 @@ test("several branches with pull requests on one commit: the ones folded into +k
   }
   // A click opens it and leaves the focus where it was (the grid).
   await grid(page).focus();
-  await row.locator("button.pr-chip:not([hidden])").first().click();
+  await row.locator("button.pr-chip:not([hidden])").first().click({ modifiers: ["ControlOrMeta"] });
   await expect(grid(page)).toBeFocused();
+});
+
+test("a marker opens gg's own page of its pull request, as the Pull requests page does; back returns to the repository", async ({ gg }) => {
+  const { page } = gg;
+  await openListed(gg, [pr(12, "feature/login", "Add the login form")]);
+  await expect(chip(page, 12)).toBeVisible();
+  const launched = gg.launches().length;
+  await chip(page, 12).click();
+  await expect(page.getByTestId("inbox-pr-page")).toBeVisible();
+  await expect(page.getByTestId("pr-view-title")).toHaveText("Add the login form");
+  await expect(page.getByTestId("inbox-pr-repo")).toHaveText("octo/cat");
+  // Its details read by its repository's name.
+  await expect.poll(() => gg.gh.calls().some((c) => c[0] === "pr" && c[1] === "view" && c[2] === "12" && c.includes("octo/cat"))).toBe(true);
+  expect(gg.launches().length).toBe(launched);
+  // ⌘⇧I: back where the window was.
+  await page.keyboard.press("ControlOrMeta+Shift+I");
+  await expect(page.getByTestId("inbox-pr-page")).toHaveCount(0);
+  await expect(grid(page)).toBeVisible();
 });
 
 test("the branch a menu asked for: named at the top, back to the current branch with its button; the worktree menu asks too", async ({ gg }) => {
@@ -616,7 +636,8 @@ test("a pull request's view: state, number, the title in full, base ← head, Op
   await view.getByRole("button", { name: "Open in browser" }).click();
   await expect.poll(() => gg.launches().some((l) => l.includes("https://github.com/octo/cat/pull/31"))).toBe(true);
   await view.getByRole("button", { name: "Copy link" }).click();
-  await expect(notice(page, "Copied the link")).toBeVisible();
+  // Said beside the button, not in a notice.
+  await expect(page.getByTestId("copied")).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("https://github.com/octo/cat/pull/31");
 
   // Refresh: the toolbar's refresh of the pull requests, busy while it runs.
@@ -736,33 +757,29 @@ test("at the panel's least width the form fits: one line naming a long branch, e
     const b = (await el.boundingBox())!;
     expect(b.x + b.width).toBeLessThanOrEqual(s.x + s.width - 11);
   }
-  await expectActions(view, "stacked");
+  await expectActions(view);
 });
 
 /** Wider glyphs than macOS's (as Linux's fonts have): the layout must not depend on them. */
 const WIDE_GLYPHS = "* { letter-spacing: 0.09em !important; }";
 
 /**
- * The pull request view's two buttons: side by side, or (the panel narrower than 280 px)
- * stacked, each the width of the row; either way inside the panel, their text never cut.
+ * The pull request view's two buttons, Open in browser and Copy link: named icons on its first
+ * line, side by side, inside the panel at any width.
  */
-async function expectActions(view: ReturnType<Page["locator"]>, layout: "row" | "stacked") {
+async function expectActions(view: ReturnType<Page["locator"]>) {
   const boxes = await view.locator(".actions button").evaluateAll((els) =>
     els.map((e) => {
       const r = e.getBoundingClientRect();
-      return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), clipped: e.scrollWidth > e.clientWidth };
+      return { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), label: e.getAttribute("aria-label") };
     }),
   );
-  expect(boxes).toHaveLength(2);
-  for (const b of boxes) expect(b.clipped).toBe(false);
-  if (layout === "row") {
-    expect(boxes[0].top).toBe(boxes[1].top);
-    expect(boxes[1].left).toBeGreaterThan(boxes[0].left + boxes[0].width);
-  } else {
-    expect(boxes[1].top).toBeGreaterThan(boxes[0].top);
-    expect(boxes[1].left).toBe(boxes[0].left);
-    expect(boxes[1].width).toBe(boxes[0].width);
-  }
+  expect(boxes.map((b) => b.label)).toEqual(["Open in browser", "Copy link"]);
+  expect(boxes[0].top).toBe(boxes[1].top);
+  expect(boxes[1].left).toBeGreaterThanOrEqual(boxes[0].left + boxes[0].width);
+  // On the line of the state and number.
+  const number = (await view.getByTestId("pr-number").boundingBox())!;
+  expect(Math.abs(boxes[0].top + 12 - (number.y + number.height / 2))).toBeLessThan(4);
 }
 
 /** Every button of the tab's body: inside the panel, its text not cut. */
@@ -773,13 +790,14 @@ async function expectButtonsFit(page: Page) {
     .evaluateAll((els) => els.map((e) => ({ text: e.textContent?.trim(), right: e.getBoundingClientRect().right, clipped: e.scrollWidth > e.clientWidth })));
   expect(boxes.length).toBeGreaterThan(0);
   for (const b of boxes) {
-    expect(b.clipped, `${b.text} is cut`).toBe(false);
+    // A button with words never has them cut (an icon's hit area may reach past its edge).
+    if (b.text) expect(b.clipped, `${b.text} is cut`).toBe(false);
     expect(b.right, `${b.text} goes past the panel`).toBeLessThanOrEqual(side.x + side.width);
   }
   expect(await panel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 }
 
-test("whatever the font's widths: at the least width the view's buttons stack, at the default width they share a row; no button's text is cut", async ({ gg }) => {
+test("whatever the font's widths: the view's Open in browser and Copy link stay icons on its first line at the least and the default width; no button's text is cut", async ({ gg }) => {
   const { page } = gg;
   await page.addInitScript((css) => {
     document.addEventListener("DOMContentLoaded", () => {
@@ -797,17 +815,17 @@ test("whatever the font's widths: at the least width the view's buttons stack, a
   await expect(panel(page).getByTestId("pr-title")).toHaveValue("Typo");
   expect(Math.round((await page.locator('[data-region="side-panel"]').boundingBox())!.width)).toBe(240);
   await expectButtonsFit(page);
-  // The view, at the least width: stacked.
+  // The view, at the least width.
   gg.git("prs", "switch", "-q", "docs/readme");
   await refresh(page);
   const view = panel(page).getByTestId("pr-view");
   await expect(view.getByTestId("pr-number")).toHaveText("#44");
-  await expectActions(view, "stacked");
+  await expectActions(view);
   await expectButtonsFit(page);
-  // At the default width: one row.
+  // At the default width: the same.
   await page.setViewportSize({ width: 1280, height: 600 });
   await expect.poll(async () => Math.round((await page.locator('[data-region="side-panel"]').boundingBox())!.width)).toBe(300);
-  await expectActions(view, "row");
+  await expectActions(view);
   await expectButtonsFit(page);
 });
 

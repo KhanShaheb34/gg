@@ -107,7 +107,7 @@ test("a subset is committed: exactly the ticked files, the rest stay; the notice
   );
 });
 
-test("Commit & Push names where it goes and sends the branch there; with nothing left the panel goes back", async ({ gg }) => {
+test("Commit & Push names where it goes and sends the branch there; with nothing left the tab stays, all committed", async ({ gg }) => {
   const { page } = gg;
   await page.goto("/");
   const repo = gg.repoPath("commit");
@@ -119,9 +119,11 @@ test("Commit & Push names where it goes and sends the branch there; with nothing
   await expect(notice(page, /Committed 6 files and pushed\. [0-9a-f]{8} on main, pushed to origin/)).toBeVisible();
   const origin = path.join(path.dirname(repo), "commit-origin.git");
   expect(gg.gitAt(origin, "rev-parse", "main").trim()).toBe(gg.git("commit", "rev-parse", "HEAD").trim());
-  // Nothing left: back to the worktree list.
-  await expect(panel(page)).toHaveCount(0);
-  await expect(page.getByRole("grid", { name: "Worktrees" })).toBeVisible();
+  // Nothing left: the Commit tab stays, saying so, the branch's committed files under it.
+  await expect(panel(page)).toBeVisible();
+  await expect(tab(page, "commit")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("commit-clean")).toHaveText("All changes committed");
+  await expect(page.getByRole("grid", { name: "Worktrees" })).toHaveCount(0);
 
   // No remote: no Commit & Push. Detached: none either.
   gg.git("commit", "remote", "remove", "origin");
@@ -169,15 +171,16 @@ test("with nothing ticked, Commit with no changes makes an empty commit, pushed 
   await expect(message(page)).toHaveValue("");
   await expect(empty).not.toBeChecked();
 
-  // A clean worktree: Commit says how to commit anyway; with the push, the branch goes too.
+  // A clean worktree: the tab stays and says so once (not again under the buttons), with
+  // Commit with no changes beside it; with the push, the branch goes too.
   await message(page).fill("Everything");
   await page.getByTestId("tick-all").click();
   await commitButton(page).click();
-  await expect(panel(page)).toHaveCount(0);
-  await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.getByText("No changes: everything here is committed.")).toBeVisible();
+  await expect(page.getByTestId("commit-clean")).toHaveText("All changes committed");
+  await expect(panel(page)).toBeVisible();
   await message(page).fill("Deploy again");
-  await expect(reason(page)).toHaveText("Nothing to commit: no file has changed. To commit anyway, tick Commit with no changes.");
+  await expect(reason(page)).toHaveCount(0);
+  await expect(commitButton(page)).toBeDisabled();
   await expect(pushButton(page)).toBeDisabled();
   await empty.check();
   await pushButton(page).click();
@@ -312,7 +315,10 @@ test("the ways in: the menu, the row's changes, the uncommitted row; another wor
   await expect(notice(page, /Committed 1 file\. [0-9a-f]{8} on topic/)).toBeVisible();
   expect(gg.gitAt(topic, "log", "-1", "--format=%s").trim()).toBe("Topic work");
 
-  // Back to the list; the main worktree's row: its changes are a button to its commit panel.
+  // The tab stays; the user goes to the list: the main worktree's row's changes are a button
+  // to its commit panel.
+  await expect(page.getByTestId("commit-clean")).toHaveText("All changes committed");
+  await tab(page, "worktrees").click();
   await expect(page.getByRole("grid", { name: "Worktrees" })).toBeVisible();
   await worktreeRow(page, "commit").locator(".changes").click();
   await expect(page.getByTestId("commit-worktree")).toHaveText("main");
@@ -328,8 +334,13 @@ test("the ways in: the menu, the row's changes, the uncommitted row; another wor
   await grid(page).locator('[role="row"].uncommitted').dblclick();
   await expect(panel(page)).toBeVisible();
   await expect(message(page)).toHaveValue("Half written");
-  // Escape goes back to the list.
+  // Escape in the message leaves it for the file list, the tab staying; from the list, Escape
+  // goes back to the worktree list.
   await message(page).press("Escape");
+  await expect(panel(page)).toBeVisible();
+  await expect(files(page)).toBeFocused();
+  await expect(message(page)).toHaveValue("Half written");
+  await page.keyboard.press("Escape");
   await expect(panel(page)).toHaveCount(0);
 });
 
@@ -519,13 +530,19 @@ test("concluding a merge: tracked files ticked and kept so, new files up to the 
   await expect(file(page, "shared.txt")).toHaveAttribute("aria-selected", "false");
   // An option is selected, not checked.
   await expect(file(page, "shared.txt")).not.toHaveAttribute("aria-checked");
-  await expect(file(page, "shared.txt")).toHaveAccessibleName(/shared\.txt.*Resolve its conflicts first\./);
-  await expect(page.getByTestId("commit-merge")).toContainText("shared.txt");
-  await expect(reason(page)).toHaveText("Resolve the conflicts in your editor, then continue: commit here, or Continue in the banner.");
-  // Said mid-sentence, lower-cased.
-  await expect(page.getByTestId("commit-merge")).toContainText("shared.txt cannot go in yet: resolve its conflicts first.");
-  // Resolved and staged.
+  await expect(file(page, "shared.txt")).toHaveAccessibleName(/shared\.txt.*Has conflict markers: resolve it in your editor\./);
+  await expect(page.getByTestId("commit-merge-conflicts")).toHaveText("1 conflicted file still has conflict markers: resolve it in your editor.");
+  await expect(reason(page)).toHaveText("Resolve the conflicts in your editor, then Continue in the banner.");
+  // No markers left, not staged yet: resolved, ready to stage, as the banner says it.
   writeFileSync(path.join(topic, "shared.txt"), "both\n");
+  await page.getByTestId("conflict-banner").hover();
+  await expect(page.getByTestId("conflict-banner").locator(".file-state")).toHaveText("Resolved, ready to stage");
+  await expect(file(page, "shared.txt")).toHaveAccessibleName(/shared\.txt.*Resolved, ready to stage: Continue, in the banner, stages it\./);
+  await expect(page.getByTestId("commit-merge-conflicts")).toHaveText(
+    "The conflicted file is resolved, ready to stage: Continue, in the banner, stages it.",
+  );
+  await expect(reason(page)).toHaveText("Continue, in the banner, stages the resolved files and concludes the merge.");
+  // Resolved and staged.
   at("add", "shared.txt");
   await expect(page.getByTestId("commit-merge")).toContainText("Concluding the merge of other");
   await expect(page.getByTestId("commit-merge")).not.toContainText("shared.txt");
@@ -886,10 +903,10 @@ test("at the panel's least width the tab strip and the buttons fit on one line, 
     const right = buttons.length > 0 ? (await buttons[0].boundingBox())!.x : s.x + s.width;
     expect(right - (last.x + last.width)).toBeGreaterThanOrEqual(last.width + 2 + 12);
   };
-  // The Commit tab (no buttons), the Pull request tab with Refresh, then the Worktrees tab with
-  // its own two buttons.
+  // The Commit tab with its ⋯ (Stash changes…), the Pull request tab with Refresh, then the
+  // Worktrees tab with its own two buttons.
   await fits();
-  await expect(side.locator("header .actions button")).toHaveCount(0);
+  await expect(side.locator("header .actions button")).toHaveCount(1);
   await tab(page, "pr").click();
   await expect(page.getByTestId("pr-panel")).toBeVisible();
   await fits();

@@ -284,8 +284,17 @@ test("an empty repository says so, and the controls that need commits are off", 
   await expect(page.getByText("No commits yet")).toBeVisible();
   await expect(page.getByText("Commits made on main show up here.")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Branches:/ })).toBeDisabled();
-  await expect(page.getByTestId("view-options")).toBeDisabled();
+  // View opens: the graph's options are off, the window's (the status bar) are not.
+  await expect(page.getByTestId("view-options")).toBeEnabled();
   await expect(page.getByTestId("view-options")).toHaveAttribute("title", /no commits/i);
+  await page.getByTestId("view-options").click();
+  const popover = page.getByRole("dialog", { name: "View" });
+  await expect(popover.getByRole("checkbox", { name: "Tags" })).toBeDisabled();
+  await expect(popover.getByRole("checkbox", { name: "Status bar" })).toBeEnabled();
+  await expect(popover.getByRole("checkbox", { name: "Status bar" })).toBeFocused();
+  await popover.getByRole("checkbox", { name: "Status bar" }).click();
+  await expect(page.getByTestId("status-bar")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Search commits" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Search commits" })).toHaveAttribute("title", /no commits/i);
   await expect(page.getByRole("button", { name: "Refresh" })).toBeEnabled();
@@ -602,15 +611,15 @@ test("scrolling creates no elements: ref labels use fixed slots, with +k for the
   });
   expect(added).toBe(0);
 
-  // Commit 300 has five labels: two shown, and "+3" naming the others.
+  // Commit 300 has five labels: one shown, and "+4" naming the others (past two, they fold).
   await scrollTo(page, (600 - 300) * 26 - 100);
   const busy = row(page, 300);
   await expect(busy.locator(".subject")).toHaveText(bigSubject(300));
-  await expect(busy.locator(".ref:not([hidden])")).toHaveCount(3);
+  await expect(busy.locator(".ref:not([hidden])")).toHaveCount(2);
   const more = busy.locator(".ref.more");
-  await expect(more).toHaveText("+3");
+  await expect(more).toHaveText("+4");
   // The hidden labels, each described as a shown one is.
-  await expect(more).toHaveAttribute("title", "Tag x3\nTag x4\nTag x5");
+  await expect(more).toHaveAttribute("title", /^(Branch|Tag) \w+\nTag x3\nTag x4\nTag x5$/);
 });
 
 test("a drag of more than a screen a frame fills the rows now and then, and all of them once it stops", async ({ gg }) => {

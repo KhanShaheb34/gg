@@ -109,7 +109,7 @@
     {#if at}<span class="time" title={at.title}>{at.text}</span>{/if}
     <span class="spacer"></span>
     <button
-      class="icon-btn page"
+      class="icon-btn page hit-24"
       type="button"
       aria-label="Open on GitHub"
       title="Open on GitHub"
@@ -148,8 +148,11 @@
   </li>
 {/snippet}
 
+<!-- tabindex -1: Escape in its reply box puts the focus here (PrComposer). -->
 <article
   class="card"
+  tabindex="-1"
+  data-composer-home
   class:bot={comment.isBot}
   class:resolved={comment.thread?.resolved}
   aria-label="{comment.kind === 'thread' ? 'Code comment' : comment.kind === 'review' ? 'Review' : 'Comment'} by {comment.author}"

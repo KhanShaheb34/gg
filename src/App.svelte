@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import CommandLog from "./lib/components/CommandLog.svelte";
   import CommitDetails from "./lib/components/CommitDetails.svelte";
   import ConflictBanner from "./lib/components/ConflictBanner.svelte";
@@ -44,6 +44,8 @@
   import { logPrefs, setLogOpen } from "./lib/state/commandLog.svelte";
   import { fromAppMenu, overlays } from "./lib/state/overlays.svelte";
   import { onUserPush } from "./lib/state/ops.svelte";
+  import { runSync } from "./lib/state/branchSync.svelte";
+  import { loadDrafts } from "./lib/state/drafts.svelte";
   import { afterPush, forgetSuggestions, openPullRequestTab, prTabTitle, subjectOf } from "./lib/state/pullRequest.svelte";
   import { detailsBusy, prChecksOf } from "./lib/state/prDetails.svelte";
   import { repoView } from "./lib/state/repo.svelte";
@@ -57,6 +59,7 @@
     listedWorktrees,
     docked,
     openCommit,
+    openCommitMenu,
     panelState,
     openPanelMenu,
     panelShown,
@@ -157,6 +160,36 @@
     }
   }
 
+  /**
+   * Whatever took the focus away as the window's main view changed (a tab's view replaced by
+   * another, the Pull requests page opened or left, a tab closed), it never stays on nothing:
+   * the main view takes it, so the keys go on working: the graph, or the Pull requests page
+   * (a pull request's page, else the list, else the page). Not while a dialog or menu has it.
+   */
+  function rescueFocus() {
+    const now = document.activeElement;
+    if (now !== null && now !== document.body) return;
+    if (overlays.dialogs.length > 0 || overlays.menu) return;
+    const pick = (...selectors: string[]) => {
+      for (const s of selectors) {
+        const el = document.querySelector<HTMLElement>(s);
+        if (el) return el;
+      }
+      return null;
+    };
+    const target = app.inboxOpen
+      ? pick('[data-testid="inbox-pr-scroll"]', "[data-inbox-focus]", '[data-testid="inbox"]')
+      : pick('#repo-panel [role="grid"]');
+    target?.focus({ preventScroll: true });
+  }
+
+  $effect(() => {
+    void app.activeRepoId;
+    void app.inboxOpen;
+    void app.tabs.length;
+    void tick().then(() => requestAnimationFrame(rescueFocus));
+  });
+
   /** Shows the side panel's Worktrees tab with the focus in its list (the header's worktree count). */
   function showWorktrees() {
     if (active) showSideTab(repoView(active.repoId), "worktrees", true);
@@ -203,6 +236,8 @@
 
   onMount(() => {
     void init();
+    // What was being written before gg last quit (commit messages, pull requests, replies).
+    void loadDrafts();
     // Looking for a new version of gg: once the first rows are on screen.
     const stopUpdates = initUpdates();
     const stopFocus = trackWindowFocus(window, document, windowFocusChanged);
@@ -219,6 +254,21 @@
     const stopOpenMenu = onEvent("menu-open", () => fromAppMenu(() => !app.gitMissing && void openViaPicker()));
     const stopCloneMenu = onEvent("menu-clone", () => fromAppMenu(() => !app.gitMissing && openClone()));
     const stopNewTabMenu = onEvent("menu-new-tab", () => fromAppMenu(() => !app.gitMissing && openNewTab()));
+    // The Repository menu's Push and Pull (⌘⇧↑, ⌘⇧↓), as their keys do; in a text field the
+    // keys are its own (they select to its start or end), so the menu does that there.
+    const fromSyncMenu = (kind: "push" | "pull") =>
+      fromAppMenu(() => {
+        const el = document.activeElement;
+        if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.selectionStart !== null)) {
+          const [from, to] = kind === "push" ? [0, el.selectionEnd ?? 0] : [el.selectionStart ?? 0, el.value.length];
+          el.setSelectionRange(from, to, kind === "push" ? "backward" : "forward");
+          return;
+        }
+        if (typing() || app.gitMissing || app.inboxOpen || !active) return;
+        void runSync(repoView(active.repoId), kind, true);
+      });
+    const stopPushMenu = onEvent("menu-push", () => fromSyncMenu("push"));
+    const stopPullMenu = onEvent("menu-pull", () => fromSyncMenu("pull"));
     // A push the user asked for may show the side panel's Pull request tab (pullRequest.svelte.ts).
     onUserPush(afterPush);
     // The webview's own context menu (Reload, Inspect…) is not the app's; text fields keep
@@ -243,6 +293,8 @@
       stopOpenMenu();
       stopCloneMenu();
       stopNewTabMenu();
+      stopPushMenu();
+      stopPullMenu();
       onUserPush(null);
       document.removeEventListener("contextmenu", onContextMenu);
     };
@@ -317,6 +369,10 @@
         break;
       case "fetch":
         void view?.fetch();
+        break;
+      case "push":
+      case "pull":
+        if (view) void runSync(view, shortcut.kind, true);
         break;
       case "refresh":
         void view?.refresh();
@@ -500,6 +556,25 @@
                 }}
               >
                 {#snippet actions()}
+                  {#if panel.tab === "commit"}
+                    <button
+                      class="icon-btn small"
+                      aria-label="Commit actions"
+                      aria-haspopup="menu"
+                      title="More: Stash changes…"
+                      data-testid="commit-more"
+                      onclick={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect();
+                        openCommitMenu(view, commitPath(view), { x: r.left, y: r.bottom + 2 }, e.detail === 0);
+                      }}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                        <circle cx="3.2" cy="7" r="1.1" fill="currentColor" />
+                        <circle cx="7" cy="7" r="1.1" fill="currentColor" />
+                        <circle cx="10.8" cy="7" r="1.1" fill="currentColor" />
+                      </svg>
+                    </button>
+                  {/if}
                   {#if panel.tab === "pr"}
                     {@const busy = view.refreshing || view.snapshot.prs.status === "loading" || detailsBusy(view.snapshot.rootPath)}
                     <button

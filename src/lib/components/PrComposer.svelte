@@ -7,12 +7,15 @@
   Nothing is sent but on Send, or ⌘↩ (Ctrl+Enter) in the box; Send is off while the box is
   blank and while it sends. While it sends the box is read-only and the button says so; a
   failure stays under the box, in the tab's error style, with Show log, and the text stays.
+  What is written is kept across a quit (drafts.svelte.ts) until it is sent or discarded
+  (Discard, beside Send).
   `lead` goes at the start of the row of the button (a thread's Resolve).
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { isMac } from "../platform";
   import type { Draft } from "../state/prCompose.svelte";
+  import { keepDraft, kept, keptDraft } from "../state/drafts.svelte";
 
   type Props = {
     draft: Draft;
@@ -37,6 +40,19 @@
   const OPEN_MAX = 232;
 
   let field: HTMLTextAreaElement | undefined = $state();
+
+  // Kept across a quit as it is written; one kept from before fills the box once read.
+  $effect(() => {
+    const key = draft.key;
+    if (key === null || !kept.loaded) return;
+    keepDraft(key, draft.text);
+  });
+  $effect(() => {
+    const key = draft.key;
+    if (key === null || !kept.loaded) return;
+    const was = keptDraft(key);
+    if (was !== undefined && draft.text === "" && !draft.sending) draft.text = was;
+  });
   let focused = $state(false);
   const open = $derived(focused || draft.text !== "" || draft.sending || draft.error !== null);
   const canSend = $derived(!draft.sending && draft.text.trim() !== "");
@@ -73,9 +89,13 @@
       e.preventDefault();
       send();
     } else if (e.key === "Escape") {
-      // Leaves the box (the draft stays); the panel is not closed by it.
+      // Leaves the box for its thread (or the Comments section), the draft kept; the panel or
+      // page is not closed by it: the next Escape, from there, does what it does there.
       e.stopPropagation();
-      field?.blur();
+      e.preventDefault();
+      const home = field?.closest<HTMLElement>("[data-composer-home]");
+      if (home) home.focus({ preventScroll: true });
+      else field?.blur();
     }
   }
 </script>
@@ -115,6 +135,16 @@
     <div class="actions">
       {#if lead}{@render lead()}{/if}
       <span class="spacer"></span>
+      {#if open && draft.text !== "" && !draft.sending}
+        <button
+          class="discard"
+          type="button"
+          title="Throw away what is written here"
+          onmousedown={(e) => e.preventDefault()}
+          onclick={() => (draft.text = "")}
+          data-testid="{testid}-discard">Discard</button
+        >
+      {/if}
       {#if open}
         <button
           class="send"
@@ -133,6 +163,26 @@
 </div>
 
 <style>
+  .discard {
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    font-weight: 550;
+  }
+
+  .discard:hover {
+    color: var(--text);
+    text-decoration: underline;
+  }
+
+  .discard:focus-visible {
+    border-radius: 3px;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
   .composer {
     display: flex;
     flex-direction: column;

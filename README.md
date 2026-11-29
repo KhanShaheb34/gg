@@ -205,7 +205,8 @@ people's and bots' apart. Comments are drawn without their HTML and never load i
 anything else from the web; a link opens in your browser. You can reply in a code comment's
 thread, resolve or unresolve it, and add a comment to the conversation, where GitHub lets
 you: nothing is sent until you click Reply, Resolve or Comment (or press ⌘↩), and what you
-write is kept while gg runs if it fails or you look elsewhere. After you push a branch that has no
+write is kept if it fails, you look elsewhere or gg quits (in gg's own folder, never the
+repository), as a commit message or a pull request's description is. After you push a branch that has no
 pull request, the tab opens by itself (a setting). Open pull requests show as markers beside
 their branches and worktrees. Without `gh`, gg pushes the branch and opens GitHub's compare
 page instead. gg never reads or stores a GitHub token.

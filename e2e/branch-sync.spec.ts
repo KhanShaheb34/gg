@@ -1,7 +1,8 @@
 // The sync control in the toolbar (just before Fetch), end to end against the real core and a local
 // bare remote (the `routine` fixture: `main` checked out, level with `origin/main`; a second
 // clone that moves the remote): it shows how far the current branch is behind or ahead of its
-// upstream, its counts pull and push in one click, and it is absent when there is nothing to do.
+// upstream, its counts pull and push in one click (⌘⇧↓ and ⌘⇧↑ too); level, its counts stay,
+// quiet (0); a branch with no upstream gets Publish in the same place; nothing for a detached HEAD.
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
@@ -19,7 +20,15 @@ const label = (page: Page, name: string) => grid(page).locator(`[data-ref="${nam
 const sync = (page: Page) => page.getByTestId("branch-sync");
 const pull = (page: Page) => page.getByTestId("sync-pull");
 const push = (page: Page) => page.getByTestId("sync-push");
+const publish = (page: Page) => page.getByTestId("sync-publish");
 const notice = (page: Page, text: string | RegExp) => page.getByRole("status").filter({ hasText: text });
+/** Level with its upstream: both counts there, 0, the pill quiet. */
+async function expectLevel(page: Page) {
+  await expect(sync(page)).toHaveClass(/level/);
+  await expect(push(page)).toHaveText("0");
+  await expect(pull(page)).toHaveText("0");
+  await expect(push(page)).toHaveAttribute("aria-disabled", "true");
+}
 const rev = (gg: GG, name: string) => gg.git("routine", "rev-parse", name).trim();
 
 /** The second clone commits `subjects` on `branch` and pushes them; nothing is fetched here. */
@@ -45,21 +54,22 @@ test("behind its upstream: a fetch shows ↓N in the toolbar, and one click pull
   const { page } = gg;
   await page.goto("/");
   await open(page, gg.repoPath("routine"));
-  // Level with origin/main: nothing shows (staging, behind, is not the current branch).
-  await expect(sync(page)).toHaveCount(0);
+  // Level with origin/main: quiet zeros, never gone (staging, behind, is not the current branch).
+  await expectLevel(page);
 
   pushFromOther(gg, "main", "Remote one", "Remote two");
   await page.getByRole("button", { name: "Fetch", exact: true }).click();
   await expect(pull(page)).toHaveText("2");
   await expect(pull(page)).toHaveAccessibleName("Pull 2 commits from origin/main");
-  await expect(pull(page)).toHaveAttribute("title", "Pull 2 commits from origin/main");
-  await expect(push(page)).toHaveCount(0);
+  await expect(pull(page)).toHaveAttribute("title", /^Pull 2 commits from origin\/main \((⌘⇧↓|Ctrl\+Shift\+↓)\)$/);
+  await expect(push(page)).toHaveText("0");
+  await expect(sync(page)).not.toHaveClass(/level/);
   // The same count as main's label in the graph.
   await expect(label(page, "main").locator(".ab")).toHaveText("↓2");
 
   await pull(page).click();
   await expect(notice(page, "Pulled main")).toBeVisible();
-  await expect(sync(page)).toHaveCount(0);
+  await expectLevel(page);
   expect(rev(gg, "main")).toBe(rev(gg, "origin/main"));
   expect(gg.git("routine", "log", "-1", "--format=%s").trim()).toBe("Remote two");
 });
@@ -68,16 +78,19 @@ test("ahead of its upstream: ↑N, and one click pushes it there", async ({ gg }
   const { page } = gg;
   await page.goto("/");
   await open(page, gg.repoPath("routine"));
-  await expect(sync(page)).toHaveCount(0);
+  await expectLevel(page);
+  // Where it is level, so it is where it will be.
+  const at = (await sync(page).boundingBox())!;
 
   commitHere(gg, "Local work");
   await expect(push(page)).toHaveText("1");
   await expect(push(page)).toHaveAccessibleName("Push 1 commit to origin/main");
-  await expect(pull(page)).toHaveCount(0);
+  await expect(pull(page)).toHaveText("0");
+  expect((await sync(page).boundingBox())!.x + (await sync(page).boundingBox())!.width).toBeCloseTo(at.x + at.width, 0);
 
   await push(page).click();
   await expect(notice(page, "Pushed main to origin")).toBeVisible();
-  await expect(sync(page)).toHaveCount(0);
+  await expectLevel(page);
   expect(gg.git("routine", "ls-remote", "origin", "refs/heads/main").split("\t")[0]).toBe(rev(gg, "main"));
 });
 
@@ -106,11 +119,11 @@ test("diverged: both counts, each its own button; the pull asks to merge or reba
   await asked.getByRole("button", { name: "Pull", exact: true }).click();
   await expect(notice(page, "Pulled main")).toBeVisible();
   // Merged: only the merge and the local commit are left to push.
-  await expect(pull(page)).toHaveCount(0);
+  await expect(pull(page)).toHaveText("0");
   await expect(push(page)).toHaveText("2");
 });
 
-test("nothing shows for a detached HEAD or a branch without an upstream", async ({ gg }) => {
+test("nothing shows for a detached HEAD; a branch without an upstream gets Publish in the same place, through the Push dialog", async ({ gg }) => {
   const { page } = gg;
   commitHere(gg, "Local work"); // main is 1 ahead
   await page.goto("/");
@@ -123,7 +136,21 @@ test("nothing shows for a detached HEAD or a branch without an upstream", async 
 
   gg.git("routine", "switch", "-q", "-c", "topic");
   await expect(page.getByTestId("active-worktree")).toContainText("topic");
-  await expect(sync(page)).toHaveCount(0);
+  await expect(publish(page)).toHaveText("Publish");
+  await expect(publish(page)).toHaveAccessibleName("Publish topic to a remote…");
+  await expect(push(page)).toHaveCount(0);
+  await publish(page).click();
+  const d = page.getByRole("dialog", { name: "Push topic" });
+  await expect(d).toBeVisible();
+  await d.getByRole("button", { name: "Cancel" }).click();
+  // The keys do the same.
+  await grid(page).focus();
+  await page.keyboard.press("ControlOrMeta+Shift+ArrowUp");
+  await expect(d).toBeVisible();
+  await d.getByRole("button", { name: "Push", exact: true }).click();
+  await expect(notice(page, /Pushed topic to origin/)).toBeVisible();
+  await expect(publish(page)).toHaveCount(0);
+  await expectLevel(page);
 
   gg.git("routine", "switch", "-q", "main");
   await expect(push(page)).toHaveText("1");
@@ -168,4 +195,37 @@ test("remotes up and up/stream: stream/main on up is another name, not main on u
   await d.getByRole("button", { name: "Cancel" }).click();
   // Nothing was pushed to main.
   expect(gg.git("routine", "ls-remote", origin, "refs/heads/main")).toBe(before);
+});
+
+test("⌘⇧↑ pushes and ⌘⇧↓ pulls the current branch, as the counts do; with nothing to push it says so", async ({ gg }) => {
+  const { page } = gg;
+  await page.goto("/");
+  await open(page, gg.repoPath("routine"));
+  await expectLevel(page);
+  await grid(page).focus();
+  await page.keyboard.press("ControlOrMeta+Shift+ArrowUp");
+  await expect(notice(page, /Nothing to push/)).toContainText(/main has no commits that origin\/main does not/i);
+
+  commitHere(gg, "Local work");
+  await expect(push(page)).toHaveText("1");
+  await grid(page).focus();
+  await page.keyboard.press("ControlOrMeta+Shift+ArrowUp");
+  await expect(notice(page, "Pushed main to origin")).toBeVisible();
+  expect(gg.git("routine", "ls-remote", "origin", "refs/heads/main").split("\t")[0]).toBe(rev(gg, "main"));
+
+  // The other clone takes what was pushed, then pushes one more.
+  const other = otherClone(gg.repoPath("routine"));
+  gg.gitAt(other, "switch", "-q", "main");
+  gg.gitAt(other, "pull", "-q", "--ff-only", "origin", "main");
+  pushFromOther(gg, "main", "Remote one");
+  await page.getByRole("button", { name: "Fetch", exact: true }).click();
+  await expect(pull(page)).toHaveText("1");
+  await grid(page).focus();
+  await page.keyboard.press("ControlOrMeta+Shift+ArrowDown");
+  await expect(notice(page, "Pulled main")).toBeVisible();
+  await expectLevel(page);
+  // Listed on the shortcuts sheet.
+  await page.keyboard.press("?");
+  await expect(page.getByRole("dialog")).toContainText("Push the current branch");
+  await expect(page.getByRole("dialog")).toContainText("Pull the current branch");
 });

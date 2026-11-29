@@ -261,3 +261,24 @@ describe("the table", () => {
     expect(mac.flatMap((g) => g.rows).find((r) => r.does.startsWith("Make worktree"))!.keys).toEqual([["⌘", "⌥", "1…9"]]);
   });
 });
+
+describe("push and pull", () => {
+  const press = (key: string, o: Partial<KeyboardEvent> = {}) => ({ key, metaKey: false, ctrlKey: false, shiftKey: true, altKey: false, ...o });
+  it("⌘⇧↑ pushes and ⌘⇧↓ pulls (Ctrl elsewhere), not in a text field, where they select", () => {
+    expect(shortcutFor(press("ArrowUp", { metaKey: true }), true)).toEqual({ kind: "push" });
+    expect(shortcutFor(press("ArrowDown", { metaKey: true }), true)).toEqual({ kind: "pull" });
+    expect(shortcutFor(press("ArrowUp", { ctrlKey: true }), false)).toEqual({ kind: "push" });
+    expect(shortcutFor(press("ArrowDown", { ctrlKey: true }), false)).toEqual({ kind: "pull" });
+    expect(shortcutFor(press("ArrowUp", { metaKey: true }), true, true)).toBeNull();
+    expect(shortcutFor(press("ArrowDown", { ctrlKey: true }), false, true)).toBeNull();
+    // Without Shift, or with Alt: not these.
+    expect(shortcutFor(press("ArrowUp", { metaKey: true, shiftKey: false }), true)).toBeNull();
+    expect(shortcutFor(press("ArrowUp", { metaKey: true, altKey: true }), true)).toBeNull();
+  });
+
+  it("are listed on the sheet with their arrows", () => {
+    const rows = shortcutSheet(true).flatMap((g) => g.rows);
+    expect(rows.find((r) => r.does.startsWith("Push the current branch"))?.keys).toEqual([["⌘", "⇧", "↑"]]);
+    expect(rows.find((r) => r.does === "Pull the current branch")?.keys).toEqual([["⌘", "⇧", "↓"]]);
+  });
+});

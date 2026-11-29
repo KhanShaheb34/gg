@@ -1,7 +1,8 @@
 <!--
   A comment's body, drawn from the tree markdown.ts makes of it with this component's own
   elements only: no HTML of the comment reaches the DOM, nothing in it is fetched. Headings
-  are drawn small (a comment is not a document); code scrolls sideways; tables scroll; task
+  are drawn small (a comment is not a document); code scrolls sideways, and a block wider than
+  its room is a Tab stop (its arrows scroll it), one that fits is not; tables scroll; task
   boxes are read-only; <details> are closed disclosures; an image is its alt text (or the word
   "image"), muted, never loaded. A link is a link only for an https
   address: its full address in its tooltip, opened in the browser (`onlink`) on a click or
@@ -17,6 +18,29 @@
   };
 
   let { blocks, onlink }: Props = $props();
+
+  /**
+   * A code block takes the focus (Tab, then the arrows scroll it) only while it is wider than
+   * its room; one that fits is no stop at all.
+   */
+  function scrollable(node: HTMLElement) {
+    const check = () => {
+      const wide = node.scrollWidth > node.clientWidth + 1;
+      if (wide) {
+        node.tabIndex = 0;
+        node.setAttribute("role", "region");
+        node.setAttribute("aria-label", "Code, scrolls sideways");
+      } else {
+        node.removeAttribute("tabindex");
+        node.removeAttribute("role");
+        node.removeAttribute("aria-label");
+      }
+    };
+    const observer = new ResizeObserver(check);
+    observer.observe(node);
+    check();
+    return { destroy: () => observer.disconnect() };
+  }
 
   function activate(e: MouseEvent | KeyboardEvent, url: string) {
     if (e instanceof KeyboardEvent && e.key !== "Enter") return;
@@ -54,7 +78,7 @@
     {:else if b.k === "heading"}
       <p class="md-h md-h{Math.min(b.level, 3)}">{@render inline(b.children)}</p>
     {:else if b.k === "code"}
-      <pre class="md-pre" tabindex="-1"><code>{b.text}</code></pre>
+      <pre class="md-pre" use:scrollable data-testid="md-code"><code>{b.text}</code></pre>
     {:else if b.k === "list"}
       {#if b.ordered}
         <ol class="md-list" start={b.start}>

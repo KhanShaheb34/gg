@@ -8,6 +8,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, type GG, openFolder, test } from "./fixtures";
 import { answer, comment, coderabbit, review, run, status, THREADS_22, threads, view, viewCalls } from "./prDetailsData";
+import { replyFiles } from "./inboxData";
 
 test.use({ viewport: { width: 1280, height: 900 }, ggDevserverArgs: ["--pr-details-every-ms", "0"] });
 
@@ -340,7 +341,11 @@ test("a load that fails keeps what was shown and says so once, in the tab, with 
   const { page } = gg;
   gg.gh.reply("pr-view-31", 1, "", "GraphQL: API rate limit exceeded for user ID 1.\n");
   await showPr(gg, null, talk().threads, 60_000, false);
-  await expect(page.getByTestId("pr-details-failed")).toHaveText(/Could not load: GraphQL: API rate limit exceeded/);
+  // Said in a few words; gh's own under Details.
+  await expect(page.getByTestId("pr-details-problem")).toHaveText("GitHub's rate limit was reached");
+  await expect(page.getByTestId("pr-details-raw")).toHaveCount(0);
+  await page.getByTestId("pr-details-raw-toggle").click();
+  await expect(page.getByTestId("pr-details-raw")).toHaveText(/GraphQL: API rate limit exceeded for user ID 1\./);
   await expect(page.locator("[data-notices] .toast")).toHaveCount(0);
   // Retry, now that it works.
   answer(gg, 31, FAILING(), threads([]));
@@ -350,7 +355,8 @@ test("a load that fails keeps what was shown and says so once, in the tab, with 
   // A reload that fails: the checks stay, the line says so.
   gg.gh.reply("pr-view-31", 1, "", "gh: Bad credentials\n");
   await page.getByTestId("pr-refresh").click();
-  await expect(page.getByTestId("pr-details-failed")).toHaveText(/Could not refresh: gh: Bad credentials/);
+  // What is shown stays, marked as of when it was read.
+  await expect(page.getByTestId("pr-details-problem")).toHaveText(/^gh is not signed in · showing what was read at \d\d:\d\d$/);
   await expect(page.getByTestId("pr-merge-status")).toHaveText("Blocked");
   await expect(page.getByTestId("pr-check")).toHaveCount(4);
   await expect(page.locator("[data-notices] .toast")).toHaveCount(0);
@@ -463,4 +469,47 @@ test("the captured threads answer reads too (a resolved thread with the owner's 
   await expect(t).toHaveAttribute("data-bot", "true");
   await t.getByTestId("pr-comment-more").click();
   await expect(t.getByTestId("pr-reply")).toContainText("KhanShaheb34");
+});
+
+test("the description above the checks, drawn as the comments are, its first lines then Show more; who opened it and when", async ({ gg }) => {
+  const { page } = gg;
+  const lines = Array.from({ length: 30 }, (_, i) => `Line ${i + 1} of the notes.`).join("\n\n");
+  const body = `Fixes the **parser**'s position.\n\n<script>window.__pwned = 1</script><img src="https://example.com/x.png" alt="a chart">\n\n${lines}`;
+  await showPr(gg, { ...PASSING(), body, author: { login: "ada" }, createdAt: new Date(Date.now() - 3 * 86_400_000).toISOString() });
+  const description = page.getByTestId("pr-description");
+  // Above the checks.
+  const checks = page.getByTestId("pr-checks");
+  expect((await description.boundingBox())!.y).toBeLessThan((await checks.boundingBox())!.y);
+  // Markdown, its HTML never drawn as HTML.
+  await expect(description.locator("strong")).toHaveText("parser");
+  await expect(description.locator("script, img")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as { __pwned?: number }).__pwned)).toBeUndefined();
+  // Its first lines, then Show more; whole once opened.
+  const more = page.getByTestId("pr-description-more");
+  await expect(more).toHaveText("Show more");
+  await expect(description.getByText("Line 30 of the notes.")).not.toBeInViewport();
+  const shortH = (await page.getByTestId("pr-description-body").boundingBox())!.height;
+  await more.click();
+  await expect(more).toHaveText("Show less");
+  expect((await page.getByTestId("pr-description-body").boundingBox())!.height).toBeGreaterThan(shortH * 2);
+  // Who opened it, and when (the date whole in the tooltip).
+  await expect(page.getByTestId("pr-byline")).toHaveText(/^by ada\s*·\s*opened 3 days ago$/);
+  // None: said quietly.
+  await reload(gg, { ...PASSING(), body: "" });
+  await expect(page.getByTestId("pr-description-none")).toHaveText("No description.");
+});
+
+test("the side panel's Pull request tab lists the files it changes too", async ({ gg }) => {
+  const { page } = gg;
+  replyFiles(gg, 31, [[{ filename: "src/parser.ts", status: "modified", additions: 3, deletions: 1, changes: 4, patch: "@@" }]]);
+  await showPr(gg);
+  const files = page.getByTestId("pr-files");
+  await expect(files).toHaveAttribute("data-state", "listed");
+  await expect(page.getByTestId("pr-files-count")).toHaveText("1");
+  await expect(files).toContainText("parser.ts");
+  // Read for the repository its page is on, by its number.
+  expect(gg.gh.calls().some((c) => c[0] === "api" && c.some((a) => a.includes("repos/octo/cat/pulls/31/files")))).toBe(true);
+  // Open in browser and Copy link: named icons on its first line.
+  await expect(page.getByRole("button", { name: "Open in browser" })).toHaveAttribute("title", "Open in browser");
+  await expect(page.getByRole("button", { name: "Copy link" })).toHaveAttribute("title", "Copy link");
 });

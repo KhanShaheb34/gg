@@ -57,7 +57,9 @@ export type EventName =
   | "menu-shortcuts"
   | "menu-open"
   | "menu-clone"
-  | "menu-new-tab";
+  | "menu-new-tab"
+  | "menu-push"
+  | "menu-pull";
 
 /** The folder picker's title, and the folder it starts in. */
 export type PickFolder = { title?: string; defaultPath?: string };
@@ -465,6 +467,12 @@ export const api = {
    * the worktree folder instead of the file), else null.
    */
   openInEditor: (repoId: number, path: string | null) => call<string | null>("open_in_editor", { repoId, path }),
+  /** The drafts kept across a quit, by key (state/drafts.svelte.ts). */
+  drafts: () => call<Record<string, string>>("drafts", {}),
+  /** Keeps `text` as the draft for `key` (empty: takes it away). */
+  setDraft: (key: string, text: string) => call<null>("set_draft", { key, text }),
+  /** Shows file `path` (relative to the active worktree) in the file manager. */
+  revealFile: (repoId: number, path: string) => call<string | null>("reveal_file", { repoId, path }),
   /**
    * Opens worktree `path` of repository `repoId` (any of its worktrees; the active one when
    * omitted) in the editor, a terminal or the file manager, or (`url`) the `https://` page

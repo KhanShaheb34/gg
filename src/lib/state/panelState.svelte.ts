@@ -8,6 +8,7 @@
 import { api } from "../ipc";
 import { BranchFold } from "./branchFiles.svelte";
 import { PrCompose } from "./prDrafts.svelte";
+import { findRepoView } from "./repo.svelte";
 
 /** The side panel's tabs, in the order its tab strip shows them. */
 export const SIDE_TABS = ["commit", "pr", "worktrees"] as const;
@@ -88,12 +89,14 @@ export class PanelState {
    * What the user writes in the Pull request tab, per pull request and thread (replies,
    * comments), and the threads being resolved: in memory only, kept while the view is.
    */
-  prCompose = new PrCompose();
+  prCompose: PrCompose;
   /** The user chose since the view opened: the remembered choice no longer applies. */
   chosen = false;
 
   /** `repoId` null: a stand-in for no repository, read from nowhere. */
   constructor(repoId: number | null) {
+    // Its drafts kept across a quit by the repository's folder.
+    this.prCompose = new PrCompose(() => (repoId === null ? null : findRepoView(repoId)?.snapshot.rootPath || null));
     if (repoId !== null) void this.load(repoId);
   }
 

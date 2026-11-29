@@ -1,7 +1,7 @@
 <!--
-  Checking out a branch that is behind its upstream and has nothing of its own:
-  fast-forward it to the upstream first? Yes checks it out and brings it up to date; No checks
-  it out as it is; Cancel does neither.
+  Checking out a branch that is behind its upstream and has nothing of its own: update it to
+  the upstream first? "Update and switch" checks it out and brings it up to date; "Switch
+  without updating" checks it out as it is; Cancel does neither.
 -->
 <script lang="ts">
   import { commits, shown } from "../../menus/common";
@@ -28,13 +28,12 @@
 </script>
 
 <Dialog
-  title="Fast-forward {commits(behind)} first?"
-  primary="Yes"
-  secondary="No"
+  title="Update {shown(branch)} before switching to it?"
+  primary="Update and switch"
+  secondary="Switch without updating"
   onSubmit={() => checkOut(true)}
   onSecondary={() => checkOut(false)}
   onCancel={close}
 >
   <p class="dialog-text">{shown(branch)} is {commits(behind)} behind {shown(upstream)}.</p>
-  <p class="dialog-text muted">Yes brings it up to date as it is checked out; No checks it out as it is.</p>
 </Dialog>

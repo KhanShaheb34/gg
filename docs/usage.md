@@ -43,9 +43,13 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
     under it, and leaves everything as typed for another try.
 - ⌘1…⌘8 go to a tab, ⌘9 to the last one, Ctrl+Tab / Ctrl+Shift+Tab to the next or previous
   one; ⌘W closes the tab (with no tab open, the window). On a focused tab, ←/→ move and
-  Delete closes it.
+  Delete closes it. With more tabs than fit, the strip scrolls (the active tab is always in
+  view) and **»** after it lists the tabs out of view with their folders.
 - In the graph: ↑/↓, Page Up/Down, Home/End select commits; Esc clears the selection.
-  Clicking a short hash copies the full one.
+  Clicking a short hash copies the full one; ⌘C (Ctrl+C) does too for the selected commit
+  (not while text is selected). A copy says "Copied" beside what was copied. Beside a subject, a long branch or tag name is cut
+  in the middle and gives way before the subject does (never the current branch or a short
+  name like `main`); past two labels the rest fold into **+k**; each tooltip has the whole name.
 - ⌘F searches subjects, authors and hashes (Enter / Shift+Enter: next / previous hit),
   ⌘⇧F fetches from all remotes, ⌘R re-reads the repository. On Windows and Linux, Ctrl
   stands for ⌘.
@@ -68,7 +72,8 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   error the app shows from git.
 - A conflict banner above the graph shows when git stops in a merge, rebase, cherry-pick or
   revert (started in the app or in a terminal): what is coming in, each conflicted file
-  ("Conflict markers", "Check this file" for one with no markers to go by, "Resolved"; a file
+  ("Conflict markers", "Check this file" for one with no markers to go by, "Resolved, ready to
+  stage", which Continue stages; the Commit tab says each file's state the same way; a file
   opens in your editor from there), Abort…, Open in editor and Continue…. Continue is enabled
   once every file is resolved; "Continue anyway…" goes ahead after listing what is not. The
   app never edits a conflicted file. When the commit being applied has no changes left (they
@@ -118,17 +123,28 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   lists that worktree's files under a line naming it, with a button back to the active
   worktree's, and offers to make it active. **Commit & Push** sends the commit to the
   branch's upstream; when a merge
-  is being concluded, its message is filled in. With nothing ticked, **Commit with no changes** makes an empty commit
+  is being concluded, git's message for it is filled into an empty field (and taken out again,
+  if you left it as it was, once the merge is aborted). With nothing ticked (and no conflict),
+  **Commit with no changes** makes an empty commit
   (`git commit --allow-empty`), with or without the push. The notice after a commit offers the push.
+  After a commit the tab stays: with nothing left it says "All changes committed", with the
+  branch's committed files open under it. Escape in the message moves to the file list (the
+  tab stays); Escape there goes to the worktree list. The tab's ⋯ button offers **Stash
+  changes…**. A file list that cannot be read says so once, with Retry, keeping the list read
+  before. At the least window size the message scrolls in its own region so the buttons stay
+  in the panel.
   Under the message, **Committed on branch** (with how many files) lists, read-only, what the
   branch checked out there changes in its own commits: from where it left its base
   (`git merge-base`) to its last commit, the working tree's changes left out. The base, named
   in the header ("vs origin/main"), is the base branch of the branch's open pull request, on
   the repository the pull request goes to (in a fork, `upstream/main` rather than the fork's
   copy); without one, the base the pull request form offers the branch (below). Each file shows its name, its folder, the lines added and removed (none
-  for a binary file) and its status (M, A, D, R; a rename is one row, its old path beside it);
-  the first 500, then how many more. A file opens nothing (gg has no view of one file's
-  changes yet). There is no such section when HEAD is detached, on the default branch itself
+  for a binary file: "binary") and its status (M, A, D, R; a rename is one row, its old path beside it);
+  the first 500, then how many more ("binary" for a binary file, as the details say it). A
+  file opens nothing (gg has no view of one file's changes yet); its menu (a right-click)
+  copies its path, or opens it in your editor or the file manager when it is in the active
+  worktree, as a file's menu does in the Commit tab, a commit's details and a pull request's
+  Files changed (there, Copy path only). There is no such section when HEAD is detached, on the default branch itself
   (unless you picked a base for it; the remote's `HEAD`, else gh's default branch as gh last
   said it for the form, else `main` or `master` on the remote: a repository pushed with
   `git push -u origin main`, never cloned, has no `HEAD` for its remote), when no base is
@@ -148,11 +164,13 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   active worktree's, as it changes, or the one whose menu's **Create pull request…** (a
   branch's or a worktree's) showed it; then a line at the top names that branch, with a
   button back to the current one. With an open pull request, it shows its number, state
-  (open or draft), title, base ← head, **Open in browser** and **Copy link** (and "as of …"
+  (open or draft), **Open in browser** and **Copy link** as named icons, the title, who opened
+  it and when, base ← head (and "as of …"
   when the list may be out of date; the tab's Refresh loads it again). Below, what
   `gh` says of it now: a status line (Ready to merge, Checks running, Checks failing,
   Conflicts with or Behind its base, Blocked, Draft, Merged; Approved, Changes requested,
-  Review required); its **Checks**, summed up ("1 failing · 2 passing"), open while one fails
+  Review required); its **description**, drawn as the comments are (below), its first lines
+  then **Show more**; its **Checks**, summed up ("1 failing · 2 passing"), open while one fails
   or runs (your own choice wins once made), failing first, each with how long it took or has
   run and its page; and its **Comments**: the conversation, review summaries and review
   threads on the code (path:line, Resolved, Outdated, with their replies), oldest first, with
@@ -177,12 +195,20 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   no comment box when the repository is archived or the conversation locked to you. Once
   `gh` has it, the checks and comments are loaded again (what was shown stays meanwhile), the
   reply shows in its thread and the box is emptied. If it fails, what you wrote stays in the
-  box and the reason shows under it, with Show log. What you write is kept per thread while gg
-  runs, through the other tabs and other commits, never saved. The checks and comments
+  box and the reason shows under it, with Show log. Esc in a box leaves it for its thread (or
+  the Comments section), what you wrote kept; the next Esc does what Esc does there (on a pull
+  request's page, back to the list). What you write is kept per thread, through the other
+  tabs and other commits, and across a quit or an update (in gg's config folder,
+  `drafts.json`, never in the repository), until it is sent or you click **Discard** beside
+  it. A commit message (per worktree) and a pull request's title and description (per branch)
+  are kept the same way; one that comes back says "Kept from before gg was closed", with
+  Discard. A draft untouched for 30 days goes, and at most 200 are kept. The checks and comments
   are asked of `gh` when the tab shows the pull request, on Refresh, after the list reloads
   and after a push of the branch, and every 15 s only while a check runs, the tab shows and
   the window is in front (never more than once every 10 s per pull request). A failure keeps
-  what was shown and says so in one line, with Retry. The tab's icon has a dot while its
+  what was shown, saying when it was read, and says what went wrong in a few words (GitHub's
+  rate limit was reached, GitHub could not be reached, gh is not signed in…) with Retry and
+  `gh`'s own words under Details. The tab's icon has a dot while its
   pull request's checks are known: red when one fails, amber while one runs, green when all
   passed (its tooltip says which). Until the first list of pull requests has loaded, the tab
   says it is looking for one ("Looking for a pull request…", under the branch's name) rather
@@ -211,11 +237,12 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   branch with no pull request, other than the default branch, the tab shows by itself,
   without taking the focus (turn this off in Settings › Pull requests). Open pull requests
   show as markers beside their branches and worktrees, loaded with each fetch (at most once
-  a minute). What gg asks `gh`: `gh pr list` for the open pull requests (and a branch's,
+  a minute); a marker opens gg's own page of the pull request, as the Pull requests page does
+  (⌘-click, Ctrl-click elsewhere, opens it in the browser). What gg asks `gh`: `gh pr list` for the open pull requests (and a branch's,
   with `--head`), `gh repo view` for the default branch, `gh pr create` for a new one, `gh
   auth token --hostname` whether a host other than github.com is GitHub (its answer never
   read), `gh pr view <number> --json …` for one's
-  merge status, checks, comments and reviews, and `gh api graphql` with one read-only query
+  description, merge status, checks, comments and reviews, and `gh api graphql` with one read-only query
   for its review threads (and what you may do to each); each names the repository. Only when
   you click Reply, Resolve, Unresolve or Comment: `gh api graphql --input -` for a reply (the
   query and your text sent to `gh` as JSON on its input), `gh api graphql -f query=… -f
@@ -303,12 +330,12 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   repository may be on another branch): what the Pull request tab shows (its state, branches,
   checks, comments and reviews, with reply, resolve and comment, Open in browser and Copy
   link), read and written with the same `gh` commands, naming its repository; and, under the
-  checks, **Files changed**: the files it changes, named only (no diff), as the Commit tab's
+  checks (in the Pull request tab too), **Files changed**: the files it changes, named only (no diff), as the Commit tab's
   Committed on branch lists them (status letter, folder, a rename's old path, lines added and
   removed, the count and totals in the header), read with `gh api --paginate
   repos/<owner>/<name>/pulls/<number>/files` (every page; GitHub lists 3,000 at most, and the
   section says so when there are more). It folds like Checks; closed when there are more than
-  50. Esc, ⌘[ or ⌘← (Ctrl on Windows and Linux; not ⌘← in a text field, where it moves the
+  50. The page opens with the focus on itself, so ↑/↓, Page Up/Down and Space scroll it. Esc, ⌘[ or ⌘← (Ctrl on Windows and Linux; not ⌘← in a text field, where it moves the
   caret), or the **‹** at the top, goes back to the list where you were; ⌘] or ⌘→ goes forward
   again to the pull request you just left. Its pin is an icon beside the other buttons. The page
   keeps its place while gg runs: going to the repository (or its worktree) and back to the
@@ -406,7 +433,8 @@ on the selected row) for its menu. Items that cannot run say why when you point 
 | A stash | Apply · Pop · Create branch from stash… · Drop… |
 | The uncommitted row | Stash changes… |
 
-- **Check out** a branch that is behind its upstream asks whether to fast-forward it first.
+- **Check out** a branch that is behind its upstream asks whether to update it first:
+  **Update and switch**, **Switch without updating**, or Cancel.
   Double-clicking a local branch's label checks it out too.
 - **Merge** offers "Create a merge commit even if fast-forward is possible" (remembered per
   repository), "Squash the commits" and "No commit". After a merge, the notice
@@ -420,15 +448,17 @@ on the selected row) for its menu. Items that cannot run say why when you point 
   A branch without an upstream gets the branch pushed to as its upstream; an existing
   upstream is never changed.
 - **Pull** on a branch that has diverged from its upstream asks whether to merge or rebase.
-- **Pull and push in one click**: when the current branch is behind or ahead of its upstream,
-  its counts show in the toolbar, just before the Fetch button, as on its label in the
-  graph (↓9: 9 commits to pull; ↑2: 2 to push; both when it has diverged), and change when a
+- **Pull and push in one click** (or ⌘⇧↓ and ⌘⇧↑, Ctrl+Shift+↓/↑ on Windows and Linux, also
+  in the Repository menu): the current branch's counts show in the toolbar, always in the same
+  place just before the Fetch button, as on its label in the
+  graph (↓9: 9 commits to pull; ↑2: 2 to push; both when it has diverged; 0, quiet, when it is level), and change when a
   fetch brings new commits. Each count is a button: ↓ pulls the branch as its menu's **Pull**
   does (asking whether to merge or rebase a diverged branch, with the same notices); ↑ pushes
   it to its upstream as **Push** does, without the dialog. A push the remote refuses (the
   branch has diverged) offers Fetch, Pull and Force push… on its notice. A branch whose
   upstream has another name gets the Push dialog instead, which names where the push goes.
-  Nothing shows when the branch is level with its upstream, has none, or HEAD is detached;
+  A branch with no upstream gets **Publish** in the same place: the Push dialog, as its
+  menu's Push… opens it. Nothing shows when HEAD is detached or the repository has no remote;
   while an action runs, the counts wait for it.
 - Actions on one repository run one at a time, in the order asked; a second waits (the
   toolbar shows what runs and how many wait). A busy indicator shows when one takes more
@@ -494,7 +524,9 @@ The same list is in the app: press **?** (⌘/ on macOS, F1 on Windows and Linux
 | ↑/↓, Page Up/Down, Home/End | Select commits in the graph |
 | Shift+F10, Menu key | The selected commit's menu (arrow keys, Enter, Esc in it) |
 | Esc | Clear the selection, close the search, a dialog, a menu or a panel |
+| ⌘C | Copy the selected commit's hash (in the graph) |
 | ⌘⇧F | Fetch from all remotes |
+| ⌘⇧↑, ⌘⇧↓ | Push the current branch (Publish one with no upstream); pull it |
 | ⌘R | Refresh (and the pull requests) |
 | ⌘P | The branch picker: switch branch, or create one |
 | ⌘K | The side panel's Commit tab, its message focused |

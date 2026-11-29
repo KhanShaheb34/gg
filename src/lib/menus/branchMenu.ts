@@ -82,7 +82,9 @@ function remoteMenu(label: RefLabel, snap: RepoSnapshot): MenuItem[] {
   const busy = inProgressReason(snap);
   const remote = remoteOf(label.name, snap.remotes);
   // Only its open pull request: one is made from a local branch.
-  const pr = label.pr ? [item("pr.open", `Open pull request #${label.pr.number}`), SEPARATOR] : [];
+  const pr = label.pr
+    ? [item("pr.open", `Open pull request #${label.pr.number}`), SEPARATOR]
+    : [];
   return [
     item("checkout", "Check out as a local branch…", { disabledReason: busy }),
     item("fetch_into_local", "Fetch into a local branch…"),

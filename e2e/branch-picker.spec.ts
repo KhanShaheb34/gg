@@ -145,17 +145,19 @@ test("choosing a local branch checks it out as the graph does; the current one o
   await field(page).fill("feature/l");
   await page.keyboard.press("Enter");
   await expect(picker(page)).toHaveCount(0);
-  await expect(notice(page, "Checked out feature/login")).toBeVisible();
+  // Checked out: shown by the window's branch, no notice.
+  await expect(page.getByTestId("active-worktree")).toContainText("feature/login");
   expect(current(gg)).toBe("feature/login");
   await expect(page.getByTestId("active-worktree")).toContainText("feature/login");
 
   // Behind its upstream: the same question as from the graph.
   await openPicker(page);
   await option(page, "staging").click();
-  const ask = page.getByRole("dialog").filter({ hasText: "Fast-forward" });
-  await expect(ask.getByRole("heading")).toHaveText("Fast-forward 2 commits first?");
-  await ask.getByRole("button", { name: "No", exact: true }).click();
-  await expect(notice(page, "Checked out staging")).toBeVisible();
+  const ask = page.getByRole("dialog").filter({ hasText: "before switching" });
+  await expect(ask.getByRole("heading")).toHaveText("Update staging before switching to it?");
+  await ask.getByRole("button", { name: "Switch without updating", exact: true }).click();
+  // Checked out: shown by the window's branch, no notice.
+  await expect(page.getByTestId("active-worktree")).toContainText("staging");
   expect(current(gg)).toBe("staging");
 });
 
@@ -168,7 +170,8 @@ test("a remote branch checks out its local branch when there is one, else makes 
   await field(page).fill("origin/feature");
   await expect(activeOption(page)).toHaveAttribute("data-name", "origin/feature/login");
   await page.keyboard.press("Enter");
-  await expect(notice(page, "Checked out feature/login")).toBeVisible();
+  // Checked out: shown by the window's branch, no notice.
+  await expect(page.getByTestId("active-worktree")).toContainText("feature/login");
   expect(current(gg)).toBe("feature/login");
   expect(gg.git("routine", "branch", "--list", "login*").trim()).toBe("");
 
@@ -179,7 +182,8 @@ test("a remote branch checks out its local branch when there is one, else makes 
   expect((await shownNames(page)).filter((n) => n.startsWith("origin/"))[0]).toBe("origin/topic");
   await option(page, "origin/topic").click();
   await expect(picker(page)).toHaveCount(0);
-  await expect(notice(page, "Checked out topic. A new branch tracking origin/topic.")).toBeVisible();
+  // Checked out: shown by the window's branch, no notice.
+  await expect(page.getByTestId("active-worktree")).toContainText("topic");
   expect(current(gg)).toBe("topic");
   expect(gg.git("routine", "rev-parse", "--abbrev-ref", "topic@{upstream}").trim()).toBe("origin/topic");
 });

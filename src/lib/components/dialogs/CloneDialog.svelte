@@ -902,6 +902,14 @@
     animation: slide 1.1s var(--ease) infinite;
   }
 
+  /* Motion reduced: a still, fainter bar across, not a stopped slide at its start. */
+  @media (prefers-reduced-motion: reduce) {
+    .bar.indefinite span {
+      width: 100%;
+      opacity: 0.45;
+    }
+  }
+
   .rest {
     min-height: 16px;
     margin-top: 5px;

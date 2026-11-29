@@ -31,7 +31,9 @@ describe("branchSync", () => {
     const s = branchSync(on({ name: "origin/main", ahead: 0, behind: 9 }))!;
     expect(s.branch).toBe("main");
     expect(s.upstream).toBe("origin/main");
-    expect(s.push).toBeNull();
+    expect(s.publish).toBeNull();
+    // Nothing to push: there, its count 0, waiting.
+    expect(s.push).toMatchObject({ count: 0, title: "Push to origin/main", disabledReason: "Nothing to push: main has no commits that origin/main does not" });
     expect(s.pull).toEqual({
       count: 9,
       title: "Pull 9 commits from origin/main",
@@ -43,7 +45,8 @@ describe("branchSync", () => {
 
   it("ahead: a push to its upstream of the same name", () => {
     const s = branchSync(on({ name: "origin/main", ahead: 2, behind: 0 }))!;
-    expect(s.pull).toBeNull();
+    // Nothing known to pull: there, its count 0, still a pull (it fetches first).
+    expect(s.pull).toMatchObject({ count: 0, title: "Pull from origin/main", disabledReason: undefined });
     expect(s.push).toEqual({
       count: 2,
       title: "Push 2 commits to origin/main",
@@ -80,21 +83,37 @@ describe("branchSync", () => {
     expect(same.push!.request).toEqual({ op: "push", branch: "main", remote: "up/stream", to: null, force: false });
   });
 
-  it("a remote it does not know (removed since), or not read: nothing to push to", () => {
-    expect(branchSync(on({ name: "gone/main", ahead: 1, behind: 0 }))).toBeNull();
-    expect(branchSync(on({ name: "origin/main", remote: null, branch: null, ahead: 1, behind: 0 }))).toBeNull();
+  it("no upstream, or one on a remote it does not know (removed since), or not read: Publish, through the Push dialog", () => {
+    for (const s of [
+      branchSync(on(null))!,
+      branchSync(on({ name: "gone/main", ahead: 1, behind: 0 }))!,
+      branchSync(on({ name: "origin/main", remote: null, branch: null, ahead: 1, behind: 0 }))!,
+    ]) {
+      expect(s.upstream).toBeNull();
+      expect(s.pull).toBeNull();
+      expect(s.push).toBeNull();
+      expect(s.publish).toEqual({ title: "Publish main to a remote…", disabledReason: undefined });
+    }
   });
 
   it("an upstream that is a local branch: a pull, but nothing to push to", () => {
-    expect(branchSync(on({ name: "develop", ahead: 2, behind: 0 }))).toBeNull();
+    const level = branchSync(on({ name: "develop", ahead: 2, behind: 0 }))!;
+    expect(level.push).toBeNull();
+    expect(level.pull!.count).toBe(0);
     const s = branchSync(on({ name: "develop", ahead: 2, behind: 1 }))!;
     expect(s.push).toBeNull();
     expect(s.pull!.title).toBe("Pull 1 commit from develop");
   });
 
-  it("nothing: level, no upstream, detached, unborn, or the worktrees not read yet", () => {
-    expect(branchSync(on({ name: "origin/main", ahead: 0, behind: 0 }))).toBeNull();
-    expect(branchSync(on(null))).toBeNull();
+  it("level: both there, quiet (counts 0), never gone", () => {
+    const s = branchSync(on({ name: "origin/main", ahead: 0, behind: 0 }))!;
+    expect(s.pull!.count).toBe(0);
+    expect(s.push!.count).toBe(0);
+    expect(s.push!.disabledReason).toMatch(/^Nothing to push/);
+  });
+
+  it("nothing: no remote, detached, unborn, or the worktrees not read yet", () => {
+    expect(branchSync(on({ name: "origin/main", ahead: 1, behind: 1 }, { remotes: [] }))).toBeNull();
     expect(branchSync(on({ name: "origin/main", ahead: 1, behind: 1 }, DETACHED))).toBeNull();
     expect(branchSync(on({ name: "origin/main", ahead: 1, behind: 1 }, UNBORN))).toBeNull();
     expect(branchSync(snap())).toBeNull();
@@ -124,5 +143,6 @@ describe("branchSync", () => {
     const merging = branchSync(on({ name: "origin/main", ahead: 1, behind: 1 }, inProgress("merge")))!;
     expect(merging.pull!.disabledReason).toBe("A merge is in progress");
     expect(merging.push!.disabledReason).toBeUndefined();
+    expect(branchSync(on(null, RUNNING))!.publish!.disabledReason).toBe("Wait for Push main to origin to end");
   });
 });

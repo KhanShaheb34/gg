@@ -10,21 +10,35 @@
   path cut in the middle so the file name stays (a rename "old → new"). A conflicted file, or
   one whose name git cannot take (not UTF-8), cannot be ticked: it says why, under it. The
   list takes the keys: arrows move, Space ticks, Cmd+A ticks every file. While a merge is
-  concluded, every tracked file is ticked and stays so; new files are up to the user.
+  concluded, every tracked file is ticked and stays so; new files are up to the user. A
+  conflicted file says how far it is as the conflict banner does: still with conflict markers,
+  or resolved and ready to stage (Continue, in the banner, stages it). A list that cannot be
+  read says so once, in its place, with Retry; one read before stays shown.
 
   Under the message, "Committed on branch" (CommittedFiles) lists what the branch's commits
   change from where it left its base, read-only.
 
   The list follows the worktree as it changes, keeping ticks and the message; the message is
-  kept per worktree while the app runs, closed or not. Cmd+Enter in the message commits.
-  With no file ticked (and no merge to conclude), "Commit with no changes" under the buttons
-  makes both buttons make an empty commit (git commit --allow-empty): the usual way to run a
-  branch's CI again. It is off until asked for, so an unticked list never commits by mistake.
-  What stops a commit is said under the buttons. A commit made clears the message and the
-  ticks (the notice offers the push when it was not pushed); with nothing left, the panel
-  goes back to the worktree list. A failure (a hook's output) is a notice with Show log, and
-  the message stays.
+  kept per worktree while the app runs, closed or not. Cmd+Enter in the message commits;
+  Escape there leaves the message for the list (the tab stays). git's message for a merge
+  stopped here goes into an empty field, and replaces itself while untouched (a later merge's,
+  or nothing once the merge is over). With no file ticked (and no merge to conclude, no
+  conflict), "Commit with no changes" under the buttons makes both buttons make an empty
+  commit (git commit --allow-empty): the usual way to run a branch's CI again. It is off until
+  asked for, so an unticked list never commits by mistake. What stops a commit is said under
+  the buttons. A commit made clears the message and the ticks (the notice offers the push when
+  it was not pushed); with nothing left, the tab stays, saying all changes are committed, with
+  the branch's committed files open under it. A failure (a hook's output) is a notice with
+  Show log, and the message stays.
+
+  At the least window size the buttons stay in the panel: the message and what is said under
+  it (an AI tool's failure) scroll in their own region when the panel is short.
 -->
+<script lang="ts" module>
+  /** Worktrees whose message came back from before gg was last closed (until it is emptied). */
+  const restoredFrom = new Set<string>();
+</script>
+
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { shortenPath, shortHash, visibleText } from "../format";
@@ -34,7 +48,9 @@
   import { app } from "../state/app.svelte";
   import { runOp } from "../state/ops.svelte";
   import type { RepoView } from "../state/repo.svelte";
-  import { closeCommit, commitDrafts, commitPath, makeActive, openCommit, panelState } from "../state/worktrees.svelte";
+  import { closeCommit, commitDrafts, makeActive, openCommit, panelState } from "../state/worktrees.svelte";
+  import { openFileMenu } from "../state/fileMenu";
+  import { draftKey, keepDraft, kept, keptDraft } from "../state/drafts.svelte";
   import { cancelGeneration, commitJob, generate, newRequestId } from "../state/ai.svelte";
   import type { FileEntry, HeadInfo, OpRequest } from "../types";
   import AiGenerate from "./AiGenerate.svelte";
@@ -78,9 +94,22 @@
   let allowEmpty = $state(false);
   let switching = $state(false);
 
+  /** How far each conflicted file is resolved, as the conflict banner says it (what git is stopped in). */
+  const conflictStates = $derived(new Map((stopped?.files ?? []).map((c) => [c.path, c.state])));
+
   /** Why a file cannot be ticked, or null. */
   function blocked(f: FileEntry): string | null {
-    if (f.status === "U") return "Resolve its conflicts first.";
+    if (f.status === "U") {
+      if (stopped === null) return "Resolve it in your editor, then stage it (git add).";
+      switch (conflictStates.get(f.path)) {
+        case "resolved":
+          return "Resolved, ready to stage: Continue, in the banner, stages it.";
+        case "undecided":
+          return "Check it in your editor: Continue, in the banner, stages it.";
+        default:
+          return "Has conflict markers: resolve it in your editor.";
+      }
+    }
     if (!f.committable) return f.reason ?? "git cannot take this name.";
     return null;
   }
@@ -92,13 +121,27 @@
 
   const tickable = $derived((files ?? []).filter((f) => blocked(f) === null));
   const chosen = $derived((files ?? []).filter(isTicked));
-  const conflicts = $derived((files ?? []).filter((f) => f.status === "U").length);
-  /** Tracked files a merge needs that cannot go in yet, with why (said up front). */
-  /** "Commit with no changes" is offered: nothing ticked, nothing stopped here. */
-  const emptyOffered = $derived(active && files !== null && stopped === null && chosen.length === 0);
+  const conflicted = $derived((files ?? []).filter((f) => f.status === "U"));
+  const conflicts = $derived(conflicted.length);
+  /** Conflicted files the banner calls resolved (no markers left): ready to stage. */
+  const readyToStage = $derived(conflicted.filter((f) => conflictStates.get(f.path) === "resolved").length);
+  /** "Commit with no changes" is offered: nothing ticked, nothing stopped here, no conflict. */
+  const emptyOffered = $derived(active && files !== null && stopped === null && conflicts === 0 && chosen.length === 0);
   /** The commit asked for is an empty one. */
   const emptyCommit = $derived(emptyOffered && allowEmpty);
-  const mergeBlocked = $derived(merging ? (files ?? []).filter((f) => f.status !== "?" && blocked(f) !== null) : []);
+  /** Tracked files a merge needs that cannot go in yet for a reason other than a conflict (said up front). */
+  const mergeBlocked = $derived(
+    merging ? (files ?? []).filter((f) => f.status !== "?" && f.status !== "U" && blocked(f) !== null) : [],
+  );
+  /** The conflicts of the merge, in one line: how many are resolved, ready to stage. */
+  const mergeConflictLine = $derived.by(() => {
+    if (!merging || conflicts === 0) return null;
+    const n = (k: number) => `${k} conflicted file${k === 1 ? "" : "s"}`;
+    if (readyToStage === conflicts)
+      return `${conflicts === 1 ? "The conflicted file is" : `All ${conflicts} conflicted files are`} resolved, ready to stage: Continue, in the banner, stages ${conflicts === 1 ? "it" : "them"}.`;
+    if (readyToStage === 0) return `${n(conflicts)} still ${conflicts === 1 ? "has" : "have"} conflict markers: resolve ${conflicts === 1 ? "it" : "them"} in your editor.`;
+    return `${readyToStage} of ${n(conflicts)} resolved, ready to stage; the rest still have conflict markers.`;
+  });
 
   /**
    * The worktree has uncommitted changes: the files listed (until they are read, its status's
@@ -113,16 +156,19 @@
   // ---- Reading the files ----
 
   let asked = 0;
-  /** A commit was made: the next list read decides whether anything is left to commit. */
-  let backWhenEmpty = false;
-  /** git's message for the merge stopped here, once put in the empty field (not again). */
+  /** A commit was made here: with nothing left, the list says all changes are committed. */
+  let committedHere = $state(false);
+  /** git's message for the merge stopped here, as last offered (null: none). */
   let offeredMergeMessage: string | null = null;
+  /** A read is under way (Retry waits for it). */
+  let reading = $state(false);
   async function load() {
     const n = ++asked;
     // The list read is of the repository as this snapshot shows it: a commit of these
     // ticks expects that HEAD, not one that came later; and only one read while this worktree
     // was the active one (the snapshot's HEAD is the active worktree's).
     const head = untrack(() => (active ? snap.head : null));
+    reading = true;
     try {
       const got = await api.worktreeFiles(view.repoId, path);
       if (n !== asked) return;
@@ -140,21 +186,28 @@
         if (ticked.has(f.path) || (tickNew && (before === null || !known.has(f.path)))) next.add(f.path);
       }
       ticked = next;
-      // Concluding a merge: an empty field gets git's own message for it, once.
-      if (got.mergeMessage !== null && got.mergeMessage !== offeredMergeMessage && untrack(() => active)) {
-        offeredMergeMessage = got.mergeMessage;
-        if (untrack(() => message).trim() === "") message = got.mergeMessage;
+      // Concluding a merge: an empty field gets git's own message for it. One it offered and
+      // the user left as it was is replaced by the next merge's, or taken out once no merge
+      // is stopped here (an aborted one's never stays for the next).
+      const offered = untrack(() => active) ? got.mergeMessage : null;
+      if (offered !== offeredMergeMessage) {
+        const current = untrack(() => message);
+        const untouched = current.trim() === "" || (offeredMergeMessage !== null && current === offeredMergeMessage);
+        if (untouched) message = offered ?? "";
+        offeredMergeMessage = offered;
       }
-      // A commit just made left nothing: back to the worktree list.
-      if (backWhenEmpty) {
-        backWhenEmpty = false;
-        // Not when another tab shows by then (a push showed the Pull request tab).
-        if (got.files.length === 0 && commitPath(view) === path && panel.tab === "commit") closeCommit(view);
-      }
+      if (got.files.length > 0) committedHere = false;
     } catch (e) {
       if (n !== asked) return;
       readError = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (n === asked) reading = false;
     }
+  }
+
+  /** Retry, after a read that failed: a read now (one under way is overtaken: the newest answer wins). */
+  function retry() {
+    void load();
   }
 
   // Read again whenever the repository's state moves (a file written, a commit made), at most
@@ -170,10 +223,33 @@
     return () => clearTimeout(timer);
   });
 
-  // The message is kept for the worktree while the app runs.
+  // The message is kept for the worktree while the app runs, and across a quit (gg's config
+  // folder; not git's merge message left as offered). One kept from before fills an empty
+  // field once read, and says so, with Discard.
   $effect(() => {
     if (message === "") commitDrafts.delete(path);
     else commitDrafts.set(path, message);
+  });
+  let restored = $state(untrack(() => restoredFrom.has(path)));
+  $effect(() => {
+    if (!kept.loaded) return;
+    untrack(() => {
+      if (message !== "") return;
+      const was = keptDraft(draftKey.commit(path));
+      if (was === undefined) return;
+      message = was;
+      restored = true;
+      restoredFrom.add(path);
+    });
+  });
+  $effect(() => {
+    if (!kept.loaded) return;
+    const text = message;
+    keepDraft(draftKey.commit(path), text === offeredMergeMessage ? "" : text);
+    if (text === "") {
+      restored = false;
+      restoredFrom.delete(path);
+    }
   });
 
   // ---- Ticking ----
@@ -249,8 +325,34 @@
     top = scroller.scrollTop;
   }
 
+  /** A file row's menu: Copy path, Open in editor, Reveal (a file of the active worktree that is there). */
+  function fileMenuAt(f: FileEntry, row: Element | null, at: { x: number; y: number }, keyboard: boolean) {
+    const notHere = !active
+      ? "Make this worktree active to open its files"
+      : f.status === "D"
+        ? "Deleted: it is not in the worktree"
+        : undefined;
+    openFileMenu(view.repoId, { path: f.path, notHere }, at, row, keyboard);
+  }
+
+  function onListContextMenu(e: MouseEvent) {
+    const row = (e.target as Element).closest<HTMLElement>("[data-path]");
+    const f = row && files?.find((x) => x.path === row.dataset.path);
+    if (!row || !f) return;
+    e.preventDefault();
+    fileMenuAt(f, row, { x: e.clientX, y: e.clientY }, false);
+  }
+
   function onListKeydown(e: KeyboardEvent) {
     if (!files || files.length === 0) return;
+    if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      e.preventDefault();
+      const i = Math.min(cursor, files.length - 1);
+      const row = scroller?.querySelector(`#cf-${uid}-${i}`) ?? null;
+      const r = (row ?? scroller)!.getBoundingClientRect();
+      fileMenuAt(files[i], row, { x: r.left + 24, y: r.bottom }, true);
+      return;
+    }
     const page = Math.max(1, Math.floor((scroller?.clientHeight ?? 0) / ROW_H) - 1);
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && !e.altKey && !e.shiftKey) {
       e.preventDefault();
@@ -307,23 +409,38 @@
   const subject = $derived(message.split("\n", 1)[0]);
   const KIND = { merge: "merge", rebase: "rebase", "cherry-pick": "cherry-pick", revert: "revert" } as const;
 
-  /** Why Commit cannot be pressed now, or null. */
-  const reason = $derived.by((): string | null => {
-    if (!active) return "Make this worktree active to commit.";
-    if (readError !== null) return readError;
-    if (files === null || filesHead === null) return "Reading the changed files…";
+  /**
+   * Why Commit cannot be pressed now, or null. `said`: whether to say it under the buttons; a
+   * failed read is said in the list's place, and a clean list there too, so not twice.
+   */
+  const blocker = $derived.by((): { why: string; said: boolean } | null => {
+    if (!active) return { why: "Make this worktree active to commit.", said: true };
+    if (readError !== null) return { why: readError, said: false };
+    if (files === null || filesHead === null) return { why: "Reading the changed files…", said: false };
     if (stopped && !merging)
-      return `A ${KIND[stopped.kind]} is stopped here: Continue, in the banner, commits its changes (or abort it).`;
-    if (merging && conflicts > 0) return "Resolve the conflicts in your editor, then continue: commit here, or Continue in the banner.";
-    if (merging && truncated) return "More than 5,000 files changed: conclude this merge in a terminal.";
+      return { why: `A ${KIND[stopped.kind]} is stopped here: Continue, in the banner, commits its changes (or abort it).`, said: true };
+    if (merging && conflicts > 0)
+      return {
+        why:
+          readyToStage === conflicts
+            ? "Continue, in the banner, stages the resolved files and concludes the merge."
+            : "Resolve the conflicts in your editor, then Continue in the banner.",
+        said: true,
+      };
+    if (merging && truncated) return { why: "More than 5,000 files changed: conclude this merge in a terminal.", said: true };
     if (!emptyCommit) {
-      if (files.length === 0) return "Nothing to commit: no file has changed. To commit anyway, tick Commit with no changes.";
-      if (chosen.length === 0) return "Tick the files to commit.";
+      if (files.length === 0) return { why: "Nothing to commit.", said: false };
+      if (chosen.length === 0 && conflicts > 0 && tickable.length === 0)
+        return { why: "Conflicted files cannot be committed: resolve them in your editor, then stage them (git add).", said: true };
+      if (chosen.length === 0) return { why: "Tick the files to commit.", said: true };
     }
-    if (message.trim() === "") return writing !== null ? "Writing the message…" : "Write a commit message.";
+    if (message.trim() === "") return { why: writing !== null ? "Writing the message…" : "Write a commit message.", said: true };
     return null;
   });
+  const reason = $derived(blocker?.why ?? null);
   const pushReason = $derived(pushTo !== null && "why" in pushTo ? pushTo.why : null);
+  /** What is said under the buttons. */
+  const saidReason = $derived(blocker !== null ? (blocker.said ? blocker.why : null) : pushReason);
 
   let field: HTMLTextAreaElement | undefined = $state();
 
@@ -354,7 +471,7 @@
         allowEmpty = false;
         ticked = new Set();
         tickNew = false;
-        backWhenEmpty = true;
+        committedHere = true;
         void load();
       }
     } catch {
@@ -458,6 +575,11 @@
     } else if (e.key === "Escape" && writing !== null) {
       e.preventDefault();
       stopWriting();
+    } else if (e.key === "Escape" && !e.isComposing && pending === null) {
+      // Out of the message, into the list; the Commit tab stays (a second Escape, there, goes
+      // to the worktree list).
+      e.preventDefault();
+      (scroller ?? field)?.focus();
     }
   }
 
@@ -522,10 +644,11 @@
   class="commit"
   data-testid="commit-panel"
   onkeydown={(e) => {
-    if (e.key === "Escape" && !e.defaultPrevented && writing !== null) {
+    if (e.key !== "Escape" || e.isComposing) return;
+    if (!e.defaultPrevented && writing !== null) {
       e.preventDefault();
       stopWriting();
-    } else if (e.key === "Escape" && !e.defaultPrevented && pending === null) {
+    } else if (!e.defaultPrevented && pending === null) {
       e.preventDefault();
       closeCommit(view);
     }
@@ -584,6 +707,9 @@
   {:else if merging}
     <p class="banner" data-testid="commit-merge">
       Concluding the merge{stopped?.incoming ? ` of ${visibleText(stopped.incoming)}` : ""}: every changed tracked file goes into it.
+      {#if mergeConflictLine !== null}
+        <span class="blocked" data-testid="commit-merge-conflicts">{mergeConflictLine}</span>
+      {/if}
       {#each mergeBlocked.slice(0, 3) as f (f.path)}
         <span class="blocked">{visibleText(f.path)} cannot go in yet: {midSentence(blocked(f) ?? "")}</span>
       {/each}
@@ -620,12 +746,29 @@
     bind:clientHeight={height}
     onscroll={() => (top = scroller!.scrollTop)}
     onkeydown={onListKeydown}
+    oncontextmenu={onListContextMenu}
     data-testid="commit-files"
   >
+    {#if readError !== null}
+      <!-- Said once, here; a list read before stays under it. -->
+      <div class="read-error" role="alert" data-testid="commit-read-error">
+        <span class="read-why">
+          <strong>{files === null ? "Could not read the changed files." : "Could not refresh the changed files."}</strong>
+          {readError}
+        </span>
+        <button class="retry" aria-busy={reading} onclick={retry} data-testid="commit-read-retry">Retry</button>
+      </div>
+    {/if}
     {#if files === null}
-      <p class="state">{readError ?? "Reading the changed files…"}</p>
+      {#if readError === null}<p class="state">Reading the changed files…</p>{/if}
     {:else if files.length === 0}
-      <p class="state">No changes: everything here is committed.</p>
+      <p class="state clean" data-testid="commit-clean">
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4" />
+          <path d="m5.3 8.2 1.9 1.9 3.6-3.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>{committedHere ? "All changes committed" : "Nothing to commit"}</span>
+      </p>
     {:else}
       <div class="inner" style:height="{layout.total}px">
         {#each shown as f, k (f.path)}
@@ -675,6 +818,8 @@
   </div>
 
   <div class="compose">
+    <!-- Scrolls when the panel is short: the buttons below it stay in the panel. -->
+    <div class="compose-body">
     <div class="label-row">
       <label class="field-label" for="cm-{uid}">Message</label>
       <span class="row-end">
@@ -722,10 +867,18 @@
       onkeydown={onMessageKeydown}
       data-testid="commit-message"
     ></textarea>
+    {#if restored}
+      <p class="kept" data-testid="commit-kept">
+        Kept from before gg was closed.
+        <button type="button" class="mini-link" data-testid="commit-kept-discard" onclick={() => (message = "")}>Discard</button>
+      </p>
+    {/if}
     {#if aiFailure !== null && writing === null}
       <AiProblem failure={aiFailure} repoId={view.repoId} onretry={() => void writeMessage()} testid="commit-ai-problem" />
     {/if}
+    </div>
     {#if active}
+      <div class="footer" data-testid="commit-footer">
       <div class="buttons">
         <button
           class="button primary"
@@ -763,16 +916,17 @@
           <span>Commit with no changes</span>
         </label>
       {/if}
-      {#if (reason ?? pushReason) !== null && pending === null}
+      {#if saidReason !== null && pending === null}
         <p class="reason" data-testid="commit-reason">
           <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
             <circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4" />
             <path d="M8 7.2v3.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
             <circle cx="8" cy="4.9" r="0.95" fill="currentColor" />
           </svg>
-          <span>{reason ?? pushReason}</span>
+          <span>{saidReason}</span>
         </p>
       {/if}
+      </div>
     {/if}
   </div>
 
@@ -828,6 +982,8 @@
   .elsewhere,
   .banner {
     flex: none;
+    max-height: 30%;
+    overflow-y: auto;
     margin: 10px 10px 2px;
     padding: 9px 11px;
     border-radius: var(--radius);
@@ -973,22 +1129,22 @@
 
   /* The details panel's file colours (ChangedFiles): A green, M amber, D red, R blue. */
   .s-A {
-    color: var(--success);
+    color: var(--badge-success);
   }
 
   .s-M,
   .s-T {
-    color: var(--warning);
+    color: var(--badge-warning);
   }
 
   .s-D,
   .s-U {
-    color: var(--danger);
+    color: var(--badge-danger);
   }
 
   .s-R,
   .s-C {
-    color: var(--info);
+    color: var(--badge-info);
   }
 
   .s-N {
@@ -1043,13 +1199,93 @@
     text-overflow: ellipsis;
   }
 
+  /* Gives way when the panel is short: the message and what is under it scroll in their own
+     region (never below 56 px), the buttons stay. */
   .compose {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
+    gap: 6px;
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  .compose-body {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    gap: 6px;
+    min-height: 56px;
+    overflow-y: auto;
+    /* Room inside the scroller for the field's focus ring and the AI button's hit area. */
+    margin: -6px;
+    padding: 6px;
+  }
+
+  .footer {
     display: flex;
     flex-direction: column;
     flex: none;
     gap: 6px;
-    padding: 10px 12px 12px;
-    border-top: 1px solid var(--border);
+  }
+
+  .read-error {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 8px 12px 2px;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    line-height: 1.45;
+  }
+
+  .read-why {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .read-why strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .retry {
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font-size: var(--fs-xs);
+    font-weight: 550;
+  }
+
+  .retry:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+
+  .retry:disabled {
+    color: var(--text-faint);
+  }
+
+  .retry:focus-visible {
+    border-radius: 3px;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* Nothing to commit: one quiet line. */
+  .state.clean {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--text-muted);
+  }
+
+  .state.clean svg {
+    flex: none;
+    color: var(--success);
   }
 
   .label-row {
@@ -1089,6 +1325,12 @@
     border-radius: 3px;
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+
+  .kept {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
   }
 
   /* Locked while the tool writes: as it looks, a little quieter. */

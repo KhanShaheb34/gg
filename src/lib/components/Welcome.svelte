@@ -76,7 +76,7 @@
                 <span class="when">{relativeTime(recent.lastOpenedMs, now)}</span>
               </button>
               <button
-                class="remove"
+                class="remove hit-24"
                 aria-label="Remove {recent.name} from recents"
                 title="Remove from recents"
                 onclick={() => removeRecent(recent.path)}

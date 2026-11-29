@@ -6,8 +6,10 @@
 
 import { clockTime, formatClock, relativeTime, type DateFormat } from "../format";
 import type { PrState, PullRequest } from "../types";
-import { toast } from "./app.svelte";
+import { copyText } from "../copied";
 import { openExternal } from "./editor";
+import { openPrPage } from "./inbox.svelte";
+import { findRepoView } from "./repo.svelte";
 
 /** A list of pull requests older than this is shown as of when it was loaded. */
 export const STALE_AFTER_MS = 10 * 60_000;
@@ -39,18 +41,19 @@ export function prTooltip(pr: PullRequest, stale: string | null): string {
   return lines.join("\n");
 }
 
-/** Opens pull request `pr` of repository `repoId` in the browser. */
-export function openPullRequest(repoId: number, pr: PullRequest): void {
+/**
+ * Opens pull request `pr` of repository `repoId`: on gg's own page of it (the Pull requests
+ * page's), or (`inBrowser`) in the browser.
+ */
+export function openPullRequest(repoId: number, pr: PullRequest, inBrowser = false): void {
+  // gg's own page of it, as the Pull requests page opens one; the browser when asked (⌘-click,
+  // the menu's "in browser") or when gg cannot show it (gh missing, an address it cannot read).
+  const ghMissing = findRepoView(repoId)?.snapshot.prs.reason === "no_gh";
+  if (!inBrowser && !ghMissing && openPrPage(pr)) return;
   void openExternal(repoId, { target: "url", url: pr.url });
 }
 
 /** Copies `url` (a pull request's, a compare page's). */
-export async function copyLink(url: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(url);
-  } catch {
-    toast("error", "Could not copy the link.");
-    return;
-  }
-  toast("info", "Copied the link.");
+export async function copyLink(url: string, near?: Element | null): Promise<void> {
+  await copyText(url, "link", near);
 }

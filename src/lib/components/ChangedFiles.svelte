@@ -4,6 +4,9 @@
   M amber, D red, R blue. Only the rows in view are drawn, so ten thousand files cost what
   thirty do; the tree and the sorted list are built once per commit (fileTree.ts).
 
+  A file's row shows its changes where the graph is (`onopen`: a click, or Enter on the row the
+  keys are on; while they show, they follow the keys), its row marked as the current one.
+
   Paths come from git: they are shown as text inside bidi isolates, with control and
   bidi-override characters made visible (visibleText); tooltips keep the exact path.
 -->
@@ -21,17 +24,24 @@
     commit: string;
     /** The open repository it is of: a file's menu opens the file in its active worktree. */
     repoId?: number | null;
+    /** Shows a file's changes (and the files in the order shown, for previous and next). */
+    onopen?: (file: FileChange, ordered: FileChange[]) => void;
+    /** The file whose changes show, if they were opened from here. */
+    current?: string | null;
   };
 
-  let { files, mode, commit, repoId = null }: Props = $props();
+  let { files, mode, commit, repoId = null, onopen, current = null }: Props = $props();
 
-  /** A file row's menu (right-click, or Shift+F10 on the row the keys are on): Copy path, Open in editor, Reveal. */
+  /** A file row's menu (right-click, or Shift+F10 on the row the keys are on): Show changes, Copy path, Open in editor, Reveal. */
   function fileMenuAt(row: HTMLElement, at: { x: number; y: number }, keyboard: boolean) {
     const path = row.dataset.file;
     if (!path) return;
     const deleted = row.dataset.status === "D";
-    openFileMenu(repoId, { path, notHere: deleted ? "Deleted in this commit: it is not in the worktree" : undefined }, at, row, keyboard);
+    const file = files.find((f) => f.path === path);
+    const show = onopen && file ? () => open(file) : undefined;
+    openFileMenu(repoId, { path, notHere: deleted ? "Deleted in this commit: it is not in the worktree" : undefined }, at, row, keyboard, show);
   }
+
 
   function onContextMenu(e: MouseEvent) {
     const row = (e.target as Element).closest<HTMLElement>("[data-file]");
@@ -52,6 +62,19 @@
   const closedPaths = $derived(closed.commit === commit ? closed.paths : NONE);
   const rows: TreeRow[] = $derived(tree ? flattenTree(tree, closedPaths) : listRowsOf(files));
   const widths = $derived(countWidths(files));
+
+  /** Every file in the order shown (the tree's with every folder open), for previous and next. */
+  const ordered = $derived(
+    tree
+      ? flattenTree(tree, NONE)
+          .map((r) => r.node.file)
+          .filter((f): f is FileChange => f !== null)
+      : listRowsOf(files).map((r) => r.node.file!),
+  );
+
+  function open(file: FileChange) {
+    onopen?.(file, ordered);
+  }
 
   let scroller: HTMLDivElement | undefined = $state();
   let top = $state(0);
@@ -81,9 +104,11 @@
 
   function onRowClick(index: number) {
     const node = rows[index]?.node;
-    if (!node || !tree) return;
+    if (!node) return;
     active = index;
     if (node.file === null) toggle(node);
+    // A click that selected text is not one to open the file.
+    else if (window.getSelection()?.isCollapsed ?? true) open(node.file);
   }
 
   /** Moves the keyboard to tree row `index` and scrolls it into view. */
@@ -107,12 +132,14 @@
       }
       return;
     }
-    if (!tree || rows.length === 0 || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (rows.length === 0 || e.metaKey || e.ctrlKey || e.altKey) return;
     const at = active < 0 ? 0 : Math.min(active, rows.length - 1);
-    const current = rows[at];
-    const folder = current.node.file === null;
-    const isOpen = folder && !closedPaths.has(current.node.path);
+    const here = rows[at];
+    const folder = here.node.file === null;
+    const isOpen = folder && !closedPaths.has(here.node.path);
     const page = Math.max(1, Math.floor((scroller?.clientHeight ?? 0) / ROW_H) - 1);
+    // While a file's changes show, they follow the row the keys move to.
+    const following = current !== null;
     switch (e.key) {
       case "ArrowDown":
         moveTo(active < 0 ? 0 : at + 1);
@@ -136,32 +163,42 @@
         if (!folder) return;
         if (isOpen) moveTo(at + 1);
         else {
-          toggle(current.node);
+          toggle(here.node);
           active = at;
         }
         break;
       case "ArrowLeft": {
+        if (!tree) return;
         if (isOpen) {
-          toggle(current.node);
+          toggle(here.node);
           active = at;
           break;
         }
         let parent = at - 1;
-        while (parent >= 0 && rows[parent].depth >= current.depth) parent--;
+        while (parent >= 0 && rows[parent].depth >= here.depth) parent--;
         if (parent < 0) return;
         moveTo(parent);
         break;
       }
       case "Enter":
+        if (e.isComposing) return;
+        active = at;
+        if (folder) toggle(here.node);
+        else open(here.node.file!);
+        e.preventDefault();
+        return;
       case " ":
         if (!folder) return;
-        toggle(current.node);
+        toggle(here.node);
         active = at;
-        break;
+        e.preventDefault();
+        return;
       default:
         return;
     }
     e.preventDefault();
+    const now = rows[active]?.node.file;
+    if (following && now) open(now);
   }
 
   /** The folder part of `path`, with its trailing `/` ("" at the root). */
@@ -209,9 +246,9 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
   class="files"
-  role={tree ? "tree" : "list"}
+  role={tree ? "tree" : "listbox"}
   aria-label="Changed files"
-  aria-activedescendant={tree && active >= first && active < last ? `gg-file-${active}` : undefined}
+  aria-activedescendant={active >= first && active < last ? `gg-file-${active}` : undefined}
   tabindex="0"
   bind:this={scroller}
   bind:clientHeight={height}
@@ -220,6 +257,7 @@
   onscroll={() => (top = scroller!.scrollTop)}
   onkeydown={onKeydown}
   oncontextmenu={onContextMenu}
+  data-diff-list="commit"
 >
   <div class="files-inner" style:height="{rows.length * ROW_H}px">
     {#each shown as item, k (`${item.node.file ? "f" : "d"}:${item.node.path}`)}
@@ -233,13 +271,15 @@
           class="row"
           class:flat={!tree}
           class:active={index === active}
-          role={tree ? "treeitem" : "listitem"}
-          id={tree ? `gg-file-${index}` : undefined}
+          class:current={file.path === current}
+          role={tree ? "treeitem" : "option"}
+          id="gg-file-{index}"
           aria-label={rowLabel(file)}
           aria-level={tree ? item.depth + 1 : undefined}
           aria-posinset={tree ? item.pos : undefined}
           aria-setsize={tree ? item.size : undefined}
-          aria-selected={tree ? index === active : undefined}
+          aria-selected={index === active}
+          aria-current={file.path === current ? "true" : undefined}
           data-row
           data-file={file.path}
           data-status={file.status}
@@ -350,6 +390,16 @@
 
   .row.active {
     background: var(--bg-selected);
+  }
+
+  /* The file whose changes show, where the graph is. */
+  .row.current {
+    background: var(--bg-selected);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  .row.current .name {
+    font-weight: 600;
   }
 
   .chevron {

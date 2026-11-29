@@ -74,8 +74,8 @@ test("a subset is committed: exactly the ticked files, the rest stay; the notice
   const deep = file(page, DEEP).locator(".mid").last();
   await expect(deep).toHaveAttribute("data-shown", "LineItemPriceBreakdown.tsx");
 
-  // Untick two, by click and by the keyboard.
-  await file(page, "todo.md").click();
+  // Untick two, by a click on the box (the rest of the row shows the file's changes) and by the keyboard.
+  await file(page, "todo.md").locator(".hit").click();
   await files(page).focus();
   await page.keyboard.press("End");
   await page.keyboard.press("ArrowUp");
@@ -361,7 +361,7 @@ test("ticks: Cmd+A ticks every file, the all box clears them, a conflicted file 
   await message(page).fill("Keep me");
   writeFileSync(path.join(repo, "zz-new.txt"), "new\n");
   await expect(file(page, "zz-new.txt")).toHaveAttribute("aria-selected", "true");
-  await file(page, "zz-new.txt").click();
+  await file(page, "zz-new.txt").locator(".hit").click();
   writeFileSync(path.join(repo, "zz-later.txt"), "later\n");
   await expect(file(page, "zz-later.txt")).toHaveAttribute("aria-selected", "false");
   await expect(file(page, "zz-new.txt")).toHaveAttribute("aria-selected", "false");
@@ -550,11 +550,11 @@ test("concluding a merge: tracked files ticked and kept so, new files up to the 
     await expect(file(page, tracked)).toHaveAttribute("aria-selected", "true");
     await expect(file(page, tracked)).toHaveAccessibleName(/goes in with the merge/);
     await expect(file(page, tracked)).toHaveAttribute("aria-disabled", "true");
-    await file(page, tracked).click({ force: true });
+    await file(page, tracked).locator(".hit").click({ force: true });
     await expect(file(page, tracked)).toHaveAttribute("aria-selected", "true");
   }
   // The new file is the user's to leave out.
-  await file(page, "topic.txt").click();
+  await file(page, "topic.txt").locator(".hit").click();
   await expect(file(page, "topic.txt")).toHaveAttribute("aria-selected", "false");
   await expect(message(page)).toHaveValue("Merge branch 'other' into topic");
   await commitButton(page).click();

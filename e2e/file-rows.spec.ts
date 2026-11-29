@@ -152,3 +152,28 @@ test("a comment's code block is a Tab stop only when it is wider than its room",
   await expect.poll(() => blocks.nth(1).evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
   void writeFileSync;
 });
+
+test("a pull request's file on its page shows its changes over the page; Escape goes back to the page as it was", async ({ gg }) => {
+  const { page } = gg;
+  const { replyInbox, MIX } = await import("./inboxData");
+  replyInbox(gg, MIX);
+  answer(gg, 42, view(42, { comments: [comment("1", "ada", "Thanks.", 5)], reviews: [] }));
+  replyFiles(gg, 42, [[{ filename: "src/index.ts", status: "modified", additions: 1, deletions: 1, changes: 2, patch: "@@ -3 +3 @@\n-old line\n+new line" }]]);
+  await page.goto("/");
+  await page.getByTestId("inbox-button").click();
+  await page.locator('[data-testid="inbox-pr"][data-key="github.com/hub/dog#42"]').click();
+  const row = page.locator('[data-testid="pr-file"][data-path="src/index.ts"]');
+  await row.click();
+  await expect(page.getByTestId("diff-view")).toHaveAttribute("data-path", "src/index.ts");
+  await expect(page.getByTestId("inbox-pr-scroll")).toBeHidden();
+  await expect(page.getByTestId("diff-body").locator(".row.del .text")).toHaveText("old line");
+  await expect(page.getByTestId("diff-body").locator(".row.add .num").nth(1)).toHaveText("3");
+  // A pull request's file cannot be opened in the editor from here.
+  await expect(page.getByTestId("diff-editor")).toBeDisabled();
+  await page.getByTestId("diff-body").focus();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("diff-view")).toBeHidden();
+  // Still on the pull request's page (Escape closed the changes only), the focus on its files.
+  await expect(page.getByTestId("inbox-pr-page")).toBeVisible();
+  await expect(page.getByTestId("pr-files-list")).toBeFocused();
+});

@@ -69,8 +69,8 @@ type Context = {
   typing: boolean;
 };
 
-export type ShortcutGroup = "Repositories" | "Graph" | "Actions" | "Panels" | "Worktrees" | "Pull requests";
-export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ["Repositories", "Graph", "Actions", "Panels", "Worktrees", "Pull requests"];
+export type ShortcutGroup = "Repositories" | "Graph" | "Changes" | "Actions" | "Panels" | "Worktrees" | "Pull requests";
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ["Repositories", "Graph", "Changes", "Actions", "Panels", "Worktrees", "Pull requests"];
 
 /**
  * A row of the table. `keys`: the keys as the sheet shows them, one alternative per entry,
@@ -190,6 +190,18 @@ export const SHORTCUT_TABLE: readonly ShortcutRow[] = [
   { group: "Graph", does: "The selected commit's menu", keys: [["Shift", "F10"], ["Menu"]], where: "in the graph" },
   { group: "Graph", does: "Clear the selection; close the search", keys: [["Esc"]], where: "in the graph, in the search field" },
 
+  // --- Changes (a file's diff, where the graph is) -------------------------------------
+  {
+    group: "Changes",
+    does: "Show the file's changes",
+    keys: [["Enter"]],
+    where: "in a list of files: the Commit tab, a commit's files, Committed on branch, a pull request's Files changed",
+  },
+  { group: "Changes", does: "Previous file, next file of the list", keys: [["["], ["]"]], where: "while a file's changes show" },
+  { group: "Changes", does: "Next hunk, previous hunk", keys: [["N"], ["P"]], where: "while a file's changes show" },
+  { group: "Changes", does: "Copy the lines selected; select every line", keys: [["Mod", "C"], ["Mod", "A"]], where: "in the changes: their own text, no numbers or + −" },
+  { group: "Changes", does: "Close the changes (back to the list they came from)", keys: [["Esc"]], where: "in the changes, or in their list" },
+
   // --- Actions --------------------------------------------------------------------------
   {
     group: "Actions",
@@ -253,7 +265,7 @@ export const SHORTCUT_TABLE: readonly ShortcutRow[] = [
     // Free on every platform: the branch picker is ⌘P without Shift.
     match: (e, c) => (c.command && e.shiftKey && key(e) === "p" ? { kind: "pullRequest" } : null),
   },
-  { group: "Actions", does: "Tick or untick a file; tick all", keys: [["Space"], ["Mod", "A"]], where: "in the commit panel's list" },
+  { group: "Actions", does: "Tick or untick a file (its box, with the pointer); tick all", keys: [["Space"], ["Mod", "A"]], where: "in the commit panel's list" },
   { group: "Actions", does: "Confirm a dialog; cancel it", keys: [["Enter"], ["Esc"]], where: "in a dialog" },
 
   // --- Panels ---------------------------------------------------------------------------

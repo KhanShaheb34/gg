@@ -1144,8 +1144,8 @@ for (const [prefix, width, height] of SIZES)
       await shot("commit");
 
       // Two unticked, the message gone: what stops a commit is said under the buttons.
-      await files.locator('[data-path="todo.md"]').click();
-      await files.locator('[data-path="old.txt"]').click();
+      await files.locator('[data-path="todo.md"] .hit').click();
+      await files.locator('[data-path="old.txt"] .hit').click();
       await page.getByTestId("commit-message").fill("");
       await files.locator('[data-path="src/app.ts"]').hover();
       await shot("commit-subset");

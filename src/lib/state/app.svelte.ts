@@ -69,6 +69,7 @@ export const app = $state({
     aiPrPrompt: null,
     aiNoticeSeen: [],
     cloneDir: null,
+    diffWrap: false,
   } as Settings,
   /** The file settings are kept in, as the core says. */
   settingsFile: "",

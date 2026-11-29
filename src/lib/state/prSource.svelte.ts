@@ -30,6 +30,8 @@ export type PrSource = {
   readonly refresh: string;
   /** Changes after a push of the pull request's branch (loaded again, and once more later). */
   readonly pushed: number;
+  /** Where a file's changes show (diff.svelte.ts): the repository tab's view, or null for the Pull requests page's. */
+  readonly diffHost: number | null;
 };
 
 const sources = new WeakMap<RepoView, PrSource>();
@@ -62,6 +64,7 @@ export function repoPrSource(view: RepoView): PrSource {
     get pushed() {
       return panel().prPushed;
     },
+    diffHost: repoId,
   };
   sources.set(view, made);
   return made;

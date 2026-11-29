@@ -94,7 +94,7 @@ test("only the ticked files are sent; with none ticked the button says why and d
   await aiButton(page).click({ force: true });
   await expect(aiButton(page)).toHaveAttribute("data-state", "blocked");
   // One ticked: only it is sent, and this is the tool's only run (the click before ran none).
-  await page.getByRole("listbox", { name: "Changed files" }).locator('[data-path="todo.md"]').click();
+  await page.getByRole("listbox", { name: "Changed files" }).locator('[data-path="todo.md"] .hit').click();
   await aiButton(page).click();
   await expect(message(page)).toHaveValue("Update the todo");
   expect(gg.ai.calls("claude")).toHaveLength(1);

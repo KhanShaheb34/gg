@@ -15,6 +15,8 @@ import type {
   CommandRecord,
   CommitDetails,
   Confirmed,
+  DiffSource,
+  FileDiff,
   CoreErrorDto,
   DestCheck,
   InboxGroupBy,
@@ -52,6 +54,7 @@ export type EventName =
   | "cli-changed"
   | "update-changed"
   | "clone-progress"
+  | "worktree-touched"
   | "menu-install-cli"
   | "menu-settings"
   | "menu-shortcuts"
@@ -458,6 +461,16 @@ export const api = {
    * base's commit moved.
    */
   branchFiles: (repoId: number, path: string) => call<BranchFiles | null>("branch_files", { repoId, path }),
+  /**
+   * One file's diff, parsed by the core: `source` says what is compared, `path` (and `oldPath`
+   * before a rename) the file; `view` names the view it is for (a newer request for the same
+   * view stops this one's git); `anyway`: Show anyway, past gg's own cap.
+   */
+  fileDiff: (repoId: number, view: string, source: DiffSource, path: string, oldPath: string | null, anyway = false) =>
+    call<FileDiff>("file_diff", { repoId, view, source, path, ...(oldPath !== null ? { oldPath } : {}), ...(anyway ? { anyway } : {}) }),
+  /** A pull request's file from the lines GitHub gave for it (`patch` null: it gave none). */
+  patchDiff: (path: string, oldPath: string | null, status: FileDiff["status"], patch: string | null) =>
+    call<FileDiff>("patch_diff", { path, oldPath, status, patch }),
   /** Where a new worktree for `branch` goes by default (the `worktreePattern` setting). */
   worktreeDefaultPath: (repoId: number, branch: string) =>
     call<WorktreePath>("worktree_default_path", { repoId, branch }),

@@ -2,8 +2,10 @@
   The files a pull request changes, in its view (on the Pull requests page and in the side
   panel's Pull request tab, read for the repository its page is on): a header that opens
   and closes it as Checks does (the count, and "+N −M" in all), then the files as "Committed on
-  branch" lists them (FileChangeList: name, folder, old path of a rename, lines, status letter;
-  read-only, no diff). Read with the rest of the pull request (when its page shows, and on
+  branch" lists them (FileChangeList: name, folder, old path of a rename, lines, status letter);
+  a file's row shows its changes from the lines GitHub gave with the list (no other read), where
+  the graph is in the side panel, over the page on the Pull requests page (DiffView); GitHub
+  leaves out those of large or binary files, and the view says so. Read with the rest of the pull request (when its page shows, and on
   Refresh), never on the checks' polls. Open while there are a few; closed when there are very
   many (more than 50), and the first 500 drawn, then "and N more". Its states, in one quiet
   line: reading, none, could not be read (with Retry), more than GitHub lists (3,000).
@@ -12,11 +14,24 @@
   import { untrack } from "svelte";
   import { groupDigits } from "../format";
   import { filesOf, loadFiles, type PrRef } from "../state/inbox.svelte";
+  import { currentIn, diffOf, openDiff, type DiffFile, type DiffOrigin } from "../state/diff.svelte";
+  import type { FileChange, PrFile } from "../types";
   import FileChangeList from "./FileChangeList.svelte";
 
-  /** `refresh`: read again when it changes (the user refreshed, the list reloaded). */
-  type Props = { pr: PrRef; refresh?: unknown };
-  let { pr, refresh }: Props = $props();
+  /**
+   * `refresh`: read again when it changes (the user refreshed, the list reloaded). `diffHost`:
+   * where a file's changes show (a repository tab's view, null: the Pull requests page's).
+   */
+  type Props = { pr: PrRef; refresh?: unknown; diffHost?: number | null };
+  let { pr, refresh, diffHost = null }: Props = $props();
+
+  const diff = $derived(diffOf(diffHost));
+  const origin: DiffOrigin = $derived({ kind: "pr", key: pr.key });
+  const current = $derived(currentIn(diff, origin));
+  const asFile = (f: PrFile): DiffFile => ({ path: f.path, oldPath: f.oldPath, status: f.status, patch: f.patch ?? null });
+  function showChanges(file: FileChange, all: FileChange[]) {
+    openDiff(diff, origin, (all as PrFile[]).map(asFile), asFile(file as PrFile));
+  }
 
   /** Most files drawn at once. */
   const DRAWN = 500;
@@ -86,6 +101,9 @@
       testid="pr-file"
       listTestid="pr-files-list"
       moreTestid="pr-files-more"
+      onopen={showChanges}
+      {current}
+      diffList="pr"
     />
   {/if}
 </section>

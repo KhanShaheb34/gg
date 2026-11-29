@@ -331,6 +331,7 @@ export function inboxPrSource(pr: InboxPr): PrSource {
       return String(inbox.refreshTick);
     },
     pushed: 0,
+    diffHost: null,
   };
   sources.set(key, made);
   return made;

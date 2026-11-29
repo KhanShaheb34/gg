@@ -513,3 +513,29 @@ test("the side panel's Pull request tab lists the files it changes too", async (
   await expect(page.getByRole("button", { name: "Open in browser" })).toHaveAttribute("title", "Open in browser");
   await expect(page.getByRole("button", { name: "Copy link" })).toHaveAttribute("title", "Copy link");
 });
+
+test("a file of the tab's Files changed shows its changes where the graph is, from GitHub's lines; one GitHub left out says so", async ({ gg }) => {
+  const { page } = gg;
+  replyFiles(gg, 31, [
+    [
+      { filename: "src/parser.ts", status: "modified", additions: 1, deletions: 1, changes: 2, patch: "@@ -1,2 +1,2 @@ export function parse() {\n const a = 1;\n-const b = 2;\n+const b = 3;" },
+      { filename: "logo.png", status: "added", additions: 0, deletions: 0, changes: 0 },
+    ],
+  ]);
+  await showPr(gg);
+  const row = page.locator('[data-testid="pr-file"][data-path="src/parser.ts"]');
+  await row.click();
+  const diff = page.getByTestId("diff-view");
+  await expect(diff).toHaveAttribute("data-path", "src/parser.ts");
+  await expect(grid(page)).toBeHidden();
+  await expect(page.getByTestId("diff-body").locator(".row.add .text")).toHaveText("const b = 3;");
+  await expect(page.getByTestId("diff-body").locator(".row.hunk")).toContainText("export function parse() {");
+  await expect(row).toHaveAttribute("aria-current", "true");
+  // No other read: the lines came with the list.
+  expect(gg.gh.calls().filter((c) => c.some((a) => a.includes("pulls/31/files")))).toHaveLength(1);
+  await page.keyboard.press("]");
+  await expect(diff).toHaveAttribute("data-path", "logo.png");
+  await expect(page.getByTestId("diff-state")).toContainText("GitHub does not include the changes of large or binary files");
+  await page.getByTestId("diff-close").click();
+  await expect(grid(page)).toBeVisible();
+});

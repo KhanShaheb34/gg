@@ -216,7 +216,7 @@
       </div>
       <PrDescription body={details.body} id="{key}#{number}" url={pr.url} onlink={openLink} onpage={openPage} />
       <PrChecks id="{key}#{number}" checks={details.checks} summary={details.checksSummary} now={Math.max(clock.now, details.loadedAtMs)} onlink={openLink} />
-      {#if filesRef}<PrFilesSection pr={filesRef} refresh={refresh} />{/if}
+      {#if filesRef}<PrFilesSection pr={filesRef} refresh={refresh} diffHost={source.diffHost} />{/if}
       {#if more}{@render more()}{/if}
       <div class="divider" aria-hidden="true"></div>
       <PrComments {details} dateFormat={app.settings.dateFormat} now={clock.now} onpage={openPage} onlink={openLink} {writes} />
@@ -233,7 +233,7 @@
     {/if}
     {#if entry?.error && !(details && status)}
       <!-- The details could not be read: the files have their own read (and Retry). -->
-      {#if filesRef}<PrFilesSection pr={filesRef} refresh={refresh} />{/if}
+      {#if filesRef}<PrFilesSection pr={filesRef} refresh={refresh} diffHost={source.diffHost} />{/if}
       {#if more}{@render more()}{/if}
     {/if}
   </div>

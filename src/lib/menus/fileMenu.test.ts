@@ -16,3 +16,12 @@ describe("fileMenu", () => {
     expect(byId["file.reveal"]).toHaveProperty("disabledReason", "Deleted: it is not in the worktree");
   });
 });
+
+describe("fileMenu with the row's changes", () => {
+  it("offers Show changes first, then the rest as before", () => {
+    const items = fileMenu({ path: "src/a.ts" }, true);
+    expect(items.map((i) => ("id" in i ? i.id : "-"))).toEqual(["file.diff", "-", "file.copy", "-", "file.editor", "file.reveal"]);
+    const deleted = fileMenu({ path: "gone.txt", notHere: "Deleted: it is not in the worktree" }, true);
+    expect(deleted[0]).not.toHaveProperty("disabledReason");
+  });
+});

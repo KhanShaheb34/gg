@@ -109,7 +109,7 @@ test("lists the changed files with status, counts, renames and binaries, as a tr
   // A flat list, remembered across commits and reloads.
   await p.getByRole("button", { name: "List" }).click();
   await expect(p.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-  const list = p.getByRole("list", { name: "Changed files" });
+  const list = p.getByRole("listbox", { name: "Changed files" });
   await expect(list.locator("[data-row]")).toHaveText([
     /^app\/peaches\/b\.py/,
     /^app\/routes\/r\.py/,
@@ -118,7 +118,7 @@ test("lists the changed files with status, counts, renames and binaries, as a tr
   ]);
   await page.reload();
   await rowWith(page, "Rework peaches routes").click();
-  await expect(panel(page).getByRole("list", { name: "Changed files" })).toBeVisible();
+  await expect(panel(page).getByRole("listbox", { name: "Changed files" })).toBeVisible();
 });
 
 test("a merge commit lists its changes against the first parent", async ({ gg }) => {
@@ -316,8 +316,8 @@ test("a commit with ten thousand files shows at once and draws only the rows in 
   await tree.evaluate((el) => (el.scrollTop = el.scrollHeight));
   await expect(fileRow(p, "src/m49/f9999.txt")).toBeVisible();
   await p.getByRole("button", { name: "List" }).click();
-  await expect(p.getByRole("list", { name: "Changed files" }).locator("[data-row]").first()).toBeVisible();
-  expect(await p.getByRole("list", { name: "Changed files" }).locator("[data-row]").count()).toBeLessThan(100);
+  await expect(p.getByRole("listbox", { name: "Changed files" }).locator("[data-row]").first()).toBeVisible();
+  expect(await p.getByRole("listbox", { name: "Changed files" }).locator("[data-row]").count()).toBeLessThan(100);
 });
 
 test("git text is isolated from its neighbours and controls in paths are shown", async ({ gg }) => {
@@ -387,7 +387,7 @@ test("the list is in the same natural order as the tree", async ({ gg }) => {
   const inTree = await order(p.getByRole("tree").locator("[data-file]"));
   await p.getByRole("button", { name: "List" }).click();
   await expect(fileRow(p, "packages/module-01/src/file-8.ts")).toBeVisible();
-  const inList = await order(p.getByRole("list").locator("[data-file]"));
+  const inList = await order(p.getByRole("listbox").locator("[data-file]"));
   expect(inList).toEqual(inTree);
   expect(inList.indexOf("packages/module-01/src/file-8.ts")).toBeLessThan(
     inList.indexOf("packages/module-01/src/file-16.ts"),

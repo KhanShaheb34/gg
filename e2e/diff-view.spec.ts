@@ -591,3 +591,20 @@ test("the last untracked file committed: no changes now, never its lines again a
   await expect(body(page)).toHaveCount(0);
 });
 
+
+test("a stash's file in its details: against the commit it was made on", async ({ gg }) => {
+  const { page } = gg;
+  await page.goto("/");
+  await open(page, gg.repoPath("stashes"));
+  const row = grid(page).locator('[role="row"]', { hasText: "Keep the parser draft" }).first();
+  await row.click();
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  const details = page.getByTestId("commit-details");
+  await details.locator('[data-file="log.txt"]').click();
+  await expect(view(page)).toHaveAttribute("data-path", "log.txt");
+  // A stash is a merge (its index, its untracked files): against its first parent, said so.
+  await expect(page.getByTestId("diff-against")).toHaveText("against first parent");
+  expect(await lines(page)).toContain("+draft");
+  await page.keyboard.press("Escape");
+  await expect(view(page)).toBeHidden();
+});

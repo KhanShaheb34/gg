@@ -415,11 +415,11 @@
         break;
       case "sidePanel":
         if (view && active) {
-          // Hidden from inside it (its header has no Hide button): the focus goes to the graph,
-          // not to the page.
+          // Hidden from inside it (its header has no Hide button): the focus goes to the main
+          // view (the graph, or the diff open over it), not to the page.
           const inside = document.activeElement?.closest('[data-region="side-panel"]') != null;
           setPanelShown(active.repoId);
-          if (inside && !panelShown(active.repoId)) document.querySelector<HTMLElement>('#repo-panel [role="grid"]')?.focus();
+          if (inside && !panelShown(active.repoId)) mainView()?.focus();
         }
         break;
       case "log":
@@ -571,7 +571,7 @@
                 top={bannerH}
                 onhide={() => {
                   setPanelShown(active.repoId, false);
-                  document.querySelector<HTMLElement>('#repo-panel [role="grid"]')?.focus();
+                  mainView()?.focus();
                 }}
               >
                 {#snippet actions()}

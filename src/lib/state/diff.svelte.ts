@@ -20,6 +20,8 @@ export type DiffFile = {
   status: FileDiff["status"];
   /** A pull request's file: the lines GitHub gave (null: none). */
   patch?: string | null;
+  /** A pull request's file: GitHub counted lines added or removed (a rename without its lines then had some left out). */
+  linesChanged?: boolean;
 };
 
 /**
@@ -185,7 +187,7 @@ export async function loadDiff(state: DiffState, keep = false): Promise<void> {
     const source = sourceOf(origin, file);
     const got =
       source === null
-        ? await api.patchDiff(file.path, file.oldPath, file.status, file.patch ?? null)
+        ? await api.patchDiff(file.path, file.oldPath, file.status, file.patch ?? null, file.linesChanged ?? false)
         : await api.fileDiff(state.host ?? 0, viewName(state.host), source, file.path, file.oldPath, state.anyway);
     if (n !== state.asked) return;
     state.diff = got;
@@ -201,9 +203,12 @@ export async function loadDiff(state: DiffState, keep = false): Promise<void> {
 }
 
 /**
- * The list's files changed (the Commit tab read them again): the view takes them; when the file
- * shown is no longer among them (committed, put back), it shows the one in its place, else the
- * one before; with none left it stays, saying the file has no changes now.
+ * The list's files changed (the Commit tab read them again, a pull request's files were read
+ * again): the view takes them; when the file shown is no longer among them (committed, put
+ * back), it shows the one in its place, else the one before. With none left, a Commit tab file
+ * is read again as a tracked one (it says it has no changes now; an untracked file is never
+ * read from the disk again once its list no longer has it), and a pull request's view closes.
+ * A pull request's file whose lines GitHub now gives differently is read again from them.
  */
 export function followList(state: DiffState, origin: DiffOrigin, files: DiffFile[]): void {
   if (!state.file || !sameOrigin(state.origin, origin)) return;
@@ -211,11 +216,18 @@ export function followList(state: DiffState, origin: DiffOrigin, files: DiffFile
   state.files = files;
   const still = files.find((f) => f.path === state.file!.path);
   if (still) {
+    const lines = still.patch !== state.file.patch || still.linesChanged !== state.file.linesChanged;
     // Its status may have moved (staged as new, conflicts resolved).
-    if (still.status !== state.file.status || still.oldPath !== state.file.oldPath) state.file = still;
+    if (lines || still.status !== state.file.status || still.oldPath !== state.file.oldPath) state.file = still;
+    if (lines && origin.kind === "pr") void loadDiff(state, true);
     return;
   }
   if (files.length === 0) {
+    if (origin.kind === "pr") {
+      closeDiff(state);
+      return;
+    }
+    if (state.file.status === "?") state.file = { ...state.file, status: "M" };
     void loadDiff(state, true);
     return;
   }
@@ -223,16 +235,33 @@ export function followList(state: DiffState, origin: DiffOrigin, files: DiffFile
   openDiff(state, origin, files, next);
 }
 
-/** Turns the view's wrapping of long lines on or off: kept in the settings. */
+/** The number of the newest wrap request: an older one's answer changes nothing. */
+let wrapAsked = 0;
+/** Wrap requests not answered yet. */
+let wrapPending = 0;
+/** The wrap setting as saved before the requests not answered yet (what a failure goes back to). */
+let wrapSaved = false;
+
+/**
+ * Turns the view's wrapping of long lines on or off: kept in the settings. Only the newest
+ * request's answer counts: an older one finishing last, saved or failed, changes nothing.
+ */
 export async function setDiffWrap(on: boolean): Promise<void> {
-  const before = app.settings.diffWrap;
+  const n = ++wrapAsked;
+  if (wrapPending === 0) wrapSaved = app.settings.diffWrap;
+  wrapPending++;
   app.settings = { ...app.settings, diffWrap: on };
   try {
     const saved = await api.updateSettings({ diffWrap: on });
+    wrapSaved = saved.diffWrap;
+    if (n !== wrapAsked) return;
     app.settings = { ...app.settings, diffWrap: saved.diffWrap };
   } catch (e) {
-    app.settings = { ...app.settings, diffWrap: before };
+    if (n !== wrapAsked) return;
+    app.settings = { ...app.settings, diffWrap: wrapSaved };
     reportError(e, "Could not keep the wrap setting");
+  } finally {
+    wrapPending--;
   }
 }
 

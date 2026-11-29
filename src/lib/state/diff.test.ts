@@ -16,8 +16,9 @@ vi.mock("../ipc", () => {
 });
 vi.mock("./app.svelte", () => ({ app: { settings: { diffWrap: false } }, reportError: vi.fn() }));
 
-import { CoreError } from "../ipc";
-import { closeDiff, currentIn, DiffState, fileAt, followList, openDiff, sameOrigin, sourceOf, stepDiff, type DiffOrigin } from "./diff.svelte";
+import { api, CoreError } from "../ipc";
+import { app, reportError } from "./app.svelte";
+import { closeDiff, currentIn, DiffState, fileAt, followList, openDiff, sameOrigin, setDiffWrap, sourceOf, stepDiff, type DiffOrigin } from "./diff.svelte";
 
 const WT: DiffOrigin = { kind: "worktree", worktree: "/r" };
 const f = (path: string, status: FileDiff["status"] = "M") => ({ path, oldPath: null, status });
@@ -102,5 +103,63 @@ describe("the diff view's state", () => {
     expect(sourceOf({ kind: "pr", key: "k" }, f("a"))).toBeNull();
     expect(sameOrigin({ kind: "pr", key: "k" }, { kind: "pr", key: "k" })).toBe(true);
     expect(sameOrigin({ kind: "pr", key: "k" }, WT)).toBe(false);
+  });
+
+  it("the last untracked file gone from its list is read again as a tracked one, never from the disk", () => {
+    const s = new DiffState(1);
+    openDiff(s, WT, [f("n", "?")], f("n", "?"));
+    followList(s, WT, []);
+    const last = asked[asked.length - 1];
+    expect(last.args[2]).toEqual({ kind: "worktree", worktree: "/r" });
+    expect(s.file?.status).toBe("M");
+  });
+
+  it("a pull request's list read again: new lines for the file shown are read again; none left, the view closes", async () => {
+    const PR: DiffOrigin = { kind: "pr", key: "o/r#1" };
+    const p = (path: string, patch: string | null, linesChanged = true) => ({ ...f(path), patch, linesChanged });
+    const s = new DiffState(null);
+    openDiff(s, PR, [p("a", "@@ -1 +1 @@\n-x\n+y"), p("b", null)], p("a", "@@ -1 +1 @@\n-x\n+y"));
+    expect(asked[0].args).toEqual(["a", null, "M", "@@ -1 +1 @@\n-x\n+y", true]);
+    // The same lines: nothing read.
+    followList(s, PR, [p("a", "@@ -1 +1 @@\n-x\n+y"), p("b", null)]);
+    expect(asked.length).toBe(1);
+    followList(s, PR, [p("a", "@@ -1 +1 @@\n-x\n+z"), p("b", null)]);
+    expect(asked.length).toBe(2);
+    expect(asked[1].args[3]).toBe("@@ -1 +1 @@\n-x\n+z");
+    followList(s, PR, []);
+    expect(s.open).toBe(false);
+  });
+});
+
+describe("the wrap setting", () => {
+  it("keeps only the newest request's answer, saved or failed", async () => {
+    const answers: { on: boolean; resolve: (v: unknown) => void; reject: (e: unknown) => void }[] = [];
+    vi.mocked(api.updateSettings).mockImplementation(
+      (p: { diffWrap?: boolean }) => new Promise((resolve, reject) => answers.push({ on: p.diffWrap!, resolve, reject })) as never,
+    );
+    app.settings.diffWrap = false;
+    const first = setDiffWrap(true);
+    const second = setDiffWrap(false);
+    // The newer answers first, the older last: the older changes nothing.
+    answers[1].resolve({ diffWrap: false });
+    await second;
+    answers[0].resolve({ diffWrap: true });
+    await first;
+    expect(app.settings.diffWrap).toBe(false);
+    // An older failure answering last puts nothing back.
+    const third = setDiffWrap(true);
+    const fourth = setDiffWrap(false);
+    answers[3].resolve({ diffWrap: false });
+    await fourth;
+    answers[2].reject(new Error("disk full"));
+    await third;
+    expect(app.settings.diffWrap).toBe(false);
+    expect(reportError).not.toHaveBeenCalled();
+    // The newest failing: back to what was saved, and said.
+    const fifth = setDiffWrap(true);
+    answers[4].reject(new Error("disk full"));
+    await fifth;
+    expect(app.settings.diffWrap).toBe(false);
+    expect(reportError).toHaveBeenCalledOnce();
   });
 });

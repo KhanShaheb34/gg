@@ -114,6 +114,11 @@
     openDiff(diff, origin, files.map(asDiffFile), asDiffFile(files[i]));
   }
 
+  /** Shows the changes of the file at `filePath` as the list has it now (none if it is gone). */
+  function showChangesOf(filePath: string) {
+    showChanges(files?.findIndex((f) => f.path === filePath) ?? -1);
+  }
+
   /** How far each conflicted file is resolved, as the conflict banner says it (what git is stopped in). */
   const conflictStates = $derived(new Map((stopped?.files ?? []).map((c) => [c.path, c.state])));
 
@@ -193,6 +198,7 @@
       const got = await api.worktreeFiles(view.repoId, path);
       if (n !== asked) return;
       const before = files;
+      const cursorPath = before?.[cursor]?.path;
       files = got.files;
       filesHead = head;
       truncated = got.truncated;
@@ -209,6 +215,10 @@
       // The changes shown follow the list: a file gone from it (committed, put back) gives way
       // to the one in its place.
       untrack(() => followList(diff, origin, got.files.map(asDiffFile)));
+      // The keys stay on the same file: the one shown from this list, else the one they were on.
+      const keep = untrack(() => currentIn(diff, origin)) ?? cursorPath;
+      const at = keep === undefined ? -1 : got.files.findIndex((f) => f.path === keep);
+      if (at >= 0) cursor = at;
       // Concluding a merge: an empty field gets git's own message for it. One it offered and
       // the user left as it was is replaced by the next merge's, or taken out once no merge
       // is stopped here (an aborted one's never stays for the next).
@@ -355,8 +365,8 @@
       : f.status === "D"
         ? "Deleted: it is not in the worktree"
         : undefined;
-    const i = files?.indexOf(f) ?? -1;
-    openFileMenu(view.repoId, { path: f.path, notHere }, at, row, keyboard, () => showChanges(i));
+    // Found again by its path when chosen: the list may have been read again meanwhile.
+    openFileMenu(view.repoId, { path: f.path, notHere }, at, row, keyboard, () => showChangesOf(f.path));
   }
 
   function onListContextMenu(e: MouseEvent) {

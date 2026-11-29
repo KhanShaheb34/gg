@@ -535,7 +535,35 @@ test("a file of the tab's Files changed shows its changes where the graph is, fr
   expect(gg.gh.calls().filter((c) => c.some((a) => a.includes("pulls/31/files")))).toHaveLength(1);
   await page.keyboard.press("]");
   await expect(diff).toHaveAttribute("data-path", "logo.png");
-  await expect(page.getByTestId("diff-state")).toContainText("GitHub does not include the changes of large or binary files");
+  await expect(page.getByTestId("diff-state")).toContainText("Changed lines GitHub does not include (it leaves out those of large or binary files)");
   await page.getByTestId("diff-close").click();
   await expect(grid(page)).toBeVisible();
+});
+
+test("Files changed read again: the changes shown follow GitHub's new lines; a rename whose lines GitHub left out says so", async ({ gg }) => {
+  const { page } = gg;
+  const parser = (b: string) => ({
+    filename: "src/parser.ts",
+    status: "modified",
+    additions: 1,
+    deletions: 1,
+    changes: 2,
+    patch: `@@ -1,2 +1,2 @@\n const a = 1;\n-const b = 2;\n+const b = ${b};`,
+  });
+  const renamed = { filename: "docs/new.md", previous_filename: "docs/old.md", status: "renamed", additions: 40, deletions: 12, changes: 52 };
+  const moved = { filename: "docs/same.md", previous_filename: "docs/was.md", status: "renamed", additions: 0, deletions: 0, changes: 0 };
+  replyFiles(gg, 31, [[parser("3"), renamed, moved]]);
+  await showPr(gg);
+  await page.locator('[data-testid="pr-file"][data-path="src/parser.ts"]').click();
+  const added = page.getByTestId("diff-body").locator(".row.add .text");
+  await expect(added).toHaveText("const b = 3;");
+  // A newer push: Refresh reads the list again, the lines shown with it.
+  replyFiles(gg, 31, [[parser("4"), renamed, moved]]);
+  await page.getByTestId("pr-refresh").click();
+  await expect(added).toHaveText("const b = 4;");
+
+  await page.locator('[data-testid="pr-file"][data-path="docs/new.md"]').click();
+  await expect(page.getByTestId("diff-state")).toContainText("Renamed, with changed lines GitHub does not include");
+  await page.locator('[data-testid="pr-file"][data-path="docs/same.md"]').click();
+  await expect(page.getByTestId("diff-state")).toHaveText("Renamed; no line changed.");
 });

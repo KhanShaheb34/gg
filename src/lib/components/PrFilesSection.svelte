@@ -14,7 +14,7 @@
   import { untrack } from "svelte";
   import { groupDigits } from "../format";
   import { filesOf, loadFiles, type PrRef } from "../state/inbox.svelte";
-  import { currentIn, diffOf, openDiff, type DiffFile, type DiffOrigin } from "../state/diff.svelte";
+  import { currentIn, diffOf, followList, openDiff, type DiffFile, type DiffOrigin } from "../state/diff.svelte";
   import type { FileChange, PrFile } from "../types";
   import FileChangeList from "./FileChangeList.svelte";
 
@@ -28,7 +28,13 @@
   const diff = $derived(diffOf(diffHost));
   const origin: DiffOrigin = $derived({ kind: "pr", key: pr.key });
   const current = $derived(currentIn(diff, origin));
-  const asFile = (f: PrFile): DiffFile => ({ path: f.path, oldPath: f.oldPath, status: f.status, patch: f.patch ?? null });
+  const asFile = (f: PrFile): DiffFile => ({
+    path: f.path,
+    oldPath: f.oldPath,
+    status: f.status,
+    patch: f.patch ?? null,
+    linesChanged: (f.additions ?? 0) + (f.deletions ?? 0) > 0,
+  });
   function showChanges(file: FileChange, all: FileChange[]) {
     openDiff(diff, origin, (all as PrFile[]).map(asFile), asFile(file as PrFile));
   }
@@ -48,6 +54,14 @@
       ? data.files.reduce((t, f) => ({ add: t.add + (f.additions ?? 0), del: t.del + (f.deletions ?? 0) }), { add: 0, del: 0 })
       : null,
   );
+
+  // Read again (Refresh, the list reloaded): a diff shown from this list follows it, never
+  // showing lines the list no longer has.
+  $effect(() => {
+    const files = data?.files;
+    if (!files) return;
+    untrack(() => followList(diff, origin, (files as PrFile[]).map(asFile)));
+  });
 
   // When its page shows (another pull request: its own), and on Refresh.
   $effect(() => {

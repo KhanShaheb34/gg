@@ -9,7 +9,7 @@
 import { renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, makeRepo, openFolder, test } from "./fixtures";
+import { expect, makeRepo, openFolder, test, type Git } from "./fixtures";
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -307,8 +307,16 @@ test("a commit's file in its details: against its first parent (a merge says so)
   await open(page, gg.repoPath("diffs"));
   const details = page.getByTestId("commit-details");
   const row = (subject: string) => grid(page).locator('[role="row"]', { hasText: subject }).first();
+  // The rows stop moving first: the worktree's changes come in as a row of their own at the
+  // top once its status is read, and every row moves down by one. A click aimed before that
+  // lands on the commit below the one meant.
+  await expect(grid(page).locator('[data-index="0"] .subject')).toHaveText(/^Uncommitted changes/);
+  const select = async (subject: string) => {
+    await row(subject).click();
+    await expect(row(subject)).toHaveAttribute("aria-selected", "true");
+  };
 
-  await row("Price the cart").click();
+  await select("Price the cart");
   await details.locator('[data-file="src/cart.ts"]').click();
   await expect(view(page)).toHaveAttribute("data-path", "src/cart.ts");
   expect(await lines(page)).toEqual(expect.arrayContaining(['+import { tax } from "./tax";', '+import { round } from "./round";']));
@@ -322,13 +330,13 @@ test("a commit's file in its details: against its first parent (a merge says so)
   await expect(view(page)).toBeHidden();
   await expect(details.getByRole("tree", { name: "Changed files" })).toBeFocused();
 
-  await row("Merge branch").click();
+  await select("Merge branch");
   await details.locator('[data-file="src/coupon.ts"]').click();
   await expect(page.getByTestId("diff-against")).toHaveText("against first parent");
   expect(await lines(page)).toEqual(['+export const COUPON = "SAVE10";']);
   await page.keyboard.press("Escape");
 
-  await row("Start the shop").click();
+  await select("Start the shop");
   await details.locator('[data-file="README.md"]').click();
   expect(await lines(page)).toEqual(["+# Shop"]);
 });
@@ -436,3 +444,150 @@ test("a tab left and come back to shows the same changes; the least window, the 
   await page.keyboard.press("F6");
   await expect(body(page)).toBeFocused();
 });
+
+test("after the list is read again the keys stay on the file shown, and a row's menu shows the file it was opened on", async ({ gg }) => {
+  const { page } = gg;
+  await page.goto("/");
+  await open(page, gg.repoPath("diffs"));
+  await commitTab(page);
+  await file(page, "run.sh").locator(".path").click();
+  await expect(view(page)).toHaveAttribute("data-path", "run.sh");
+  // A file above it put back: the list is read again, every row below it one up.
+  gg.git("diffs", "checkout", "--", "crlf.txt");
+  await expect(file(page, "crlf.txt")).toHaveCount(0, { timeout: 10_000 });
+  await files(page).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(view(page)).toHaveAttribute("data-path", "src/cart.ts");
+  await expect(file(page, "src/cart.ts")).toHaveAttribute("aria-current", "true");
+
+  // The menu open on todo.md while the list is read again: it still shows todo.md.
+  await file(page, "todo.md").click({ button: "right" });
+  await expect(page.getByRole("menuitem").first()).toHaveText("Show changes");
+  gg.git("diffs", "checkout", "--", "big.txt");
+  await expect(file(page, "big.txt")).toHaveCount(0, { timeout: 10_000 });
+  await page.getByRole("menuitem").first().click();
+  await expect(view(page)).toHaveAttribute("data-path", "todo.md");
+});
+
+test("⌘A is of the file it was pressed in: the next file shown, a copy takes nothing", async ({ gg }) => {
+  const { page } = gg;
+  await page.goto("/");
+  await open(page, gg.repoPath("diffs"));
+  await commitTab(page);
+  await file(page, "src/cart.ts").locator(".path").click();
+  await expect(body(page)).toBeVisible();
+  const copied = () =>
+    page.evaluate(() => {
+      let got = "";
+      const take = (e: ClipboardEvent) => (got = e.clipboardData?.getData("text/plain") ?? "");
+      document.addEventListener("copy", take);
+      document.execCommand("copy");
+      document.removeEventListener("copy", take);
+      return got;
+    });
+  await body(page).focus();
+  await page.keyboard.press("ControlOrMeta+a");
+  expect(await copied()).toContain("let total = 0;");
+  await page.getByTestId("diff-next").click();
+  await expect(view(page)).toHaveAttribute("data-path", "todo.md");
+  await expect(body(page)).toBeVisible();
+  await body(page).focus();
+  expect(await copied()).toBe("");
+  await expect(body(page)).not.toHaveClass(/\ball\b/);
+});
+
+test("read again, the view stays on the line at its top, a removed line too", async ({ gg }) => {
+  const { page } = gg;
+  await page.goto("/");
+  const dir = gg.repoPath("diffs");
+  await open(page, dir);
+  await commitTab(page);
+  await file(page, "long.txt").locator(".path").click();
+  await expect(body(page)).toBeVisible();
+  // Every line of long.txt changed: its 3,000 removed lines come first. The view on line 1,500 of them.
+  const atTop = () =>
+    body(page).evaluate((el) => {
+      const rows = [...el.querySelectorAll<HTMLElement>(".row[data-row]")];
+      const top = el.scrollTop;
+      const first = rows
+        .filter((r) => parseFloat(r.style.top) + r.offsetHeight > top)
+        .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top))[0];
+      return { kind: first?.className ?? "", old: first?.querySelector(".num")?.textContent ?? "" };
+    });
+  await body(page).evaluate((el) => {
+    const row = el.querySelector<HTMLElement>(".row[data-row]")!;
+    el.scrollTop = row.offsetHeight * 1500;
+    el.dispatchEvent(new Event("scroll"));
+  });
+  await expect.poll(atTop).toMatchObject({ old: "1500" });
+  expect((await atTop()).kind).toContain("del");
+  // A line added at its end: read again, the top as it was.
+  const { appendFileSync } = await import("node:fs");
+  appendFileSync(path.join(dir, "long.txt"), "one more line\n");
+  await expect(page.getByTestId("diff-counts")).toHaveText("+3,001 −3,000", { timeout: 10_000 });
+  await expect.poll(atTop).toMatchObject({ old: "1500" });
+});
+
+test("read again and failing, the lines shown stay, said to be as they were, with Retry", async ({ gg }) => {
+  const { page } = gg;
+  await page.goto("/");
+  const dir = gg.repoPath("diffs");
+  await open(page, dir);
+  await commitTab(page);
+  await file(page, "src/cart.ts").locator(".path").click();
+  expect(await lines(page)).toContain("+\tlet total = 0;");
+  const blob = gg.git("diffs", "rev-parse", "HEAD:src/cart.ts").trim();
+  const object = path.join(dir, ".git", "objects", blob.slice(0, 2), blob.slice(2));
+  renameSync(object, `${object}.away`);
+  const cart = path.join(dir, "src", "cart.ts");
+  const { readFileSync } = await import("node:fs");
+  writeFileSync(cart, readFileSync(cart, "utf8") + "export const EXTRA = 1;\n");
+  await expect(page.getByTestId("diff-reread-error")).toContainText("Could not read it again", { timeout: 10_000 });
+  await expect(page.getByTestId("diff-reread-error")).toContainText("These lines are as they were.");
+  expect(await lines(page)).toContain("+\tlet total = 0;");
+  renameSync(`${object}.away`, object);
+  await page.getByTestId("diff-reread-retry").click();
+  await expect(page.getByTestId("diff-reread-error")).toBeHidden();
+  expect(await lines(page)).toContain("+export const EXTRA = 1;");
+});
+
+test("the side panel hidden from inside it while changes show: the focus goes to the changes", async ({ gg }) => {
+  const { page } = gg;
+  await page.goto("/");
+  await open(page, gg.repoPath("diffs"));
+  await commitTab(page);
+  await file(page, "src/cart.ts").locator(".path").click();
+  await expect(body(page)).toBeVisible();
+  await files(page).focus();
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(page.locator('[data-region="side-panel"]')).toBeHidden();
+  await expect(body(page)).toBeFocused();
+});
+
+test("the last untracked file committed: no changes now, never its lines again as added", async ({ gg }) => {
+  const { page } = gg;
+  await page.goto("/");
+  let git: Git | null = null;
+  const one = makeRepo(
+    "lone",
+    (g, write) => {
+      git = g;
+      g("init", "-q", "-b", "main");
+      write("a.txt", "a\n");
+      g("add", "-A");
+      g("commit", "-q", "-m", "Start");
+      write("new.txt", "new\nfile\n");
+    },
+    path.join(gg.home, "more"),
+  );
+  await open(page, one);
+  await page.keyboard.press("ControlOrMeta+k");
+  await files(page).locator('[data-path="new.txt"] .path').click();
+  expect(await lines(page)).toEqual(["+new", "+file"]);
+  // In a terminal, as the fixture's own git (no user configuration).
+  git!("add", "new.txt");
+  git!("commit", "-q", "-m", "Add it");
+  await expect(page.getByTestId("diff-gone")).toHaveText("No changes now: it was committed, or put back as it was.", { timeout: 10_000 });
+  await expect(body(page)).toHaveCount(0);
+});
+

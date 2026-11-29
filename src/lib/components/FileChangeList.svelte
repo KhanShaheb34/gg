@@ -47,8 +47,14 @@
     const path = row.dataset.path;
     if (!path) return;
     const deleted = row.dataset.status === "D" ? "Deleted: it is not in the worktree" : undefined;
-    const file = files.find((f) => f.path === path);
-    const show = onopen && file ? () => onopen(file, files) : undefined;
+    // Found again by its path when chosen: the list may have been read again meanwhile.
+    const show =
+      onopen && files.some((f) => f.path === path)
+        ? () => {
+            const now = files.find((f) => f.path === path);
+            if (now) onopen(now, files);
+          }
+        : undefined;
     openFileMenu(repoId, { path, notHere: notHere ?? deleted }, at, row, keyboard, show);
   }
 

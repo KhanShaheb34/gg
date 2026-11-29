@@ -181,6 +181,8 @@
 
   /** Rows kept drawn while out of view: the ends of a selection, so it lasts. */
   let pinned = $state.raw<number[]>([]);
+  /** ⌘A in the lines: every line is what a copy takes (drawn as selected). */
+  let allSelected = $state(false);
   const drawn = $derived.by(() => {
     if (!isText) return [];
     const first = Math.max(0, rowAt(top) - OVERSCAN);
@@ -218,11 +220,16 @@
 
   // Another file: from its top. The same file read again: where it was (the line at the top
   // stays at the top, by its number after).
-  let anchor: { file: number; line: number | null; offset: number } | null = null;
+  let anchor: { file: number; line: number | null; side: "old" | "new"; offset: number } | null = null;
   $effect.pre(() => {
     void ds.shown;
     untrack(() => {
       anchor = null;
+      // A selection was of the other file's lines: none carries over (⌘A, its kept ends).
+      allSelected = false;
+      pinned = [];
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && scroller?.contains(sel.anchorNode)) sel.removeAllRanges();
       if (scroller) {
         scroller.scrollTop = 0;
         scroller.scrollLeft = 0;
@@ -234,12 +241,16 @@
     const now = rows;
     untrack(() => {
       if (!anchor || anchor.file !== ds.shown || anchor.line === null || !scroller) return;
+      // Found by the same side's number as kept: a removed line has only its old one.
       const want = anchor.line;
+      const side = anchor.side;
       let best = -1;
       for (let i = 0; i < now.length; i++) {
         const r = now[i];
-        if (r.kind === "line" && r.line.new !== null && r.line.new <= want) best = i;
-        if (r.kind === "line" && r.line.new !== null && r.line.new > want) break;
+        const n = r.kind === "line" ? r.line[side] : null;
+        if (n === null) continue;
+        if (n > want) break;
+        best = i;
       }
       if (best >= 0) {
         const at = anchor.offset;
@@ -255,7 +266,13 @@
     top = scroller.scrollTop;
     const i = rowAt(top);
     const r = rows[i];
-    anchor = { file: ds.shown, line: r?.kind === "line" ? (r.line.new ?? r.line.old) : null, offset: top - layout.tops[i] };
+    const line = r?.kind === "line" ? r.line : null;
+    anchor = {
+      file: ds.shown,
+      line: line ? (line.new ?? line.old) : null,
+      side: line && line.new === null ? "old" : "new",
+      offset: top - layout.tops[i],
+    };
   }
 
   // --- A row's text: the changed part, trailing whitespace ---------------------------------
@@ -300,8 +317,6 @@
 
   // --- Selection and copy --------------------------------------------------------------------
 
-  /** ⌘A in the lines: every line is what a copy takes (drawn as selected). */
-  let allSelected = $state(false);
 
   function rowOf(node: Node | null): HTMLElement | null {
     const el = node instanceof Element ? node : (node?.parentElement ?? null);
@@ -530,6 +545,13 @@
       <p class="banner" data-testid="diff-truncated">Only the first {groupDigits(data.rows.length - data.hunks.length)} lines are shown: the rest is past what gg reads.</p>
     {/if}
 
+    {#if ds.error !== null && diff && isText}
+      <p class="banner warn" role="alert" data-testid="diff-reread-error">
+        Could not read it again: {ds.error} These lines are as they were.
+        <button class="link-btn" aria-busy={ds.loading} onclick={() => void loadDiff(ds, true)} data-testid="diff-reread-retry">Retry</button>
+      </p>
+    {/if}
+
     <!-- The monospace font's column, measured once. -->
     <span class="probe" aria-hidden="true" bind:this={probe}>{"0".repeat(64)}</span>
 
@@ -599,7 +621,10 @@
         {:else if body?.kind === "submodule"}
           <p>{submoduleWords(body.old, body.new)}</p>
         {:else if body?.kind === "notGiven"}
-          <p>GitHub does not include the changes of large or binary files: open the pull request in the browser to see them.</p>
+          <p>
+            {diff?.status === "R" ? "Renamed, with changed lines" : diff?.status === "C" ? "Copied, with changed lines" : "Changed lines"} GitHub does not include (it
+            leaves out those of large or binary files): open the pull request in the browser to see them.
+          </p>
         {:else if body?.kind === "unchanged" || body?.kind === "missing" || (body?.kind === "text" && rows.length === 0)}
           <p data-testid="diff-gone">
             {body?.kind === "missing" ? "This file is not there any more." : "No changes now: it was committed, or put back as it was."}
@@ -768,6 +793,27 @@
   .banner.warn {
     background: color-mix(in srgb, var(--warning) 9%, var(--bg));
     color: var(--text);
+  }
+
+  /* As the other panels' text buttons. */
+  .link-btn {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font-size: inherit;
+    font-weight: 550;
+    cursor: pointer;
+  }
+
+  .link-btn:hover {
+    text-decoration: underline;
+  }
+
+  .link-btn:focus-visible {
+    border-radius: 3px;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   .probe {

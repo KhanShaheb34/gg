@@ -60,11 +60,35 @@
     <p class="lede">What changed in each release of gg, newest first. Each version links to its release on GitHub, with the downloads for every system and their checksums.</p>
   </section>
 
+  <article class="block release" id="v0.6.0" aria-labelledby="v0.6.0-title">
+    <span class="node" aria-hidden="true"></span>
+    <header class="release-head">
+      <h2 class="release-version" id="v0.6.0-title"><a class="ref ref-tag" href="#v0.6.0"><span class="sr-only">gg </span>v0.6.0</a></h2>
+      <span class="ref ref-latest">latest</span>
+      <p class="release-meta"><time datetime="2026-11-29">29 November 2026</time><a href="/github/releases/tag/v0.6.0">Downloads on GitHub</a></p>
+    </header>
+    <p class="release-lede">Clone a repository from inside gg, and a long round of polish from two full reviews of the interface.</p>
+    <h3>What changed</h3>
+    <ul class="changes">
+      <li><b>Clone a repository.</b> "Clone repository…" on the start page, in the File menu (⇧⌘O) and in the tab bar's + menu. Pick from your own GitHub repositories, read through the GitHub CLI you already use, or paste a link, an <code>owner/name</code> or a whole <code>git clone …</code> line. Choose where it goes, watch the progress, stop it if you change your mind. Settings → Cloning sets the default location.</li>
+      <li><b>The + in the tab bar is a menu</b> (⌘T): open a folder, reopen a recent repository, or clone one.</li>
+      <li><b>Push, Pull and Publish stay in one place.</b> The control no longer disappears when there is nothing to do, and a branch with no upstream gets Publish there. ⇧⌘↑ pushes and ⇧⌘↓ pulls, and there is a new Repository menu.</li>
+      <li><b>Comment counts on the Pull requests page.</b> Each row shows how many comments the pull request has, the same number GitHub shows.</li>
+      <li><b>Pull requests read better.</b> The description shows above the checks, the side panel lists the files changed too, Open in browser and Copy link are icons, and a failed refresh says what went wrong in a line, with Retry. A pull request's marker in the graph now opens its page in gg; ⌘-click opens the browser.</li>
+      <li><b>Drafts survive.</b> An unfinished commit message, pull request description or reply comes back after gg quits or updates.</li>
+      <li><b>Many tabs.</b> The active tab always stays in view, and a » button lists the ones that do not fit.</li>
+      <li><b>Commit panel.</b> The Commit buttons stay inside the window at the smallest size, conflicted files read the same as the banner above them, a failed read of the changes has Retry, and the panel stays on the Commit tab after a commit. Stash changes… is in its ⋯ menu, and a right-click on a file offers Copy path, Open in editor and Reveal.</li>
+      <li><b>Branch labels in the graph</b> leave room for the commit's subject: long names are cut in the middle and extra labels fold into a count.</li>
+      <li><b>Quieter notices.</b> Identical ones merge, at most three show, a plain checkout shows none, and copying shows a small "Copied" where you copied. ⌘C copies the selected commit's hash.</li>
+      <li><b>Accessibility.</b> Nothing animates under Reduce Motion, keyboard focus is no longer lost after closing a tab, a menu or a page, the light theme's text, borders and focus ring have more contrast, and small controls are easier to hit.</li>
+      <li>The start page shows gg's real icon, the fast-forward prompt's buttons say what they do, and commit details show the short hash (the full one is copied).</li>
+    </ul>
+  </article>
+
   <article class="block release" id="v0.5.4" aria-labelledby="v0.5.4-title">
     <span class="node" aria-hidden="true"></span>
     <header class="release-head">
       <h2 class="release-version" id="v0.5.4-title"><a class="ref ref-tag" href="#v0.5.4"><span class="sr-only">gg </span>v0.5.4</a></h2>
-      <span class="ref ref-latest">latest</span>
       <p class="release-meta"><time datetime="2026-11-28">28 November 2026</time><a href="/github/releases/tag/v0.5.4">Downloads on GitHub</a></p>
     </header>
     <p class="release-lede">A Pull requests page: every open pull request that involves you, across all your repositories, in one place.</p>

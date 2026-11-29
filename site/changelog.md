@@ -17,6 +17,25 @@ as the rest of the site does. Anything else stops the script with the line it is
 the newest entry here is not the version in public/latest.json.
 -->
 
+## 0.6.0 (2026-11-29)
+
+Clone a repository from inside gg, and a long round of polish from two full reviews of the interface.
+
+### What changed
+
+- **Clone a repository.** "Clone repository…" on the start page, in the File menu (⇧⌘O) and in the tab bar's + menu. Pick from your own GitHub repositories, read through the GitHub CLI you already use, or paste a link, an `owner/name` or a whole `git clone …` line. Choose where it goes, watch the progress, stop it if you change your mind. Settings → Cloning sets the default location.
+- **The + in the tab bar is a menu** (⌘T): open a folder, reopen a recent repository, or clone one.
+- **Push, Pull and Publish stay in one place.** The control no longer disappears when there is nothing to do, and a branch with no upstream gets Publish there. ⇧⌘↑ pushes and ⇧⌘↓ pulls, and there is a new Repository menu.
+- **Comment counts on the Pull requests page.** Each row shows how many comments the pull request has, the same number GitHub shows.
+- **Pull requests read better.** The description shows above the checks, the side panel lists the files changed too, Open in browser and Copy link are icons, and a failed refresh says what went wrong in a line, with Retry. A pull request's marker in the graph now opens its page in gg; ⌘-click opens the browser.
+- **Drafts survive.** An unfinished commit message, pull request description or reply comes back after gg quits or updates.
+- **Many tabs.** The active tab always stays in view, and a » button lists the ones that do not fit.
+- **Commit panel.** The Commit buttons stay inside the window at the smallest size, conflicted files read the same as the banner above them, a failed read of the changes has Retry, and the panel stays on the Commit tab after a commit. Stash changes… is in its ⋯ menu, and a right-click on a file offers Copy path, Open in editor and Reveal.
+- **Branch labels in the graph** leave room for the commit's subject: long names are cut in the middle and extra labels fold into a count.
+- **Quieter notices.** Identical ones merge, at most three show, a plain checkout shows none, and copying shows a small "Copied" where you copied. ⌘C copies the selected commit's hash.
+- **Accessibility.** Nothing animates under Reduce Motion, keyboard focus is no longer lost after closing a tab, a menu or a page, the light theme's text, borders and focus ring have more contrast, and small controls are easier to hit.
+- The start page shows gg's real icon, the fast-forward prompt's buttons say what they do, and commit details show the short hash (the full one is copied).
+
 ## 0.5.4 (2026-11-28)
 
 A Pull requests page: every open pull request that involves you, across all your repositories, in one place.

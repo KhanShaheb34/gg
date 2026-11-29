@@ -490,15 +490,19 @@ async fn a_submodules_move_is_its_two_commits() {
 #[tokio::test]
 async fn odd_names_are_read_as_they_are() {
     let repo = TestRepo::new();
-    let names = [
+    // Windows refuses `"`, `*` and `:` in a file's name; those are tried elsewhere only.
+    let everywhere = [
         "a file with spaces.txt",
         "-rf",
         "--cached",
-        "quote\"d 'name'.txt",
-        "star*.txt",
-        ":(glob)magic",
         "café/naïve.txt",
     ];
+    let not_windows = ["quote\"d 'name'.txt", "star*.txt", ":(glob)magic"];
+    let names: Vec<&str> = everywhere
+        .into_iter()
+        .chain(not_windows.into_iter().filter(|_| cfg!(not(windows))))
+        .collect();
+    let names = names.as_slice();
     for n in names {
         repo.write(n, "before\n");
     }

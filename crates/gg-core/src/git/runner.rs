@@ -767,6 +767,15 @@ impl GitRunner {
         runner
     }
 
+    /// This runner, whose commands `stop` ends as an operation's Stop does, logged as reads of
+    /// no operation: for a read that a newer one for the same view takes the place of (a
+    /// file's diff).
+    pub(crate) fn with_stop(&self, stop: Arc<Stop>) -> Self {
+        let mut runner = self.clone();
+        runner.stop = Some(stop);
+        runner
+    }
+
     /// This runner without its operation's Stop: for what must still run once git has done
     /// something that cannot be taken back (the user's index following a commit made).
     pub(crate) fn unstoppable(&self) -> Self {

@@ -903,6 +903,7 @@ pub(crate) fn parse_files(json: &[u8]) -> std::result::Result<crate::dto::PrFile
                 status,
                 additions: counted.then(|| num("additions").unwrap_or(0)),
                 deletions: counted.then(|| num("deletions").unwrap_or(0)),
+                patch: text(&f, "patch").map(str::to_owned),
             });
         }
     }
@@ -1736,6 +1737,9 @@ mod tests {
                 ("x", 'C', Some("y"), Some(1)),
             ]
         );
+        // Each file's lines as GitHub gives them, for the diff view; none where it left them out.
+        let patches: Vec<Option<&str>> = f.files.iter().map(|x| x.patch.as_deref()).collect();
+        assert_eq!(patches, [Some("@@"), None, None, Some("@@"), Some("@@")]);
         assert_eq!(parse_files(b"").unwrap().files.len(), 0);
         assert!(parse_files(b"{not json").is_err());
         // GitHub's most: said to be cut.

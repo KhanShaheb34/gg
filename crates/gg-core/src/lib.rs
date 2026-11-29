@@ -238,6 +238,15 @@ impl Core {
         }
     }
 
+    /// Makes every file's diff wait `delay` before git starts: for the devserver's end-to-end
+    /// runs only (the `tool-path` feature, never in the app), to see the diff view's loading.
+    #[cfg(feature = "tool-path")]
+    pub fn set_diff_delay(&self, delay: std::time::Duration) {
+        if let Ok(repos) = self.repos() {
+            repos.set_diff_delay(delay);
+        }
+    }
+
     /// Makes clones of the Pull requests page come from `<dir>/<owner>/<name>.git`, a local
     /// folder: for the devserver's end-to-end runs only (the `tool-path` feature, never in the
     /// app).

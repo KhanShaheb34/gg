@@ -256,6 +256,36 @@ struct RevealFileArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FileDiffArgs {
+    repo_id: u32,
+    /// The UI's name for the view it is shown in: a newer request for the same view stops
+    /// this one.
+    view: String,
+    source: crate::dto::DiffSource,
+    /// Relative to the top of the worktree.
+    path: String,
+    /// Its name before a rename or a copy.
+    #[serde(default)]
+    old_path: Option<String>,
+    /// Show anyway: read past gg's own cap, up to the most it reads.
+    #[serde(default)]
+    anyway: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PatchDiffArgs {
+    path: String,
+    #[serde(default)]
+    old_path: Option<String>,
+    status: crate::dto::EntryStatus,
+    /// The lines GitHub gave for the file; none when it gave none.
+    #[serde(default)]
+    patch: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OpenExternalArgs {
     repo_id: u32,
     target: External,
@@ -789,6 +819,30 @@ impl Core {
             "branch_files" => {
                 let a: WorktreeFilesArgs = parse(cmd, args)?;
                 to_json(self.repos()?.branch_files(a.repo_id, &a.path).await?)
+            }
+            "file_diff" => {
+                let a: FileDiffArgs = parse(cmd, args)?;
+                to_json(
+                    self.repos()?
+                        .file_diff(
+                            a.repo_id,
+                            &a.view,
+                            &a.source,
+                            &a.path,
+                            a.old_path.as_deref(),
+                            a.anyway,
+                        )
+                        .await?,
+                )
+            }
+            "patch_diff" => {
+                let a: PatchDiffArgs = parse(cmd, args)?;
+                to_json(crate::repo::patch_diff(
+                    &a.path,
+                    a.old_path.as_deref(),
+                    a.status,
+                    a.patch.as_deref(),
+                ))
             }
             "worktree_default_path" => {
                 let a: DefaultPathArgs = parse(cmd, args)?;

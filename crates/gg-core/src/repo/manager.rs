@@ -108,6 +108,10 @@ pub struct RepoManager {
     /// Tests only: how long every status read waits before it starts, in milliseconds.
     #[cfg(any(test, feature = "testutil"))]
     status_delay_ms: AtomicU64,
+    /// Tests and the devserver only: how long every diff waits before git starts, in
+    /// milliseconds (a newer request for its view ends the wait).
+    #[cfg(any(test, feature = "testutil", feature = "tool-path"))]
+    pub(super) diff_delay_ms: AtomicU64,
     /// Repositories (by common git dir) being opened right now. Another `open` of the same
     /// repository waits for that one instead of reading and watching it a second time; the
     /// receiver's sender is dropped when that open ends.
@@ -301,6 +305,9 @@ pub(crate) struct Repo {
     /// gh's default branch as it last answered (`gh repo view`, asked by the pull request
     /// form's suggestion), by base remote; none after an answer that did not say.
     pub(super) gh_defaults: Mutex<HashMap<String, String>>,
+    /// The Stop of each diff view's read running, by the UI's name for the view: a newer
+    /// request for the same view stops the older one's git (see `repo/diff.rs`).
+    pub(super) diff_views: Mutex<HashMap<String, Arc<crate::git::runner::Stop>>>,
 }
 
 /// Whether a status read is running and whether another was asked for meanwhile.
@@ -749,6 +756,8 @@ impl RepoManager {
             body_search_delay_ms: AtomicU64::new(0),
             #[cfg(any(test, feature = "testutil"))]
             status_delay_ms: AtomicU64::new(0),
+            #[cfg(any(test, feature = "testutil", feature = "tool-path"))]
+            diff_delay_ms: AtomicU64::new(0),
             opening: Mutex::new(HashMap::new()),
             ai: crate::ai::AiState::default(),
             last_op_id: AtomicU64::new(0),
@@ -1005,6 +1014,7 @@ impl RepoManager {
             branch_files: Mutex::new(HashMap::new()),
             branch_bases: Mutex::new(HashMap::new()),
             gh_defaults: Mutex::new(HashMap::new()),
+            diff_views: Mutex::new(HashMap::new()),
         });
         repo.stashes_read(self.sink.as_ref(), stash_error);
 
@@ -1536,6 +1546,15 @@ impl RepoManager {
                         && let Ok(repo) = m.get(id)
                     {
                         m.request_status(&repo);
+                        // Said even when the status reads the same (a file changed again): a
+                        // diff of one of its files shown reads it again.
+                        m.sink.emit(
+                            "worktree-touched",
+                            serde_json::json!({
+                                "repoId": id,
+                                "worktree": repo.worktree().to_string_lossy(),
+                            }),
+                        );
                     }
                 }
             };

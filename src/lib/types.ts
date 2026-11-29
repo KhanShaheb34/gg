@@ -101,6 +101,8 @@ export type InboxPr = {
   state: "open" | "merged" | "closed";
   /** It conflicts with its base (as its details last said). */
   conflict: boolean;
+  /** Its comments, counted as GitHub's own list counts them (conversation and review comments); null: not known yet. */
+  comments: number | null;
   /** Its checks, review decision and activity have been read (until then they read as none). */
   details: boolean;
   pinned: boolean;

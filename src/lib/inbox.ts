@@ -304,6 +304,20 @@ export function reviewOf(review: ReviewDecision): { text: string; short: string;
   }
 }
 
+/** Most comments a row counts out; more read as this and a plus ("999+"). */
+export const MAX_COMMENTS_SHOWN = 999;
+
+/**
+ * How a row's comment count reads: the number (up to 999, then "999+") and what it is said as
+ * ("12 comments", "1 comment"); null for none or not known yet (nothing is shown, never a 0).
+ */
+export function commentsOf(count: number | null | undefined): { text: string; label: string } | null {
+  if (count === null || count === undefined || !Number.isFinite(count) || count < 1) return null;
+  const n = Math.floor(count);
+  const text = n > MAX_COMMENTS_SHOWN ? `${MAX_COMMENTS_SHOWN}+` : String(n);
+  return { text, label: `${n.toLocaleString("en-US")} ${n === 1 ? "comment" : "comments"}` };
+}
+
 /** Why a pull request of the third group is there: "Mentioned", "Assigned", or both. */
 export function involvedWhy(pr: InboxPr): string | null {
   if (pr.group !== "involved") return null;

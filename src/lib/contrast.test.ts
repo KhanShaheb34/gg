@@ -120,6 +120,13 @@ describe.each(THEMES)("the %s theme", (_name, t) => {
     }
   });
 
+  it("muted text (a pull request row's comment count) reads at 4.5:1 on the page, a hovered and a selected row", () => {
+    const muted = color(t, "--text-muted");
+    for (const [where, under] of Object.entries(s)) {
+      expect(ratio(muted, under), `--text-muted on ${where}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("a branch label's name and its remote suffix read at 4.5:1 on the label's tint, in every lane colour", () => {
     const text = color(t, "--text");
     for (let lane = 0; lane <= 9; lane++) {

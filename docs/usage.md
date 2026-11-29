@@ -262,7 +262,9 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   pull request is in one group only, the first that has it, and one of the third says which of
   the two it is. Each row: its title, its repository (`owner/name`; left out when grouped by
   repository, whose heading names it), its number, who opened it and when it last changed, and
-  its review decision (Approved, Changes requested, Review required). Each row starts with the
+  its review decision (Approved, Changes requested, Review required), and how many comments it
+  has, counted as GitHub's own list counts them (conversation and review comments; past 999 it
+  reads 999+, its tooltip saying the number; nothing for none). Each row starts with the
   pull request's state as an icon, in a column of its own, its colour saying what it needs:
   red when something needs attention (checks failing, a conflict with its base, changes
   requested), amber while checks run, green when they all pass, grey when there are none to
@@ -309,7 +311,7 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   that are not archived, the newest 100 of each; when a group has more, the page says the
   newest 100 are shown) asking only what a row's text needs; the rows show then. Then one more
   read-only `gh api graphql` per host, by the rows' ids (100 at most each), for the state,
-  checks, review decision and activity of the rows that show: pinned ones and those not old;
+  checks, review decision, comment count and activity of the rows that show: pinned ones and those not old;
   an old one's only when it is unfolded. What was read stays in gg's config with the list, so
   the next time the page opens it shows everything at once. The hosts are
   github.com and the GitHub hosts of the open repositories' remotes, as the Pull request tab

@@ -11,6 +11,7 @@ import {
   lookOf,
   statusOf,
   checksOf,
+  commentsOf,
   hostNotes,
   inboxKey,
   inboxStale,
@@ -47,6 +48,7 @@ function pr(number: number, group: InboxPr["group"], o: Partial<InboxPr> = {}): 
     activity: "none",
     state: "open",
     conflict: false,
+    comments: null,
     details: true,
     pinned: false,
     listed: true,
@@ -232,6 +234,20 @@ describe("the Pull requests page's list", () => {
     expect(involvedWhy(pr(1, "involved", { assigned: true }))).toBe("Assigned");
     expect(involvedWhy(pr(1, "involved", { mentioned: true }))).toBe("Mentioned");
     expect(involvedWhy(pr(1, "mine", { mentioned: true }))).toBeNull();
+  });
+
+  it("counts comments out to 999, then 999+, and shows nothing for none or not known", () => {
+    expect(commentsOf(0)).toBeNull();
+    expect(commentsOf(null)).toBeNull();
+    expect(commentsOf(undefined)).toBeNull();
+    expect(commentsOf(-1)).toBeNull();
+    expect(commentsOf(Number.NaN)).toBeNull();
+    expect(commentsOf(1)).toEqual({ text: "1", label: "1 comment" });
+    expect(commentsOf(3)).toEqual({ text: "3", label: "3 comments" });
+    expect(commentsOf(999)).toEqual({ text: "999", label: "999 comments" });
+    // Past 999: cut short, the label (and tooltip) still exact.
+    expect(commentsOf(1000)).toEqual({ text: "999+", label: "1,000 comments" });
+    expect(commentsOf(1200)).toEqual({ text: "999+", label: "1,200 comments" });
   });
 
   it("tells the first load, an empty page and each problem apart", () => {

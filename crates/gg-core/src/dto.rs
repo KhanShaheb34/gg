@@ -245,6 +245,11 @@ pub struct InboxPr {
     /// It conflicts with its base (its details say GitHub cannot merge it as it is).
     #[serde(default)]
     pub conflict: bool,
+    /// How many comments it has, counted as GitHub's own list counts them (conversation and
+    /// review comments), as its details last said; `None`: not known (not read yet, or kept
+    /// from a gg that did not read them).
+    #[serde(default)]
+    pub comments: Option<u32>,
     /// Its checks, review decision and activity have been read (`pr_inbox_details`); until
     /// then they read as none.
     #[serde(default)]

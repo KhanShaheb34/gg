@@ -15,6 +15,8 @@ export type Node = {
   checks?: "SUCCESS" | "FAILURE" | "PENDING" | null;
   review?: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   comments?: number;
+  /** GitHub's own count of its comments (`totalCommentsCount`, conversation and review): `comments` unless said; null as GitHub may answer it. */
+  totalComments?: number | null;
   lastCommenter?: string;
   reviews?: number;
   oid?: string;
@@ -37,6 +39,7 @@ function detailsOf(n: Node) {
     state: n.state ?? "OPEN",
     mergeable: n.conflict ? "CONFLICTING" : "MERGEABLE",
     reviewDecision: n.review === undefined ? "REVIEW_REQUIRED" : n.review,
+    totalCommentsCount: n.totalComments === undefined ? (n.comments ?? 1) : n.totalComments,
     comments: { totalCount: n.comments ?? 1, nodes: [{ author: { login: n.lastCommenter ?? "ada" } }] },
     reviews: { totalCount: n.reviews ?? 0, nodes: [] },
     commits: { nodes: [{ commit: { oid: n.oid ?? "a1", statusCheckRollup: n.checks === null ? null : { state: n.checks ?? "SUCCESS" } } }] },

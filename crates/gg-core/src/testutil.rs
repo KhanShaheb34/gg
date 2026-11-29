@@ -493,9 +493,18 @@ impl FakeGh {
 PATH=/usr/bin:/bin
 export PATH
 d="$(cd "$(dirname "$0")/.." && pwd)"
+# The call's number: the first one it can claim. A claim is a file the shell itself creates
+# only if none is there (noclobber: open with O_EXCL), so two calls started at once never
+# take one number. Not `mkdir`'s exit status: the mkdir of Ubuntu 26.04 (uutils) has exited
+# 0 for both of two calls making one folder at once, and they then wrote one record.
 i=1
-while ! mkdir "$d/calls/$i" 2>/dev/null; do i=$((i+1)); done
+until (set -C; : > "$d/calls/$i.claim") 2>/dev/null; do
+  # Taken: the next. Not made for another reason (a full disk): no record can be kept.
+  [ -e "$d/calls/$i.claim" ] || exit 1
+  i=$((i+1))
+done
 c="$d/calls/$i"
+mkdir "$c"
 touch "$c/started"
 for a in "$@"; do printf '%s\0' "$a"; done > "$c/argv"
 env > "$c/env"
@@ -527,8 +536,13 @@ exit 0
 PATH=/usr/bin:/bin
 export PATH
 d="$(cd "$(dirname "$0")/.." && pwd)"
+# Its number claimed as gh's is.
 i=1
-while ! mkdir "$d/ssh-calls/$i" 2>/dev/null; do i=$((i+1)); done
+until (set -C; : > "$d/ssh-calls/$i.claim") 2>/dev/null; do
+  [ -e "$d/ssh-calls/$i.claim" ] || exit 1
+  i=$((i+1))
+done
+mkdir "$d/ssh-calls/$i"
 for a in "$@"; do printf '%s\0' "$a"; done > "$d/ssh-calls/$i/argv"
 for a in "$@"; do alias="$a"; done
 if [ -f "$d/ssh-replies/code" ]; then exit "$(cat "$d/ssh-replies/code")"; fi
@@ -672,5 +686,47 @@ printf 'user git\nhostname %s\nport 22\n' "$host"
                 c.argv.len() >= prefix.len() && c.argv.iter().zip(prefix).all(|(a, p)| a == p)
             })
             .collect()
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// Calls of the fake `gh` and `ssh` started all at once (as `gh pr view` and the threads'
+    /// query are) each get a number and a record of their own: none is lost or mixed with
+    /// another's.
+    #[test]
+    fn calls_started_at_once_are_each_recorded() {
+        const AT_ONCE: usize = 8;
+        let gh = FakeGh::new();
+        let ssh = gh.program().with_file_name("ssh");
+        for round in 0..4 {
+            let start = |program: &Path, i: usize| {
+                Command::new(program)
+                    .args(["call", &format!("{round}-{i}")])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .spawn()
+                    .expect("start the fake")
+            };
+            let children: Vec<_> = (0..AT_ONCE)
+                .flat_map(|i| [start(&gh.program(), i), start(&ssh, i)])
+                .collect();
+            for mut child in children {
+                assert!(child.wait().unwrap().success());
+            }
+            let want = |calls: Vec<Vec<String>>| {
+                let mut got: Vec<String> = calls.into_iter().map(|a| a.join(" ")).collect();
+                got.sort();
+                let mut want: Vec<String> = (0..=round)
+                    .flat_map(|r| (0..AT_ONCE).map(move |i| format!("call {r}-{i}")))
+                    .collect();
+                want.sort();
+                assert_eq!(got, want, "round {round}");
+            };
+            want(gh.calls().into_iter().map(|c| c.argv).collect());
+            want(gh.ssh_calls());
+        }
     }
 }

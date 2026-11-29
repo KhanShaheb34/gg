@@ -736,13 +736,18 @@ PATH=/usr/bin:/bin
 export PATH
 d="$(cd "$(dirname "$0")/.." && pwd)/gh"
 i=1
-while ! mkdir "$d/calls/$i" 2>/dev/null; do
-  # The test's folder is gone (a call the devserver started as it was stopped, in a process
-  # group of its own, that outlived it): nothing to record into. Never try forever: such a
-  # loop outlives the test and takes the machine's time from every test after it.
-  if [ ! -d "$d/calls" ]; then exit 1; fi
+# The call's number: the first one it can claim, with a file the shell creates only if none
+# is there (noclobber: O_EXCL), so two calls at once never take one number. Not mkdir's exit
+# status: Ubuntu 26.04's mkdir (uutils) has exited 0 for both of two calls making one folder.
+until (set -C; : > "$d/calls/$i.claim") 2>/dev/null; do
+  # Not made, and not because it is taken: the test's folder is gone (a call the devserver
+  # started as it was stopped, in a process group of its own, that outlived it), or the disk
+  # is full. Nothing to record into. Never try forever: such a loop outlives the test and
+  # takes the machine's time from every test after it.
+  if [ ! -e "$d/calls/$i.claim" ]; then exit 1; fi
   i=$((i+1))
 done
+mkdir "$d/calls/$i"
 for a in "$@"; do printf '%s\\0' "$a"; done > "$d/calls/$i/argv"
 cat > "$d/calls/$i/stdin"
 key="$1-$2"

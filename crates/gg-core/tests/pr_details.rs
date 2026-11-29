@@ -162,7 +162,9 @@ async fn another_github_host_is_named_to_both_commands() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn loads_are_at_least_the_floor_apart() {
     let s = setup().await;
-    s.h.m.set_pr_details_every(Duration::from_millis(600));
+    // Within the floor however long the loads take (on a busy machine one has taken longer
+    // than a floor of 600 ms, and the request after it rightly loaded again).
+    s.h.m.set_pr_details_every(Duration::from_secs(3600));
     let first = s.h.m.pr_details(s.id, 22).await.unwrap();
     let again = s.h.m.pr_details(s.id, 22).await.unwrap();
     assert_eq!(first, again, "the same answer, as of the same time");
@@ -170,7 +172,9 @@ async fn loads_are_at_least_the_floor_apart() {
     // Another pull request has its own floor.
     s.h.m.pr_details(s.id, 25).await.unwrap();
     assert_eq!(s.gh.calls_of(&["pr", "view"]).len(), 2);
-    tokio::time::sleep(Duration::from_millis(700)).await;
+    // A floor that has passed since the first load started.
+    s.h.m.set_pr_details_every(Duration::from_millis(100));
+    tokio::time::sleep(Duration::from_millis(150)).await;
     let later = s.h.m.pr_details(s.id, 22).await.unwrap();
     assert!(later.loaded_at_ms > first.loaded_at_ms);
     assert_eq!(s.gh.calls_of(&["pr", "view"]).len(), 3);

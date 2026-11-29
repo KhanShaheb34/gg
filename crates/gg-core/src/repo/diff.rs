@@ -10,6 +10,7 @@
 //! followed). Each request names its view (the UI's name, one per repository tab): a newer
 //! request for the same view stops the older one's git at once.
 
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -370,9 +371,9 @@ async fn commits_diff(
 }
 
 /// The untracked file `path` of the worktree at `dir`, read from the disk: only inside the
-/// worktree (its folders resolved, a link among them that leads out refused), the file itself
-/// never followed if it is a link (its target is what it holds, as git has it). A name the UI
-/// got lossily (not valid UTF-8) is found by reading its folder.
+/// worktree, no link on the way followed and the file itself never followed if it is a link
+/// (its target is what it holds, as git has it); see `repo/untracked.rs`. A name the UI got
+/// lossily (not valid UTF-8) is found by reading its folder.
 async fn read_untracked(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff> {
     let dir = dir.to_path_buf();
     let path = path.to_owned();
@@ -385,12 +386,8 @@ async fn read_untracked(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff
 
 fn read_untracked_now(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff> {
     use std::io::Read;
-    let outside = || {
-        CoreError::new(
-            ErrorCode::BadRequest,
-            format!("\u{201c}{path}\u{201d} is not a path inside the worktree."),
-        )
-    };
+
+    use super::untracked::{Found, Refused, open_inside};
     let missing = || FileDiff {
         path: path.to_owned(),
         old_path: None,
@@ -404,81 +401,85 @@ fn read_untracked_now(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff> 
         body: DiffBody::Missing,
     };
     let root = canonical(dir);
-    let Some(file) = resolve(&root, path) else {
-        return Ok(missing());
-    };
-    // Its folder, resolved, must be inside the worktree.
-    let parent = file.parent().map(canonical).ok_or_else(outside)?;
-    if !parent.starts_with(&root) {
-        return Err(outside());
-    }
-    let Ok(meta) = std::fs::symlink_metadata(&file) else {
+    let Some(names) = resolve(&root, path) else {
         return Ok(missing());
     };
     let cap = Cap::of(anyway);
-    if meta.file_type().is_symlink() {
-        let target = std::fs::read_link(&file).map_err(|e| {
-            CoreError::new(ErrorCode::Io, "Could not read the link").with_detail(e.to_string())
-        })?;
-        let text = target.to_string_lossy().into_owned();
-        return Ok(untracked_diff(
-            path,
-            text.as_bytes(),
-            true,
-            text.len() as u64,
-            false,
-            anyway,
-        ));
+    let found = open_inside(&root, &names).map_err(|e| match e {
+        Refused::Outside => CoreError::new(
+            ErrorCode::BadRequest,
+            format!("\u{201c}{path}\u{201d} is not a path inside the worktree."),
+        ),
+        Refused::Io(e) => CoreError::new(ErrorCode::Io, format!("Could not read {path}"))
+            .with_detail(e.to_string()),
+    })?;
+    match found {
+        Found::Missing => Ok(missing()),
+        Found::Link(target) => {
+            let text = target.to_string_lossy().into_owned();
+            Ok(untracked_diff(
+                path,
+                text.as_bytes(),
+                true,
+                text.len() as u64,
+                false,
+                anyway,
+            ))
+        }
+        Found::Folder => {
+            // A repository inside this one, not added: git lists its folder.
+            let mut d = missing();
+            d.new_mode = Some("160000".to_owned());
+            d.body = DiffBody::Submodule {
+                old: None,
+                new: None,
+            };
+            Ok(d)
+        }
+        Found::Special => {
+            let mut d = missing();
+            d.body = DiffBody::NoText;
+            Ok(d)
+        }
+        Found::File(file, size) => {
+            let mut content = Vec::new();
+            file.take(cap.bytes as u64 + 1)
+                .read_to_end(&mut content)
+                .map_err(|e| {
+                    CoreError::new(ErrorCode::Io, format!("Could not read {path}"))
+                        .with_detail(e.to_string())
+                })?;
+            let over = content.len() > cap.bytes;
+            content.truncate(cap.bytes);
+            Ok(untracked_diff(path, &content, false, size, over, anyway))
+        }
     }
-    if meta.is_dir() {
-        // A repository inside this one, not added: git lists its folder.
-        let mut d = missing();
-        d.new_mode = Some("160000".to_owned());
-        d.body = DiffBody::Submodule {
-            old: None,
-            new: None,
-        };
-        return Ok(d);
-    }
-    if !meta.is_file() {
-        // A pipe, a socket, a device: nothing gg reads (opening a pipe would wait for a writer).
-        let mut d = missing();
-        d.body = DiffBody::NoText;
-        return Ok(d);
-    }
-    let size = meta.len();
-    let mut content = Vec::new();
-    std::fs::File::open(&file)
-        .and_then(|f| f.take(cap.bytes as u64 + 1).read_to_end(&mut content))
-        .map_err(|e| {
-            CoreError::new(ErrorCode::Io, format!("Could not read {path}"))
-                .with_detail(e.to_string())
-        })?;
-    let over = content.len() > cap.bytes;
-    content.truncate(cap.bytes);
-    Ok(untracked_diff(path, &content, false, size, over, anyway))
 }
 
-/// `path` under `root`: each of its names as given, or (one the UI got lossily, with U+FFFD)
-/// the entry of its folder whose name reads the same; `None` when there is no such entry.
-fn resolve(root: &Path, path: &str) -> Option<PathBuf> {
+/// The names of `path` under `root`, each as given or (one the UI got lossily, with U+FFFD)
+/// the name of the entry of its folder that reads the same; `None` when there is no such
+/// entry. Only names are found here; nothing is opened by this path (see `open_inside`).
+fn resolve(root: &Path, path: &str) -> Option<Vec<OsString>> {
     let mut at = root.to_path_buf();
+    let mut names = Vec::new();
     for c in Path::new(path).components() {
         let Component::Normal(name) = c else {
             continue;
         };
-        let name = name.to_string_lossy();
-        if name.contains('\u{FFFD}') {
-            let found = std::fs::read_dir(&at)
+        let lossy = name.to_string_lossy();
+        let name = if lossy.contains('\u{FFFD}') {
+            std::fs::read_dir(&at)
                 .ok()?
                 .filter_map(|e| e.ok())
-                .find(|e| e.file_name().to_string_lossy() == name)?;
-            at.push(found.file_name());
+                .find(|e| e.file_name().to_string_lossy() == lossy)?
+                .file_name()
         } else {
-            at.push(name.as_ref());
-        }
+            name.to_os_string()
+        };
+        at.push(&name);
+        names.push(name);
     }
-    Some(at)
+    Some(names)
 }
 
 #[cfg(test)]

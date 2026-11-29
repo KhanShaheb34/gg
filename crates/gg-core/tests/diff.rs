@@ -271,6 +271,85 @@ async fn an_untracked_link_is_its_target_and_one_out_of_the_worktree_is_refused(
     assert_eq!(err.code, ErrorCode::BadRequest);
 }
 
+/// No folder on the way is followed when it is a link, deeper down or pointing inside the
+/// worktree too (git never lists a file under one); a link to a file inside is its target's
+/// text, not the file; a pipe is not waited on.
+#[cfg(unix)]
+#[tokio::test]
+async fn no_link_on_the_way_to_an_untracked_file_is_followed() {
+    let repo = TestRepo::new();
+    repo.commit("base");
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret.txt"), "secret\n").unwrap();
+    repo.write("a/real/inner.txt", "inner\n");
+    std::os::unix::fs::symlink(outside.path(), repo.path().join("a/out")).unwrap();
+    std::os::unix::fs::symlink(repo.path().join("a/real"), repo.path().join("a/alias")).unwrap();
+    std::os::unix::fs::symlink("real/inner.txt", repo.path().join("a/to-inner")).unwrap();
+    let fifo = repo.path().join("pipe");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let src = untracked(repo.path());
+    for through in ["a/out/secret.txt", "a/alias/inner.txt"] {
+        let err = diff_of(&h.m, id, &src, through, None, false)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadRequest, "{through}");
+    }
+    let link = diff_of(&h.m, id, &src, "a/to-inner", None, false)
+        .await
+        .unwrap();
+    assert_eq!(lines(&link)[0], "+real/inner.txt");
+    // Under a real folder: read.
+    let inner = diff_of(&h.m, id, &src, "a/real/inner.txt", None, false)
+        .await
+        .unwrap();
+    assert_eq!(lines(&inner), ["+inner"]);
+    let pipe = diff_of(&h.m, id, &src, "pipe", None, false).await.unwrap();
+    assert_eq!(pipe.body, DiffBody::NoText);
+}
+
+/// Windows: a junction on the way out of the worktree is refused; one at the path is not
+/// followed. (Symbolic links need a privilege CI does not have; a junction is the reparse
+/// point anyone can make.)
+#[cfg(windows)]
+#[tokio::test]
+async fn a_junction_to_an_untracked_file_is_never_followed() {
+    let repo = TestRepo::new();
+    repo.commit("base");
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret.txt"), "secret\n").unwrap();
+    let junction = |name: &str| {
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(repo.path().join(name))
+            .arg(outside.path())
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    };
+    junction("out");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let src = untracked(repo.path());
+    let err = diff_of(&h.m, id, &src, "out/secret.txt", None, false)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    let at = diff_of(&h.m, id, &src, "out", None, false).await.unwrap();
+    assert_eq!(at.new_mode.as_deref(), Some("120000"), "{at:?}");
+    let DiffBody::Text { hunks, .. } = &at.body else {
+        panic!("{:?}", at.body)
+    };
+    assert!(hunks[0].lines.iter().all(|l| !l.text.contains("secret")));
+}
+
 #[tokio::test]
 async fn a_conflicted_file_is_the_working_trees_copy_with_its_markers() {
     let repo = TestRepo::new();

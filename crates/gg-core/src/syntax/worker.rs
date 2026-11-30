@@ -7,7 +7,10 @@
 //! at its next line, and the git it runs. A colouring never asked for never runs.
 //!
 //! Nothing can take the app down or hang it from here: a panic stays on its thread (caught at
-//! the boundary, the diff stays plain), each colouring has a time budget past which it stops
+//! the boundary, the diff stays plain; the release build aborts on a panic instead of
+//! unwinding, which would make the app a third larger, so there the one panic syntect has, a
+//! regular expression that does not compile, is ruled out when the definitions are written
+//! and by a test of the ones shipped), each colouring has a time budget past which it stops
 //! and the diff stays plain, and the UI's wait for it ends a little after that budget whatever
 //! happens. A thread that does not end (a definition that never finishes a line) is left
 //! behind: past a few such threads, nothing more is coloured this session.

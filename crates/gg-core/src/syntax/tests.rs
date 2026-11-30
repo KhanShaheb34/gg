@@ -825,3 +825,40 @@ fn a_pull_requests_lines_past_the_caps_stay_plain() {
     );
     assert!(within_caps(["a", "b"]));
 }
+
+/// Every regular expression of the definitions gg ships compiles with fancy-regex: syntect
+/// compiles them when first used and panics on one that does not, and the release build aborts
+/// on a panic (it does not unwind), so none may be left to fail there.
+#[test]
+fn every_shipped_regular_expression_compiles() {
+    use std::collections::BTreeMap;
+
+    use syntect::parsing::Regex;
+    use syntect::parsing::syntax_definition::{Context, Pattern};
+
+    /// syntect's crate-private `LazyContexts`, field for field (as `examples/syntax_dump.rs`).
+    #[derive(serde::Deserialize)]
+    struct Lazy {
+        #[allow(dead_code)]
+        context_ids: BTreeMap<String, (usize, usize)>,
+        contexts: Vec<Context>,
+    }
+    let v = serde_json::to_value(set()).unwrap();
+    let mut checked = 0;
+    for s in v["syntaxes"].as_array().unwrap() {
+        let bytes: Vec<u8> = serde_json::from_value(s["serialized_lazy_contexts"].clone()).unwrap();
+        let lazy: Lazy = syntect::dumps::from_binary(&bytes);
+        for context in &lazy.contexts {
+            for p in &context.patterns {
+                if let Pattern::Match(m) = p
+                    && !m.has_captures
+                {
+                    let re = m.regex.regex_str();
+                    assert!(Regex::try_compile(re).is_none(), "{}: {re:?}", s["name"]);
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert!(checked > 1000, "{checked}");
+}

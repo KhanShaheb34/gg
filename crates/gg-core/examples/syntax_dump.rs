@@ -63,6 +63,19 @@ const KEEP: &[&str] = &[
     "Makefile",
 ];
 
+/// The folders of two-face's licence files for the definitions kept (`--licences`); those of
+/// sublimehq's Packages (the rest) are under that repository's own licence.
+const LICENCES: &[&str] = &[
+    "01_Packages/Rust/",
+    "02_Extra/Docker/",
+    "02_Extra/SCSS_Sass/",
+    "02_Extra/Svelte/",
+    "02_Extra/Swift/",
+    "02_Extra/TOML/",
+    "02_Extra/TypeScript/",
+    "02_Extra/Vue/",
+];
+
 /// syntect's `LazyContexts` (crate-private), field for field: what each syntax's
 /// `serialized_lazy_contexts` holds. The names in order, so the dump is the same each time.
 #[derive(Serialize, Deserialize)]
@@ -185,6 +198,16 @@ fn main() {
     if list {
         for l in two_face::acknowledgement::listing().for_syntaxes() {
             println!("licence: {} ({:?})", l.rel_path.display(), l.ty);
+        }
+        return;
+    }
+    if std::env::args().any(|a| a == "--licences") {
+        // The licence texts of the definitions kept that come with one (for THIRD_PARTY_NOTICES.md).
+        for l in two_face::acknowledgement::listing().for_syntaxes() {
+            let path = l.rel_path.display().to_string();
+            if LICENCES.iter().any(|f| path.contains(f)) {
+                println!("=== {path} ({:?})\n{}\n", l.ty, l.text.trim_end());
+            }
         }
         return;
     }

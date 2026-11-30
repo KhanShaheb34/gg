@@ -304,6 +304,41 @@ gg-devserver) at both sizes and in both themes.
   improvements or regressions in per-frame work cannot be seen with this probe. Instruments
   cannot attach to WKWebView's web process, so WebKit's paint cost could not be attributed.
 
+## The diff view's syntax colours
+
+Measured on the M1 Pro above, often under load from other work (load averages 5 to 12).
+
+- **The plain lines are not slowed.** The colours are registered with the diff and worked
+  out only once the UI asks, after it has painted the lines and stayed on the file 50 ms.
+  `GG_PERF=1 pnpm e2e e2e/perf/diff` (the 300-line diff; `GG_PERF_SYNTAX_OFF=1` for the same
+  run with the colours off), runs alternated: click to painted p50 63 and 78 ms with the
+  colours on, 63 and 78 ms off (the lines land on one frame or the next either way). Before
+  the deferral, a colouring started for a file stepped past cost the next file one frame.
+- **Colouring itself** (the core alone, release, `cargo test -p gg-core --release --lib
+  syntax::tests::timing -- --ignored --nocapture`), whole files, warm, one thread / four:
+  TypeScript 535 lines 148 / 105 ms, TypeScript 803 lines 164 / 72 ms, Svelte 1,061 lines
+  221 / 185 ms, Rust 1,248 lines 100 / 61 ms, CSS 646 lines 26 / 14 ms, Markdown 497 lines
+  45 / 26 ms. The first file of a language also compiles its regular expressions (about
+  0.4 s more for TypeScript). Reading the definitions the first time: 5 to 12 ms.
+- **A 300-line diff of a 1,000-line TypeScript file** (twenty different files, none coloured
+  before, `e2e/perf/diff`): coloured p50 about 250–300 ms after the click, over the 150 ms
+  aimed at: about 80 ms to the painted lines, 50 ms on the file, about 110–150 ms of
+  colouring (the new side on four threads, the old side from its states, the HEAD blob read
+  meanwhile), 25 ms to draw them. TypeScript is the slowest definition gg ships (fancy-regex
+  runs its look-arounds in a backtracking machine); a file of top-level functions splits
+  well over threads, one long class or object does not.
+- **Holding ]** over 15 files 33 ms apart starts no colouring; the last file's colours come
+  about 110 ms after the last key when its colours are kept, about 300 ms when they are not.
+- **Scrolling** the largest diff that gets colours (a 5,000-line file, every line changed:
+  10,000 lines, coloured in 1.5–2 s): no frame over 25 ms in most runs, wrapped or not (one
+  run had one 33 ms frame unwrapped). Larger files stay plain (1 MB, 20,000 lines, or past
+  the 1.5 s budget), so the 50,000-line diff scrolls as before.
+- **Start-up and idle memory** (`scripts/perf.sh`, five launches after one, idle): spawn to
+  first rows median 780 and 691 ms before, 761 and 772 ms after; the app process's
+  footprint median 31.4 and 38.2 MB before, 38.0 and 38.6 MB after (the same build varies
+  that much between runs); everything, WebKit included, 153.9 and 155.1 MB before, 158.5 and
+  161.6 MB after. Nothing of the colouring runs or is read at start-up.
+
 ## Not measured
 
 - What WebKit does before it runs the page's script: nothing on WebKit's side can be timed

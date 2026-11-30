@@ -6,9 +6,8 @@
 //!   it is given a test source: `GG_UPDATE_ENDPOINT` (an `http://127.0.0.1:<port>/...` URL)
 //!   and `GG_UPDATE_PUBKEY` (the test key's public half). Without both, or under any other
 //!   identifier, it does not update at all, so performance runs never reach the network.
-//!   With a test source, its counted checks go first to `GG_UPDATE_COUNT_ENDPOINT` (also
-//!   `http://127.0.0.1:<port>/...`); without that, they go nowhere first (never to
-//!   gg.shakirul.com).
+//!   With a test source, its counting requests go to `GG_UPDATE_COUNT_ENDPOINT` (also
+//!   `http://127.0.0.1:<port>/...`); without that, none is sent (never to gg.shakirul.com).
 //! - `--perf-env <file>` among the arguments sets the environment from `<file>` (lines of
 //!   `NAME=value`, only the names below) before anything reads it: a restart to update goes
 //!   through LaunchServices, which starts the app with the arguments it had but none of the
@@ -194,7 +193,7 @@ mod tests {
 
     #[test]
     fn a_local_counting_source_only_with_a_test_source_on_127_0_0_1() {
-        let url = "http://127.0.0.1:8124/update/{{target}}/{{arch}}/{{current_version}}";
+        let url = "http://127.0.0.1:8124/update";
         assert_eq!(
             test_count_source(PERF_IDENTIFIER, Some(url), true)
                 .map(|u| u.host_str().map(str::to_owned)),

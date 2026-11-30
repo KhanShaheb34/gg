@@ -907,8 +907,10 @@ export type FakeUpdates = {
   blocker(reason: string | null): void;
   /** The restarts asked for (the running version each), oldest first. */
   restarts(): string[];
-  /** Each check's counting flags (`d=1&m=0`), or `none` for a check not counted, oldest first. */
-  checks(): string[];
+  /** How many checks were made. */
+  checks(): number;
+  /** Each counting request's flags (`d=1&m=0`), oldest first. */
+  counts(): string[];
 };
 
 function fakeUpdates(home: string): FakeUpdates {
@@ -934,6 +936,10 @@ function fakeUpdates(home: string): FakeUpdates {
     },
     checks() {
       const file = path.join(dir, "checks");
+      return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((l) => l !== "").length : 0;
+    },
+    counts() {
+      const file = path.join(dir, "counts");
       return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((l) => l !== "") : [];
     },
   };

@@ -3,8 +3,8 @@
 // background once the first rows are on screen and a quiet notice offers the restart;
 // dismissed, it comes back at the next start, and Settings → About keeps saying it; a failed
 // check says so in Settings only; a copy that cannot update itself says a version is available,
-// why, and where to get it; the automatic checks follow their setting, and so does counting
-// them (the flags each check is given, or none).
+// why, and where to get it; the automatic checks follow their setting, and so does the
+// counting request beside each.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
@@ -183,30 +183,33 @@ test("with automatic checks off nothing is asked at start; Check now still works
   await expect(notice(page, "gg 0.9.0 is ready")).toBeVisible();
 });
 
-test("counting the checks: on by default, off at once from Settings and kept; off, checks carry nothing", async ({ gg }) => {
+test("counting the checks: a request beside each, on by default; off at once from Settings and kept, then none is sent", async ({ gg }) => {
   const { page } = gg;
   gg.updates.running("0.4.0");
   gg.updates.offer(null);
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Open repository" }).first()).toBeVisible();
-  // The first check of a new copy: the day's and the month's first.
-  await expect.poll(() => gg.updates.checks(), CHECKED).toEqual(["d=1&m=1"]);
+  // The first check of a new copy: its counting request is the day's and the month's first.
+  await expect.poll(() => gg.updates.counts(), CHECKED).toEqual(["d=1&m=1"]);
+  expect(gg.updates.checks()).toBe(1);
   const s = await about(page);
   const count = s.getByTestId("settings-count-usage");
   await expect(count).toBeChecked();
   await expect(s.getByText("Count this copy in anonymous usage numbers")).toBeVisible();
-  await expect(s.getByTestId("settings-count-usage-note")).toContainText("gg.shakirul.com");
-  await expect(s.getByTestId("settings-count-usage-note")).toContainText("Off, checks go straight to GitHub.");
+  const note = s.getByTestId("settings-count-usage-note");
+  await expect(note).toContainText("one small request to gg.shakirul.com");
+  await expect(note).toContainText("Updates still come from GitHub alone. Off, no request is made.");
   const day = () => {
     const file = path.join(gg.home, "config", "state.json");
     return (JSON.parse(readFileSync(file, "utf8")) as { lastCountedCheck?: string }).lastCountedCheck;
   };
   await expect.poll(day).toMatch(/^\d{4}-\d\d-\d\d$/);
   await s.getByTestId("settings-update-check").click();
-  await expect.poll(() => gg.updates.checks().length, CHECKED).toBe(2);
-  expect(gg.updates.checks()[1]).toMatch(/^d=[01]&m=[01]$/);
+  await expect.poll(() => gg.updates.counts().length, CHECKED).toBe(2);
+  expect(gg.updates.counts()[1]).toMatch(/^d=[01]&m=[01]$/);
+  expect(gg.updates.checks()).toBe(2);
 
-  // Off, from the keyboard: the next check carries nothing, with no restart.
+  // Off, from the keyboard: the next check sends none, with no restart.
   await count.focus();
   await page.keyboard.press("Space");
   await expect(count).not.toBeChecked();
@@ -214,21 +217,22 @@ test("counting the checks: on by default, off at once from Settings and kept; of
   await expect.poll(() => stored(gg).countUsage).toBe(false);
   await expect(s.getByTestId("settings-check-updates")).toBeChecked();
   await s.getByTestId("settings-update-check").click();
-  await expect.poll(() => gg.updates.checks().length, CHECKED).toBe(3);
-  expect(gg.updates.checks()[2]).toBe("none");
+  await expect.poll(() => gg.updates.checks(), CHECKED).toBe(3);
+  await page.waitForTimeout(500);
+  expect(gg.updates.counts()).toHaveLength(2);
 
-  // The next start: still off, and its first check carries nothing.
+  // The next start: still off; its first check sends none.
   await gg.relaunch();
-  await expect.poll(() => gg.updates.checks().length, CHECKED).toBe(4);
-  expect(gg.updates.checks()[3]).toBe("none");
+  await expect.poll(() => gg.updates.checks(), CHECKED).toBe(4);
   const again = await about(page);
   await expect(again.getByTestId("settings-count-usage")).not.toBeChecked();
+  expect(gg.updates.counts()).toHaveLength(2);
   // On again: counted from the next check.
   await again.getByTestId("settings-count-usage").check();
   await expect.poll(() => stored(gg).countUsage).toBe(true);
   await again.getByTestId("settings-update-check").click();
-  await expect.poll(() => gg.updates.checks().length, CHECKED).toBe(5);
-  expect(gg.updates.checks()[4]).toMatch(/^d=[01]&m=[01]$/);
+  await expect.poll(() => gg.updates.counts().length, CHECKED).toBe(3);
+  expect(gg.updates.counts()[2]).toMatch(/^d=[01]&m=[01]$/);
 });
 
 test("turning automatic checks off stops the download they started; Check now is the user's own", async ({ gg }) => {

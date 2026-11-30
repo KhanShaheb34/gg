@@ -11,11 +11,12 @@
 //! ([`UpdateStatus`], sent to the UI as `update-changed` events).
 //!
 //! Counting ([`Count`]): with the setting on (Settings → About, on by default), each check
-//! asks gg.shakirul.com first, which counts it and sends gg on to GitHub's file; the check
-//! says only gg's version, system and processor (in the path) and whether it is this copy's
-//! first counted check of the local day and of the month (`d=1`, `m=1`). gg keeps only the
-//! day of its last counted check ([`CountMemory`], the store), never an identifier. Off, the
-//! check goes to GitHub alone.
+//! also sends one small request to gg.shakirul.com, at the same time and apart from it: gg's
+//! version, system and processor, and whether it is this copy's first counted check of the
+//! local day and of the month (`d=1`, `m=1`). Its answer is never used for the check, which
+//! asks GitHub alone, as without counting: the count can neither delay nor fail nor change
+//! what the check finds. gg keeps only the day of its last counted check ([`CountMemory`],
+//! the store), never an identifier. Off, no such request is made.
 //!
 //! A check that fails is quiet: the status says why, and the next one is tried an hour later.
 //! A download that is ready stays ready until the user restarts (or gg quits; it is looked for
@@ -49,14 +50,6 @@ pub type Progress<'a> = Box<dyn FnMut(u64, Option<u64>) + Send + 'a>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offer {
     pub version: String,
-}
-
-/// What a check returns: the offer, if any, and whether the counting source answered it
-/// (then its day is remembered; otherwise the next check carries the same flags again).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Checked {
-    pub offer: Option<Offer>,
-    pub counted: bool,
 }
 
 /// What a counted check says besides gg's version, system and processor: whether it is this
@@ -125,14 +118,15 @@ pub trait UpdateBackend: Send + Sync + 'static {
     fn current_version(&self) -> String;
     /// Why this copy cannot replace itself, if it cannot.
     fn blocker(&self) -> Option<Blocker>;
-    /// Asks the update source for the newest version (an offer of `None` when it is not
-    /// newer). With `count`, the counting source is asked first, with these flags; whatever
-    /// goes wrong there, the update source is asked as without. Without, only the update
-    /// source is.
-    fn check(
-        &self,
-        count: Option<Count>,
-    ) -> BoxFuture<'_, std::result::Result<Checked, UpdateFailure>>;
+    /// Asks the update source for the newest version: `None` when it is not newer.
+    fn check(&self) -> BoxFuture<'_, std::result::Result<Option<Offer>, UpdateFailure>>;
+    /// Sends the counting request for a check, with these flags; whether the counting source
+    /// took it (a 2xx answer; nothing else of the answer is read). Run beside the check, never
+    /// in its way. A backend without a counting source sends nothing.
+    fn count(&self, count: Count) -> BoxFuture<'_, bool> {
+        let _ = count;
+        Box::pin(async { false })
+    }
     /// Downloads `version` (the last check's offer) and verifies its signature; keeps it for
     /// [`UpdateBackend::install_and_restart`].
     fn download<'a>(
@@ -459,6 +453,8 @@ struct State {
 pub struct Updates {
     backend: OnceLock<Arc<dyn UpdateBackend>>,
     memory: OnceLock<Arc<dyn CountMemory>>,
+    /// Counting requests under way (tests wait for them).
+    counting_now: std::sync::atomic::AtomicUsize,
     state: Mutex<State>,
     sink: Arc<dyn EventSink>,
     wake: Notify,
@@ -482,6 +478,7 @@ impl Updates {
         Arc::new(Self {
             backend: OnceLock::new(),
             memory: OnceLock::new(),
+            counting_now: std::sync::atomic::AtomicUsize::new(0),
             state: Mutex::new(State {
                 status: UpdateStatus::Unavailable,
                 ready: None,
@@ -537,6 +534,47 @@ impl Updates {
     #[cfg(any(test, feature = "testutil"))]
     pub fn set_today(&self, today: Today) {
         self.lock().today = today;
+    }
+
+    /// Waits until no counting request is under way, the day it counted saved (tests).
+    #[cfg(any(test, feature = "testutil"))]
+    pub async fn counts_settled(&self) {
+        while self.counting_now.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    }
+
+    /// Sends the counting request for a check on a task of its own, so that the check never
+    /// waits for it. The day is taken as counted at once (a check meanwhile is not the day's
+    /// first), and given back if the counting source did not take it, so that the next check
+    /// carries the same flags again; it is saved only when it changes and was taken.
+    fn count_beside(self: &Arc<Self>, backend: Arc<dyn UpdateBackend>, state: &mut State) {
+        if !state.counting {
+            return;
+        }
+        let today = (state.today)();
+        let flags = Count::since(state.last_counted.as_deref(), today);
+        let day = day_text(today);
+        let before = state.last_counted.replace(day.clone());
+        let this = self.clone();
+        this.counting_now
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        tokio::spawn(async move {
+            let taken = backend.count(flags).await;
+            if !taken {
+                let mut state = this.lock();
+                if state.last_counted.as_deref() == Some(day.as_str()) {
+                    state.last_counted = before;
+                }
+            } else if before.as_deref() != Some(day.as_str())
+                && let Some(memory) = this.memory.get().cloned()
+            {
+                // Saved off the async workers (the store writes its file).
+                let _ = tokio::task::spawn_blocking(move || memory.set_last_counted(&day)).await;
+            }
+            this.counting_now
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        });
     }
 
     /// Starts the schedule (once; later calls do nothing): the first check after
@@ -623,16 +661,13 @@ impl Updates {
         let Some(backend) = self.backend.get().cloned() else {
             return;
         };
-        let (mut cancelled, count) = {
+        let mut cancelled = {
             let mut state = self.lock();
             if state.busy || (!manual && !state.enabled) {
                 return;
             }
-            // The flags, and the day they are for (remembered once the check is counted).
-            let count = state.counting.then(|| {
-                let today = (state.today)();
-                (Count::since(state.last_counted.as_deref(), today), today)
-            });
+            // A check happens: counted beside it, when the setting is on.
+            self.count_beside(backend.clone(), &mut state);
             state.busy = true;
             state.manual = manual;
             let (tx, rx) = watch::channel(false);
@@ -642,17 +677,9 @@ impl Updates {
                 state.status = UpdateStatus::Checking;
             }
             self.publish(&state);
-            (rx, count)
+            rx
         };
-        let outcome = backend.check(count.map(|(flags, _)| flags)).await;
-        if let (Ok(Checked { counted: true, .. }), Some((_, today))) = (&outcome, count) {
-            let day = day_text(today);
-            let new_day = self.lock().last_counted.replace(day.clone()).as_ref() != Some(&day);
-            // Saved when it changes, off the async workers (the store writes its file).
-            if new_day && let Some(memory) = self.memory.get().cloned() {
-                let _ = tokio::task::spawn_blocking(move || memory.set_last_counted(&day)).await;
-            }
-        }
+        let outcome = backend.check().await;
         let now = (self.clock)();
         let current = backend.current_version();
         let offer = match outcome {
@@ -669,7 +696,7 @@ impl Updates {
                 self.publish(&state);
                 return;
             }
-            Ok(checked) => checked.offer.filter(|o| is_newer(&current, &o.version)),
+            Ok(offer) => offer.filter(|o| is_newer(&current, &o.version)),
         };
         // Whether this copy can install it: the file system is looked at, off the async
         // workers.
@@ -1108,10 +1135,12 @@ mod tests {
         /// When set, a check (or download) waits for it before it answers.
         check_gate: Mutex<Option<Arc<Notify>>>,
         download_gate: Mutex<Option<Arc<Notify>>>,
-        /// The flags each check was given, oldest first.
-        counts: Mutex<Vec<Option<Count>>>,
-        /// Whether the counting source answers (a check given flags is then counted).
+        /// The flags of each counting request, oldest first.
+        counts: Mutex<Vec<Count>>,
+        /// Whether the counting source takes them.
         counted: Mutex<bool>,
+        /// When set, a counting request waits for a permit before it answers.
+        count_gate: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
     }
 
     impl Fake {
@@ -1130,6 +1159,7 @@ mod tests {
                 download_gate: Mutex::new(None),
                 counts: Mutex::new(Vec::new()),
                 counted: Mutex::new(true),
+                count_gate: Mutex::new(None),
             })
         }
 
@@ -1147,20 +1177,26 @@ mod tests {
         fn blocker(&self) -> Option<Blocker> {
             self.blocker.lock().unwrap().clone()
         }
-        fn check(
-            &self,
-            count: Option<Count>,
-        ) -> BoxFuture<'_, std::result::Result<Checked, UpdateFailure>> {
+        fn check(&self) -> BoxFuture<'_, std::result::Result<Option<Offer>, UpdateFailure>> {
             self.checks.fetch_add(1, Ordering::SeqCst);
-            self.counts.lock().unwrap().push(count);
             let answer = self.check.lock().unwrap().clone();
-            let counted = count.is_some() && *self.counted.lock().unwrap();
             let gate = self.check_gate.lock().unwrap().clone();
             Box::pin(async move {
                 if let Some(gate) = gate {
                     gate.notified().await;
                 }
-                answer.map(|offer| Checked { offer, counted })
+                answer
+            })
+        }
+        fn count(&self, count: Count) -> BoxFuture<'_, bool> {
+            self.counts.lock().unwrap().push(count);
+            let taken = *self.counted.lock().unwrap();
+            let gate = self.count_gate.lock().unwrap().clone();
+            Box::pin(async move {
+                if let Some(gate) = gate {
+                    let _ = gate.acquire().await;
+                }
+                taken
             })
         }
         fn download<'a>(
@@ -1738,8 +1774,9 @@ mod tests {
         }
     }
 
-    /// The flags each check carries follow the local day: the first of a day and of a month
-    /// say so, the others not; only a check the counting source answered is remembered.
+    /// The flags each counting request carries follow the local day: the first of a day and
+    /// of a month say so, the others not; only a request the counting source took is
+    /// remembered. A check that fails still happened: it is counted.
     #[tokio::test]
     async fn checks_carry_the_day_s_and_the_month_s_flags_across_days() {
         let fake = Fake::new("0.4.0");
@@ -1752,11 +1789,12 @@ mod tests {
             let today = today.clone();
             Arc::new(move || *today.lock().unwrap())
         });
-        let flags = |d: bool, m: bool| Some(Count { day: d, month: m });
+        let flags = |day: bool, month: bool| Count { day, month };
         let mut expected = Vec::new();
         let mut check = async |on: chrono::NaiveDate, want| {
             *today.lock().unwrap() = on;
             updates.check(true).await;
+            updates.counts_settled().await;
             expected.push(want);
             assert_eq!(*fake.counts.lock().unwrap(), expected, "{on}");
         };
@@ -1765,20 +1803,19 @@ mod tests {
         check(day(2026, 12, 1), flags(true, true)).await;
         check(day(2026, 12, 2), flags(true, false)).await;
         check(day(2026, 12, 2), flags(false, false)).await;
-        // The counting source does not answer: the day is not remembered, and the next
-        // check says the same.
+        // The counting source does not take it: the day is not remembered, and the next
+        // request says the same.
         *fake.counted.lock().unwrap() = false;
         check(day(2026, 12, 3), flags(true, false)).await;
         check(day(2026, 12, 3), flags(true, false)).await;
         *fake.counted.lock().unwrap() = true;
         check(day(2026, 12, 3), flags(true, false)).await;
         check(day(2026, 12, 3), flags(false, false)).await;
-        // A check that fails is not counted either.
+        // A check that fails is counted all the same.
         *fake.check.lock().unwrap() = Err(UpdateFailure::new(FailureKind::Offline, "down"));
         check(day(2027, 1, 1), flags(true, true)).await;
-        *fake.check.lock().unwrap() = Ok(None);
-        check(day(2027, 1, 1), flags(true, true)).await;
         check(day(2027, 1, 1), flags(false, false)).await;
+        assert_eq!(fake.checks.load(Ordering::SeqCst), 11);
         assert_eq!(
             *memory.0.lock().unwrap(),
             [
@@ -1791,10 +1828,10 @@ mod tests {
         );
     }
 
-    /// Off, a check carries nothing and nothing is remembered; turned on again, it goes on
-    /// from the day remembered (here, by an earlier run).
+    /// Off, no counting request is made and nothing is remembered; turned on again, it goes
+    /// on from the day remembered (here, by an earlier run). The checks happen either way.
     #[tokio::test]
-    async fn counting_off_sends_no_flags_and_remembers_nothing() {
+    async fn counting_off_sends_nothing_and_remembers_nothing() {
         let fake = Fake::new("0.4.0");
         let (updates, _, _) = updates(&fake, true);
         let memory = Arc::new(Memory::default());
@@ -1812,22 +1849,78 @@ mod tests {
         updates.check(true).await;
         updates.set_counting(true);
         updates.check(true).await;
+        updates.counts_settled().await;
+        assert_eq!(fake.checks.load(Ordering::SeqCst), 5);
         assert_eq!(
             *fake.counts.lock().unwrap(),
             [
-                None,
-                Some(Count {
+                Count {
                     day: false,
                     month: false
-                }),
-                None,
-                None,
-                Some(Count {
+                },
+                Count {
                     day: true,
                     month: false
-                }),
+                },
             ]
         );
         assert_eq!(*memory.0.lock().unwrap(), ["2026-12-01", "2026-12-02"]);
+    }
+
+    /// The counting request never holds the check up: a check, and the next, end while it
+    /// waits; meanwhile the day counts as counted, and it is given back when the request was
+    /// not taken. Only a check that happens sends one (none while another runs).
+    #[tokio::test]
+    async fn the_count_never_holds_the_check_up() {
+        let fake = Fake::new("0.4.0");
+        let (updates, _, _) = updates(&fake, true);
+        updates.set_counting(true);
+        updates.set_today(Arc::new(|| day(2026, 12, 1)));
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        *fake.count_gate.lock().unwrap() = Some(gate.clone());
+        *fake.counted.lock().unwrap() = false;
+        fake.offers("0.4.1");
+        updates.check(true).await;
+        assert_eq!(
+            updates.status(),
+            UpdateStatus::Ready {
+                version: "0.4.1".into()
+            },
+            "checked and downloaded while the count waits"
+        );
+        updates.check(true).await;
+        let counts = fake.counts.lock().unwrap().clone();
+        assert_eq!(
+            counts,
+            [
+                Count {
+                    day: true,
+                    month: true
+                },
+                Count {
+                    day: false,
+                    month: false
+                }
+            ]
+        );
+        // Neither is taken: the day is given back, and the next check is the day's first.
+        gate.add_permits(2);
+        updates.counts_settled().await;
+        *fake.count_gate.lock().unwrap() = None;
+        *fake.counted.lock().unwrap() = true;
+        updates.check(true).await;
+        updates.counts_settled().await;
+        assert_eq!(
+            fake.counts.lock().unwrap()[2],
+            Count {
+                day: true,
+                month: true
+            }
+        );
+        // A check that does not happen (an automatic one with checks off) sends nothing.
+        updates.set_enabled(false);
+        updates.check(false).await;
+        updates.counts_settled().await;
+        assert_eq!(fake.counts.lock().unwrap().len(), 3);
     }
 }

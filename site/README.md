@@ -15,8 +15,8 @@ sh scripts/deploy.sh      # publish to gg.shakirul.com; checks the download is p
 ## What lives where
 
 - `worker/`: the counting of gg's update checks. gg (with **Count this copy in anonymous
-  usage numbers** on) asks `/update/<system>/<processor>/<version>?d=<0|1>&m=<0|1>` before
-  GitHub. The script runs first for `/update/*` only (`run_worker_first`); everything else is
+  usage numbers** on) sends `/update/<system>/<processor>/<version>?d=<0|1>&m=<0|1>` beside
+  each update check (which asks GitHub alone). The script runs first for `/update/*` only (`run_worker_first`); everything else is
   the static files as before (a path no file matches comes to the script and is handed back to
   them, for the 404 page). A request whose every part is on the allowlist (`worker/check.ts`:
   system `darwin`, `linux` or `windows`; a known processor; an `X.Y.Z` version; exactly `d` and
@@ -24,8 +24,8 @@ sh scripts/deploy.sh      # publish to gg.shakirul.com; checks the download is p
   `gg_update_checks` (binding `CHECKS`): index1 = system; blob1 version, blob2 system, blob3
   processor, blob4 country (`request.cf.country`, else `XX`); double1 = 1, double2 = `d`,
   double3 = `m`. Nothing else of the request is read. Every `/update/...` request, recorded or
-  not, and even when writing fails, is answered with a 302 to GitHub's
-  `releases/latest/download/latest.json`, so releases change nothing here. Its tests run with
+  not, and even when writing fails, is answered 204 with no body; gg reads only the status,
+  and never learns about updates from here, so releases change nothing here. Its tests run with
   the app's unit tests (`pnpm test`).
 - Reading the numbers: `node site/scripts/usage.mjs [daily|monthly|versions|systems|countries]
   [--days N] [--month YYYY-MM]`, with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (a

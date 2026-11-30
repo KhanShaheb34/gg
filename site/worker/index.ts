@@ -1,20 +1,21 @@
 // gg.shakirul.com's one Worker script. Everything on the site is still the static files in
 // public/ (wrangler.jsonc runs this script first for /update/* only); this counts gg's update
-// checks and sends each on to GitHub's latest.json.
+// checks.
 //
-// gg (with "Count this copy in anonymous usage numbers" on, the default) asks
+// gg (with "Count this copy in anonymous usage numbers" on, the default) sends, beside each
+// update check and apart from it,
 //
 //   /update/<system>/<processor>/<version>?d=<0|1>&m=<0|1>
 //
-// before GitHub: d=1 on its first counted check of the local day, m=1 on its first of the
-// month. A check whose every part is one gg can send is written as one data point (version,
-// system, processor, the country Cloudflare's edge puts the request in, and the two flags);
-// anything else is not written. Nothing else is read from the request: not the IP address,
-// the user agent, a cookie or any other header. Whatever happens, the answer is the same
-// redirect to GitHub's file, so the signed file has one source, a release changes nothing
-// here, and counting can never make a check fail (gg also falls back to GitHub by itself).
+// d=1 on its first counted check of the local day, m=1 on its first of the month. A request
+// whose every part is one gg can send is written as one data point (version, system,
+// processor, the country Cloudflare's edge puts the request in, and the two flags); anything
+// else is not written. Nothing else is read from the request: not the IP address, the user
+// agent, a cookie or any other header. Whatever happens, the answer is the same: 204, no
+// body. gg never learns anything about updates from here (it asks GitHub for those) and
+// reads nothing of this answer but its status.
 
-import { dataPoint, type Dataset, LATEST, readCheck } from "./check";
+import { dataPoint, type Dataset, readCheck } from "./check";
 
 export type Env = {
   /** The site's static files (public/). */
@@ -23,9 +24,9 @@ export type Env = {
   CHECKS?: Dataset;
 };
 
-/** The answer to every check: to GitHub's file, never cached. */
-function toLatest(): Response {
-  return new Response(null, { status: 302, headers: { Location: LATEST, "Cache-Control": "no-store" } });
+/** The answer to every counting request: nothing, never cached. */
+function noContent(): Response {
+  return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 }
 
 export default {
@@ -40,8 +41,8 @@ export default {
         if (check) env.CHECKS?.writeDataPoint(dataPoint(check));
       }
     } catch {
-      // Counting never stands in a check's way.
+      // Nothing to say: the answer is the same.
     }
-    return toLatest();
+    return noContent();
   },
 };

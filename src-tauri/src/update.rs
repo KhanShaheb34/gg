@@ -4,26 +4,23 @@
 //! HTTPS), downloads the offered version, has the plugin verify its signature against the
 //! public key in that config, and on Restart puts it in place and restarts.
 //!
-//! A counted check (the setting on, the default) first asks the counting source,
-//! [`crate::COUNT_ENDPOINT`] on gg.shakirul.com, with gg's version, system and processor in
-//! the path and the day's and month's flags in the query; it counts the check and redirects
-//! to the same `latest.json` on GitHub, so the file and its signature come from the one
-//! place either way. Anything wrong there (no answer within [`COUNT_TIMEOUT`], an error, a
-//! status that is not 2xx, a file that cannot be read) and the check asks GitHub itself, as
-//! a check that is not counted does. The two are asked one after the other rather than as the
-//! plugin's two endpoints: the plugin gives both one timeout, and it stops at a first answer
-//! of 204 or of a 2xx body that is not JSON instead of trying the next.
+//! Nothing here can point the updater elsewhere: the endpoint and key are the config's,
+//! compiled into the app. (Performance builds can be given a local test source; see
+//! `update_hook.rs`, compiled only with the `perf` feature.)
 //!
-//! Nothing here can point the updater elsewhere: the endpoint and key are the config's, and
-//! the counting source a constant, compiled into the app. (Performance builds can be given a
-//! local test source; see `update_hook.rs`, compiled only with the `perf` feature.)
+//! Counting (the setting on, the default): beside each check, gg-core has [`TauriUpdates`]
+//! send one small request to the counting source, [`crate::COUNT_ENDPOINT`] on
+//! gg.shakirul.com: `/<system>/<processor>/<version>?d=…&m=…`, a plain GET with no user agent,
+//! cookie or other header of gg's. It is never a source of updates: it runs on a task of its
+//! own, its answer is not read (only whether it was a 2xx, so that the day counts as
+//! counted), redirects are not followed, and it gives up after [`COUNT_TIMEOUT`]. The check
+//! goes on as if it were not there.
 
 use std::sync::Mutex;
 use std::time::Duration;
 
 use gg_core::update::{
-    BoxFuture, Checked, Count, FailureKind, Install, Offer, Progress, UpdateBackend, UpdateFailure,
-    is_newer,
+    BoxFuture, Count, FailureKind, Install, Offer, Progress, UpdateBackend, UpdateFailure, is_newer,
 };
 #[cfg(target_os = "linux")]
 use tauri::Manager;
@@ -32,8 +29,7 @@ use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 /// How long the check may take.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long the counting source may take, its redirect and GitHub's file included, before
-/// the check goes to GitHub alone (which then has [`CHECK_TIMEOUT`]).
+/// How long the counting request may take; then it is given up, silently.
 const COUNT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the download may take, all of it: the largest update (the Linux AppImage, about
 /// 80 MB) on a link of about 100 kbit/s. A download that stalls is stopped much sooner
@@ -77,16 +73,27 @@ impl UpdateBackend for TauriUpdates {
         gg_core::update::blocker(&install(&self.app))
     }
 
-    fn check(&self, count: Option<Count>) -> BoxFuture<'_, Result<Checked, UpdateFailure>> {
+    fn check(&self) -> BoxFuture<'_, Result<Option<Offer>, UpdateFailure>> {
         Box::pin(async move {
-            let counting = count.and_then(|c| Some(counted_url(self.count_endpoint.as_ref()?, c)));
-            let (update, counted) = check_sources(&self.app, counting, COUNT_TIMEOUT).await;
-            let update = update.map_err(failure)?;
+            let update = check_github(&self.app).await.map_err(failure)?;
             let offer = update.as_ref().map(|u| Offer {
                 version: u.version.clone(),
             });
             *lock(&self.offered) = update;
-            Ok(Checked { offer, counted })
+            Ok(offer)
+        })
+    }
+
+    fn count(&self, count: Count) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            let Some(endpoint) = &self.count_endpoint else {
+                return false;
+            };
+            send_count(
+                count_url(endpoint, &self.current_version(), count),
+                COUNT_TIMEOUT,
+            )
+            .await
         })
     }
 
@@ -140,54 +147,80 @@ impl UpdateBackend for TauriUpdates {
     }
 }
 
-/// The counting source's URL for a check with these flags: `endpoint` with `d=…&m=…` as
-/// its query (the plugin fills in the version, system and processor in its path).
-fn counted_url(endpoint: &Url, count: Count) -> Url {
-    let mut url = endpoint.clone();
-    url.set_query(Some(&count.query()));
-    url
-}
-
-/// Checks for an update: at `counting` first, when given, within `count_timeout`; if that
-/// fails in any way, at the config's update source. The update, and whether the counting
-/// source answered.
-async fn check_sources<R: Runtime>(
-    app: &AppHandle<R>,
-    counting: Option<Url>,
-    count_timeout: Duration,
-) -> (Result<Option<Update>, Error>, bool) {
-    if let Some(counting) = counting
-        && let Ok(update) = look(app, Some(counting), count_timeout).await
-    {
-        return (Ok(update), true);
-    }
-    (look(app, None, CHECK_TIMEOUT).await, false)
-}
-
-/// One look for an update, at `counting` or (`None`) at the config's update source.
-async fn look<R: Runtime>(
-    app: &AppHandle<R>,
-    counting: Option<Url>,
-    timeout: Duration,
-) -> Result<Option<Update>, Error> {
-    let mut builder = app
-        .updater_builder()
+/// Asks the config's update source (GitHub) for an update: the one place updates are
+/// learnt from.
+async fn check_github<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, Error> {
+    app.updater_builder()
         // Strictly newer only, by gg-core's rule (never a downgrade or a pre-release).
         .version_comparator(|current, release| {
             is_newer(&current.to_string(), &release.version.to_string())
         })
-        .timeout(timeout)
+        .timeout(CHECK_TIMEOUT)
         // For the check and the download: a connection that does not open, or a download
         // that stops receiving, fails rather than waits.
         .configure_client(|client| {
             client
                 .connect_timeout(CONNECT_TIMEOUT)
                 .read_timeout(STALL_TIMEOUT)
-        });
-    if let Some(counting) = counting {
-        builder = builder.endpoints(vec![counting])?;
+        })
+        .build()?
+        .check()
+        .await
+}
+
+/// The updater's names for this system and processor, as the counting source takes them.
+fn system() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "darwin"
+    } else if cfg!(windows) {
+        "windows"
+    } else {
+        "linux"
     }
-    builder.build()?.check().await
+}
+
+fn processor() -> &'static str {
+    if cfg!(target_arch = "aarch64") {
+        "aarch64"
+    } else if cfg!(target_arch = "x86") {
+        "i686"
+    } else if cfg!(target_arch = "arm") {
+        "armv7"
+    } else if cfg!(target_arch = "riscv64") {
+        "riscv64"
+    } else {
+        "x86_64"
+    }
+}
+
+/// The counting request's URL: `endpoint/<system>/<processor>/<version>?d=…&m=…`.
+fn count_url(endpoint: &Url, version: &str, count: Count) -> Url {
+    let mut url = endpoint.clone();
+    if let Ok(mut path) = url.path_segments_mut() {
+        path.pop_if_empty().extend([system(), processor(), version]);
+    }
+    url.set_query(Some(&count.query()));
+    url
+}
+
+/// Sends the counting request: a GET to `url` that follows no redirect, reads no answer and
+/// gives up after `timeout`. Whether it was answered with a 2xx.
+async fn send_count(url: Url, timeout: Duration) -> bool {
+    // The TLS provider the updater uses, if it has not been set up yet.
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+    let Ok(client) = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(timeout)
+        .build()
+    else {
+        return false;
+    };
+    match client.get(url.as_str()).send().await {
+        Ok(response) => response.status().is_success(),
+        Err(_) => false,
+    }
 }
 
 /// How the running copy was installed.
@@ -273,10 +306,12 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::sync::Arc;
     use std::time::Instant;
+    #[cfg(not(windows))]
     use tauri::test::MockRuntime;
 
     /// What a test server answers each request with.
     #[derive(Clone)]
+    #[cfg_attr(windows, allow(dead_code))]
     enum Answer {
         /// A release manifest offering `version`.
         Manifest(&'static str),
@@ -362,7 +397,9 @@ mod tests {
         );
     }
 
-    /// A mock app whose update source is `github` (plain HTTP allowed, for 127.0.0.1).
+    /// A mock app whose update source is `github` (plain HTTP allowed, for 127.0.0.1). Not on
+    /// Windows (see Cargo.toml).
+    #[cfg(not(windows))]
     fn app(github: &str) -> tauri::App<MockRuntime> {
         let mut context = tauri::test::mock_context(tauri::test::noop_assets());
         context.config_mut().plugins.0.insert(
@@ -379,152 +416,164 @@ mod tests {
             .unwrap()
     }
 
-    fn counting(server: &Server, count: Count) -> Url {
-        let endpoint = Url::parse(&format!(
-            "{}/update/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}",
-            server.url
-        ))
-        .unwrap();
-        counted_url(&endpoint, count)
-    }
-
     const FIRST: Count = Count {
         day: true,
         month: false,
     };
 
-    fn check(
-        app: &tauri::App<MockRuntime>,
-        counting: Option<Url>,
-        count_timeout: Duration,
-    ) -> (Option<String>, bool) {
-        let (update, counted) =
-            tauri::async_runtime::block_on(check_sources(app.handle(), counting, count_timeout));
-        let update = update.unwrap_or_else(|e| panic!("the check failed: {e}"));
-        (update.map(|u| u.version), counted)
+    /// The update check (GitHub only), as the backend runs it.
+    #[cfg(not(windows))]
+    fn check(app: &tauri::App<MockRuntime>) -> Option<String> {
+        tauri::async_runtime::block_on(check_github(app.handle()))
+            .unwrap_or_else(|e| panic!("the check failed: {e}"))
+            .map(|u| u.version)
     }
 
-    /// Counted: the counting source is asked first, with the system, processor and version
-    /// in the path and the flags in the query, and its redirect leads to the update source's
-    /// file, which is what is offered.
-    #[test]
-    fn a_counted_check_asks_the_counting_source_which_redirects_to_github() {
-        let github = Server::start(Answer::Manifest("99.0.0"));
-        let count = Server::start(Answer::Redirect(format!("{}/latest.json", github.url)));
-        let app = app(&github.url);
-        let (offered, counted) = check(&app, Some(counting(&count, FIRST)), COUNT_TIMEOUT);
-        assert_eq!(offered.as_deref(), Some("99.0.0"));
-        assert!(counted);
-        let version = app.package_info().version.to_string();
-        let os = if cfg!(target_os = "macos") {
-            "darwin"
-        } else if cfg!(windows) {
-            "windows"
-        } else {
-            "linux"
-        };
-        let arch = if cfg!(target_arch = "aarch64") {
-            "aarch64"
-        } else {
-            "x86_64"
-        };
-        assert_eq!(
-            count.seen(),
-            [format!("/update/{os}/{arch}/{version}?d=1&m=0")]
-        );
-        assert_eq!(github.seen(), ["/latest.json"]);
+    fn count_at(server: &Server, count: Count) -> Url {
+        count_url(
+            &Url::parse(&format!("{}/update", server.url)).unwrap(),
+            "0.7.0",
+            count,
+        )
     }
 
-    /// Not counted (the setting off): the counting source is never asked; GitHub alone is.
+    /// The counting request: a GET to the path with the system, processor and version and
+    /// the flags as its query; taken when answered 2xx (204, or even a body, which is not
+    /// read); not taken on an error, a redirect (not followed), no server or no answer.
     #[test]
-    fn a_check_that_is_not_counted_asks_github_alone() {
-        let github = Server::start(Answer::Manifest("99.0.0"));
-        let count = Server::start(Answer::Redirect(format!("{}/latest.json", github.url)));
-        let app = app(&github.url);
-        let (offered, counted) = check(&app, None, COUNT_TIMEOUT);
-        assert_eq!(offered.as_deref(), Some("99.0.0"));
-        assert!(!counted);
-        assert!(count.seen().is_empty());
-        assert_eq!(github.seen(), ["/latest.json"]);
-    }
-
-    /// Whatever goes wrong at the counting source, the check asks GitHub and gets its answer,
-    /// uncounted: no server there, an error status, a body that is not a manifest, or no
-    /// answer at all (given up after the counting timeout).
-    #[test]
-    fn a_counting_source_that_fails_or_hangs_falls_back_to_github() {
-        let github = Server::start(Answer::Manifest("99.0.0"));
-        let app = app(&github.url);
-        let closed = {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let url = format!("http://{}", listener.local_addr().unwrap());
-            drop(listener);
-            Server {
-                url,
-                seen: Arc::default(),
-            }
-        };
+    fn the_counting_request_is_sent_once_and_its_answer_is_not_read() {
+        let elsewhere = Server::start(Answer::Manifest("99.0.0"));
         let cases = [
-            ("no server", closed),
-            ("500", Server::start(Answer::Status(500))),
-            ("404", Server::start(Answer::Status(404))),
-            ("not json", Server::start(Answer::NotJson)),
-            ("hang", Server::start(Answer::Hang)),
+            ("204", Server::start(Answer::Status(204)), true),
+            (
+                "a manifest",
+                Server::start(Answer::Manifest("99.0.0")),
+                true,
+            ),
+            ("500", Server::start(Answer::Status(500)), false),
+            (
+                "a redirect",
+                Server::start(Answer::Redirect(format!("{}/latest.json", elsewhere.url))),
+                false,
+            ),
+            ("hang", Server::start(Answer::Hang), false),
         ];
-        let timeout = Duration::from_secs(1);
-        for (n, (case, server)) in cases.iter().enumerate() {
+        let want = format!("/update/{}/{}/0.7.0?d=1&m=0", system(), processor());
+        for (case, server, taken) in &cases {
             let started = Instant::now();
-            let (offered, counted) = check(&app, Some(counting(server, FIRST)), timeout);
-            assert_eq!(offered.as_deref(), Some("99.0.0"), "{case}");
-            assert!(!counted, "{case}");
-            assert!(
-                started.elapsed() < timeout + Duration::from_secs(5),
-                "{case}: {:?}",
-                started.elapsed()
-            );
-            assert_eq!(github.seen().len(), n + 1, "{case}: GitHub asked");
+            let got = tauri::async_runtime::block_on(send_count(
+                count_at(server, FIRST),
+                Duration::from_secs(1),
+            ));
+            assert_eq!(got, *taken, "{case}");
+            assert!(started.elapsed() < Duration::from_secs(5), "{case}");
+            assert_eq!(server.seen(), std::slice::from_ref(&want), "{case}");
         }
-        // The hanging one was asked, and given up on.
-        assert_eq!(cases[4].1.seen().len(), 1);
+        assert!(elsewhere.seen().is_empty(), "the redirect was not followed");
+        // No server there.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed =
+            Url::parse(&format!("http://{}/update", listener.local_addr().unwrap())).unwrap();
+        drop(listener);
+        assert!(!tauri::async_runtime::block_on(send_count(
+            count_url(&closed, "0.7.0", FIRST),
+            Duration::from_secs(1)
+        )));
     }
 
-    /// Both failing: the check fails with GitHub's error, uncounted.
+    /// Whatever the counting source answers (a manifest of a newer or an older version, a
+    /// redirect to one, an error, or nothing), the check reports what GitHub says, and is not
+    /// held up by it: it ends while the counting request still waits.
     #[test]
-    fn when_github_fails_too_the_check_fails() {
-        let github = Server::start(Answer::Status(500));
-        let count = Server::start(Answer::Status(503));
+    #[cfg(not(windows))]
+    fn the_counting_source_changes_nothing_about_the_check() {
+        let github = Server::start(Answer::Manifest("5.0.0"));
         let app = app(&github.url);
-        let (update, counted) = tauri::async_runtime::block_on(check_sources(
-            app.handle(),
-            Some(counting(&count, FIRST)),
-            COUNT_TIMEOUT,
-        ));
+        let newer = Server::start(Answer::Manifest("99.0.0"));
+        let older = Server::start(Answer::Manifest("0.0.1"));
+        let cases = [
+            ("no count", None),
+            ("newer", Some(Server::start(Answer::Manifest("99.0.0")))),
+            ("older", Some(Server::start(Answer::Manifest("0.0.1")))),
+            (
+                "redirect to newer",
+                Some(Server::start(Answer::Redirect(format!(
+                    "{}/latest.json",
+                    newer.url
+                )))),
+            ),
+            (
+                "redirect to older",
+                Some(Server::start(Answer::Redirect(format!(
+                    "{}/latest.json",
+                    older.url
+                )))),
+            ),
+            ("204", Some(Server::start(Answer::Status(204)))),
+            ("500", Some(Server::start(Answer::Status(500)))),
+            ("not json", Some(Server::start(Answer::NotJson))),
+            ("hang", Some(Server::start(Answer::Hang))),
+        ];
+        for (n, (case, server)) in cases.iter().enumerate() {
+            // Sent first, as gg-core does (on a task of its own), with a timeout longer than
+            // the check takes here.
+            let pending = server.as_ref().map(|server| {
+                tauri::async_runtime::spawn(send_count(
+                    count_at(server, FIRST),
+                    Duration::from_secs(2),
+                ))
+            });
+            assert_eq!(check(&app).as_deref(), Some("5.0.0"), "{case}");
+            assert_eq!(github.seen().len(), n + 1, "{case}");
+            if let Some(pending) = pending {
+                let taken = tauri::async_runtime::block_on(pending).unwrap();
+                assert_eq!(
+                    taken,
+                    ["newer", "older", "204", "not json"].contains(case),
+                    "{case}"
+                );
+            }
+        }
+        assert!(newer.seen().is_empty() && older.seen().is_empty());
+    }
+
+    /// The check does not wait for a counting request that does not answer.
+    #[test]
+    #[cfg(not(windows))]
+    fn a_hanging_count_does_not_hold_the_check_up() {
+        let github = Server::start(Answer::Manifest("5.0.0"));
+        let app = app(&github.url);
+        let hang = Server::start(Answer::Hang);
+        let count =
+            tauri::async_runtime::spawn(send_count(count_at(&hang, FIRST), Duration::from_secs(4)));
+        let started = Instant::now();
+        assert_eq!(check(&app).as_deref(), Some("5.0.0"));
         assert!(
-            matches!(update, Err(Error::ReleaseNotFound)),
+            started.elapsed() < Duration::from_secs(3),
             "{:?}",
-            update.map(|u| u.map(|u| u.version))
+            started.elapsed()
         );
-        assert!(!counted);
-        assert_eq!(github.seen().len(), 1);
+        assert!(!count.inner().is_finished(), "the count still waits");
+        assert!(!tauri::async_runtime::block_on(count).unwrap());
     }
 
     #[test]
     fn the_counting_url_carries_the_flags_and_nothing_else() {
-        let endpoint = Url::parse(crate::COUNT_ENDPOINT).unwrap();
-        let url = counted_url(
-            &endpoint,
+        let url = count_url(
+            &Url::parse(crate::COUNT_ENDPOINT).unwrap(),
+            "0.7.0",
             Count {
                 day: false,
                 month: false,
             },
         );
-        assert_eq!(url.host_str(), Some("gg.shakirul.com"));
         assert_eq!(url.scheme(), "https");
-        assert_eq!(url.query(), Some("d=0&m=0"));
+        assert_eq!(url.host_str(), Some("gg.shakirul.com"));
         assert_eq!(
             url.path(),
-            "/update/%7B%7Btarget%7D%7D/%7B%7Barch%7D%7D/%7B%7Bcurrent_version%7D%7D"
+            format!("/update/{}/{}/0.7.0", system(), processor())
         );
+        assert_eq!(url.query(), Some("d=0&m=0"));
     }
 
     #[test]

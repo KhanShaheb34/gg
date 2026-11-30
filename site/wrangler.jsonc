@@ -1,8 +1,7 @@
 // gg.shakirul.com: a static site served from Workers static assets, and one small Worker
-// script (worker/index.ts) that counts gg's update checks under /update/ and redirects each
-// to GitHub's latest.json. The script runs first for /update/* only; every other request is
-// served from public/ as before (and a path no file matches is handed back to the files,
-// for the 404 page).
+// script (worker/index.ts) that counts gg's update checks under /update/ (answering 204).
+// The script runs first for /update/* only; every other request is served from public/ as
+// before (and a path no file matches is handed back to the files, for the 404 page).
 // Docs: https://developers.cloudflare.com/workers/static-assets/
 {
   "name": "gg-site",

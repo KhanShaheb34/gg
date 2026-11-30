@@ -518,10 +518,13 @@ impl Store {
     /// only once it is written. Holds the lock throughout, so writes land in order. While the
     /// file is not saved to (see [`Store::problem`]), the change applies in memory only.
     fn change<R>(&self, f: impl FnOnce(&mut StoreData) -> Result<R>) -> Result<R> {
+        // `unreadable` before `data`, as `reset` takes them: a change from another thread (the
+        // counted day, saved off the async workers) never waits on `reset` while it waits here.
+        let unreadable = lock(&self.unreadable);
         let mut data = self.lock();
         let mut next = data.clone();
         let out = f(&mut next)?;
-        if lock(&self.unreadable).is_some() {
+        if unreadable.is_some() {
             *data = next;
             return Ok(out);
         }
@@ -750,6 +753,12 @@ impl StoreData {
         let mut merged = top.clone();
         if let Ok(Value::Object(known)) = serde_json::to_value(self) {
             merge(&mut merged, known);
+        }
+        // Written only when there is one: a value that could not be read goes with the first
+        // save (the file as it was is copied aside first), rather than stay and be lost again
+        // at each load.
+        if self.last_counted_check.is_none() {
+            merged.remove("lastCountedCheck");
         }
         merged
     }
@@ -1720,6 +1729,24 @@ mod tests {
         let edited = Store::load(config.path());
         assert!(edited.settings().count_usage);
         assert_eq!(edited.last_counted_check(), None);
+        // Its first save drops the day it could not read (the file is copied aside once);
+        // loaded again, nothing is lost, so nothing more is copied.
+        let copies = || {
+            fs::read_dir(config.path())
+                .unwrap()
+                .filter(|e| e.as_ref().unwrap().file_name() != "state.json")
+                .count()
+        };
+        edited
+            .update_settings(patch(serde_json::json!({ "theme": "dark" })))
+            .unwrap();
+        let text = fs::read_to_string(config.path().join("state.json")).unwrap();
+        assert!(!text.contains("lastCountedCheck"), "{text}");
+        let after_first = copies();
+        Store::load(config.path())
+            .update_settings(patch(serde_json::json!({ "theme": "light" })))
+            .unwrap();
+        assert_eq!(copies(), after_first);
     }
 
     /// "Generate with AI": the tool, each tool's model, the two prompt templates and the

@@ -55,8 +55,8 @@ struct CoreSlot {
     core: OnceCell<Result<Arc<Core>, CoreError>>,
     /// gg updates itself (always, but in a performance build given no test source).
     updates: bool,
-    /// Where a counted update check goes first ([`COUNT_ENDPOINT`]; in a performance build
-    /// only a local test one, or none).
+    /// Where the counting request beside each update check goes ([`COUNT_ENDPOINT`]; in a
+    /// performance build only a local test one, or none).
     count_endpoint: Option<tauri::Url>,
 }
 
@@ -502,7 +502,8 @@ pub fn run() {
     ));
     #[cfg(not(feature = "perf"))]
     let updates = true;
-    // Counted checks go there first (when the setting is on; see update.rs).
+    // The counting request beside each check goes there (when the setting is on; see
+    // update.rs). It is never asked for updates.
     #[cfg(not(feature = "perf"))]
     let count_endpoint = tauri::Url::parse(COUNT_ENDPOINT).ok();
     // First of all: a second launch (`gg <path>` starts a new instance) hands its folders to
@@ -643,12 +644,10 @@ pub fn run() {
 /// The one place the app gets updates from (tauri.conf.json's `plugins.updater`).
 pub const UPDATE_ENDPOINT: &str =
     "https://github.com/KhanShaheb34/gg/releases/latest/download/latest.json";
-/// Where a counted update check goes first (the setting on): gg.shakirul.com counts it and
-/// redirects to [`UPDATE_ENDPOINT`]. The updater fills in the system (`darwin`, `linux`,
-/// `windows`), the processor and the running version; gg adds the day's and month's flags
-/// as the query.
-pub const COUNT_ENDPOINT: &str =
-    "https://gg.shakirul.com/update/{{target}}/{{arch}}/{{current_version}}";
+/// Where the counting request beside each update check goes (the setting on), with
+/// `/<system>/<processor>/<version>?d=…&m=…` added: gg.shakirul.com counts it and answers 204.
+/// Never asked for updates: those come from [`UPDATE_ENDPOINT`] alone.
+pub const COUNT_ENDPOINT: &str = "https://gg.shakirul.com/update";
 /// The public key updates must be signed with (minisign, base64, as the config has it).
 pub const UPDATE_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg2REVFQTcxNUUzQjRGOTUKUldTVlR6dGVjZXJlaG5HSnhwNWVIQUNFdkswUW9aZXZ1dUovQnJHNzVlNnZVdXdiRUxXTmtsMWcK";
 

@@ -30,9 +30,17 @@ tokio = { version = "1", features = ["sync"] }
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 # `~`: update.rs configures its reqwest client, whose type may change in a minor release.
 tauri-plugin-updater = "~2.14.1"
+# The counting request beside each update check (src/update.rs): the updater's own HTTP
+# client and TLS, with the features it already has (nothing new is built).
+reqwest = { version = "0.13", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
+# A mock app for update.rs's tests, which run the updater plugin against servers on 127.0.0.1.
+# Not on Windows: a test program built with it does not start there (it needs the app's
+# manifest, which only the app's own build embeds); those tests run on macOS and Linux.
+[target.'cfg(not(windows))'.dev-dependencies]
+tauri = { version = "2", features = ["test"] }
 
 [dev-dependencies]
-# A mock app for update.rs's tests, which run the updater plugin against servers on 127.0.0.1.
-tauri = { version = "2", features = ["test"] }
 # A minisign error for the updater's error mapping test (the plugin verifies with it).
 minisign-verify = "0.3"

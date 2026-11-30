@@ -13,9 +13,8 @@
 //! - `version`: the running version; missing: gg-core's.
 //!
 //! Every restart asked for is appended to `<dir>/restarts` (one line: the version), and
-//! nothing restarts. Every check is appended to `<dir>/checks`, one line each: the counting
-//! flags it was given (`d=1&m=0`), or `none` when it was not counted (the setting is off);
-//! a check given flags counts as counted.
+//! nothing restarts. Every check appends a line (`check`) to `<dir>/checks`, and every
+//! counting request its flags (`d=1&m=0`) to `<dir>/counts`; the counting requests are taken.
 
 use std::fs;
 use std::io::Write as _;
@@ -23,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gg_core::update::{
-    Blocker, BoxFuture, Checked, Count, FailureKind, Offer, Progress, UpdateBackend, UpdateFailure,
+    Blocker, BoxFuture, Count, FailureKind, Offer, Progress, UpdateBackend, UpdateFailure,
 };
 use serde::Deserialize;
 
@@ -65,6 +64,15 @@ impl FakeUpdates {
         Some(UpdateFailure::new(kind, answer.detail.clone()))
     }
 
+    /// Appends `line` to `<dir>/<name>`.
+    fn append(&self, name: &str, line: &str) -> std::io::Result<()> {
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.join(name))?;
+        writeln!(file, "{line}")
+    }
+
     fn outcome(&self, name: &str) -> Result<(), UpdateFailure> {
         match self.answer(name).as_ref().and_then(Self::failure) {
             Some(failure) => Err(failure),
@@ -98,30 +106,23 @@ impl UpdateBackend for FakeUpdates {
         parse_blocker(&fs::read_to_string(self.dir.join("blocker")).ok()?)
     }
 
-    fn check(&self, count: Option<Count>) -> BoxFuture<'_, Result<Checked, UpdateFailure>> {
-        let line = count.map_or_else(|| "none".to_owned(), Count::query);
-        let recorded = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.dir.join("checks"))
-            .and_then(|mut file| writeln!(file, "{line}"));
+    fn check(&self) -> BoxFuture<'_, Result<Option<Offer>, UpdateFailure>> {
+        let _ = self.append("checks", "check");
         let answer = self.answer("check.json");
-        let counted = count.is_some() && recorded.is_ok();
         Box::pin(async move {
             let Some(answer) = answer else {
-                return Ok(Checked {
-                    offer: None,
-                    counted,
-                });
+                return Ok(None);
             };
             if let Some(failure) = Self::failure(&answer) {
                 return Err(failure);
             }
-            Ok(Checked {
-                offer: answer.offer.map(|version| Offer { version }),
-                counted,
-            })
+            Ok(answer.offer.map(|version| Offer { version }))
         })
+    }
+
+    fn count(&self, count: Count) -> BoxFuture<'_, bool> {
+        let taken = self.append("counts", &count.query()).is_ok();
+        Box::pin(async move { taken })
     }
 
     fn download<'a>(
@@ -174,24 +175,28 @@ mod tests {
     async fn it_answers_from_its_files() {
         let dir = tempfile::tempdir().unwrap();
         let fake = FakeUpdates::new(dir.path().to_path_buf());
-        assert_eq!(fake.check(None).await, Ok(Checked::default()));
+        assert_eq!(fake.check().await, Ok(None));
         fs::write(dir.path().join("check.json"), r#"{"offer": "9.0.0"}"#).unwrap();
-        let count = Count {
-            day: true,
-            month: false,
-        };
         assert_eq!(
-            fake.check(Some(count)).await,
-            Ok(Checked {
-                offer: Some(Offer {
-                    version: "9.0.0".into()
-                }),
-                counted: true
+            fake.check().await,
+            Ok(Some(Offer {
+                version: "9.0.0".into()
+            }))
+        );
+        assert!(
+            fake.count(Count {
+                day: true,
+                month: false
             })
+            .await
         );
         assert_eq!(
             fs::read_to_string(dir.path().join("checks")).unwrap(),
-            "none\nd=1&m=0\n"
+            "check\ncheck\n"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("counts")).unwrap(),
+            "d=1&m=0\n"
         );
         fs::write(
             dir.path().join("check.json"),
@@ -199,7 +204,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            fake.check(None).await,
+            fake.check().await,
             Err(UpdateFailure::new(FailureKind::Offline, "no route"))
         );
         let mut seen = Vec::new();

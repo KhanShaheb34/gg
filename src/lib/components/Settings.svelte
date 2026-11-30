@@ -943,9 +943,9 @@
             <span>
               Count this copy in anonymous usage numbers
               <span class="check-note" data-testid="settings-count-usage-note"
-                >Each check goes first to gg.shakirul.com with gg’s version, system and processor, and whether it is this copy’s first
-                check today and this month; those and the country are counted, nothing that identifies this copy is kept, and gg is
-                sent on to GitHub. Off, checks go straight to GitHub.</span
+                >When gg looks for updates it also sends one small request to gg.shakirul.com: gg’s version, system and processor, and
+                whether it is this copy’s first check today and this month. Those and the country are counted; nothing that
+                identifies this copy is kept. Updates still come from GitHub alone. Off, no request is made.</span
               >
             </span>
           </label>

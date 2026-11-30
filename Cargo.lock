@@ -1395,6 +1395,8 @@ version = "0.6.0"
 dependencies = [
  "gg-core",
  "minisign-verify",
+ "reqwest",
+ "rustls",
  "serde_json",
  "tauri",
  "tauri-build",

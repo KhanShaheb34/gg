@@ -2,10 +2,7 @@
 // written as. Kept apart from index.ts, whose module may export its handler only (the Workers
 // runtime refuses any other export).
 
-/** The update file every check is sent on to: the same one gg asks when it is not counted. */
-export const LATEST = "https://github.com/KhanShaheb34/gg/releases/latest/download/latest.json";
-
-/** What the Tauri updater puts for `{{target}}` and `{{arch}}`. */
+/** The Tauri updater's names for systems and processors, which gg sends. */
 const SYSTEMS = new Set(["darwin", "linux", "windows"]);
 const PROCESSORS = new Set(["x86_64", "aarch64", "i686", "armv7", "riscv64"]);
 /** A release's version: X.Y.Z, each part at most four digits, perhaps a pre-release. */

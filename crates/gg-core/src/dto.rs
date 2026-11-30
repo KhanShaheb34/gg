@@ -1199,10 +1199,10 @@ pub struct Settings {
     /// Whether gg looks for a new version of itself shortly after it starts and about once a
     /// day while it runs (see [`crate::update`]).
     pub check_for_updates: bool,
-    /// Whether gg's update checks go first through gg.shakirul.com, which counts them
-    /// (anonymously: version, system, processor, country and the first-of-the-day and
-    /// first-of-the-month flags) and sends gg on to GitHub's file; off, they go to GitHub
-    /// alone (see [`crate::update::Count`]).
+    /// Whether each update check also sends one small request to gg.shakirul.com, which
+    /// counts it anonymously (version, system, processor, country and the first-of-the-day
+    /// and first-of-the-month flags); updates come from GitHub either way. Off, no such
+    /// request is made (see [`crate::update::Count`]).
     pub count_usage: bool,
     /// Whether a push the user asks for shows the side panel's Pull request tab for the
     /// branch pushed, when the branch has no open pull request (and is not the default

@@ -687,17 +687,18 @@ the key built into gg; then a notice says **gg X.Y.Z is ready** with **Restart t
 - **Settings → About → Check for updates automatically** turns the checks off (a download
   they started stops too); **Check now** looks at once, whatever the setting.
 - **Settings → About → Count this copy in anonymous usage numbers** (on by default): each
-  check, automatic or **Check now**, first asks
-  `gg.shakirul.com/update/<system>/<processor>/<version>?d=…&m=…`, which counts it and
-  redirects to the same `latest.json` on GitHub. `d=1` marks this copy's first counted check of
-  its local day, `m=1` its first of the calendar month; nothing else is sent, and no
-  identifier exists to send. The site records the version, system, processor, the two flags
-  and the country Cloudflare gives the request, never the IP address or user agent (Cloudflare,
-  as the host, sees those as any server does). gg keeps the date of its last counted check
-  (`lastCountedCheck` in its settings file) to know when a day or month is new. If
-  gg.shakirul.com does not answer within 10 seconds, or answers anything else than the
-  redirect, the check asks GitHub directly, so updates never depend on it. Turned off, the
-  next check (no restart needed) goes straight to GitHub and nothing reaches gg.shakirul.com.
+  time gg looks for updates (automatically or with **Check now**) it also sends one small
+  request, `gg.shakirul.com/update/<system>/<processor>/<version>?d=…&m=…`. `d=1` marks this
+  copy's first counted check of its local day, `m=1` its first of the calendar month; nothing
+  else is sent (no user agent or cookie), and no identifier exists to send. The site records
+  the version, system, processor, the two flags and the country Cloudflare gives the request,
+  never the IP address (Cloudflare, as the host, sees it as any server does), and answers with
+  nothing. The request runs beside the check and apart from it: updates come from GitHub
+  alone, its answer is never read (only whether it arrived, to know the day was counted),
+  redirects are not followed, it gives up after 10 seconds, and it can neither delay nor stop
+  the check. gg keeps the date of its last counted check (`lastCountedCheck` in its settings
+  file) to know when a day or month is new. Turned off, the next check (no restart needed)
+  sends no such request.
 
 Where gg cannot replace itself, a notice says **gg X.Y.Z is available**, why, and links the
 download page (gg.shakirul.com):

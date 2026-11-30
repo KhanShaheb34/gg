@@ -1,8 +1,8 @@
-// The site's Worker: what a counted update check is written as (and that nothing else of the
-// request is), what is not written, and that every check is sent on to GitHub's file,
-// whatever happens. Run with the UI's unit tests (vitest); no network.
+// The site's Worker: what a counting request is written as (and that nothing else of the
+// request is), what is not written, and that every one is answered 204 with no body, whatever
+// happens. Run with the UI's unit tests (vitest); no network.
 import { describe, expect, it, vi } from "vitest";
-import { type DataPoint, LATEST, readCheck } from "./check";
+import { type DataPoint, readCheck } from "./check";
 import * as module from "./index";
 import worker, { type Env } from "./index";
 
@@ -39,19 +39,20 @@ function env(write: (p: DataPoint) => void = () => {}) {
   return { env: e, points, assets };
 }
 
-async function expectToLatest(response: Response) {
-  expect(response.status).toBe(302);
-  expect(response.headers.get("Location")).toBe(LATEST);
+/** The one answer: 204, no body, no redirect, not cached. */
+async function expectNoContent(response: Response) {
+  expect(response.status).toBe(204);
+  expect(response.headers.get("Location")).toBeNull();
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(await response.text()).toBe("");
 }
 
 describe("a counted check", () => {
-  it("is written as one data point of version, system, processor, country and the two flags, and sent on to GitHub", async () => {
+  it("is written as one data point of version, system, processor, country and the two flags, and answered with nothing", async () => {
     const { env: e, points, assets } = env();
-    await expectToLatest(await worker.fetch(request("/update/darwin/aarch64/0.7.0?d=1&m=1", { country: "BD" }), e));
-    await expectToLatest(await worker.fetch(request("/update/windows/x86_64/0.7.0?d=1&m=0", { country: "DE" }), e));
-    await expectToLatest(await worker.fetch(request("/update/linux/x86_64/1.10.2-rc.1?m=0&d=0", { country: "US" }), e));
+    await expectNoContent(await worker.fetch(request("/update/darwin/aarch64/0.7.0?d=1&m=1", { country: "BD" }), e));
+    await expectNoContent(await worker.fetch(request("/update/windows/x86_64/0.7.0?d=1&m=0", { country: "DE" }), e));
+    await expectNoContent(await worker.fetch(request("/update/linux/x86_64/1.10.2-rc.1?m=0&d=0", { country: "US" }), e));
     expect(points).toEqual([
       { indexes: ["darwin"], blobs: ["0.7.0", "darwin", "aarch64", "BD"], doubles: [1, 1, 1] },
       { indexes: ["windows"], blobs: ["0.7.0", "windows", "x86_64", "DE"], doubles: [1, 1, 0] },
@@ -118,9 +119,9 @@ describe("anything that is not a check gg sends", () => {
     "/update/darwin/aarch64/%2E%2E?d=1&m=1",
   ];
 
-  it.each(junk)("%s is not written, and still goes to GitHub's file", async (path) => {
+  it.each(junk)("%s is not written, and answered the same", async (path) => {
     const { env: e, points, assets } = env();
-    await expectToLatest(await worker.fetch(request(path, { country: "BD" }), e));
+    await expectNoContent(await worker.fetch(request(path, { country: "BD" }), e));
     expect(points).toEqual([]);
     expect(assets).not.toHaveBeenCalled();
   });
@@ -128,23 +129,23 @@ describe("anything that is not a check gg sends", () => {
   it("a check sent with another method than GET is not written", async () => {
     for (const method of ["HEAD", "POST", "PUT", "DELETE", "OPTIONS"]) {
       const { env: e, points } = env();
-      await expectToLatest(await worker.fetch(request("/update/darwin/aarch64/0.7.0?d=1&m=1", { method, country: "BD" }), e));
+      await expectNoContent(await worker.fetch(request("/update/darwin/aarch64/0.7.0?d=1&m=1", { method, country: "BD" }), e));
       expect(points).toEqual([]);
     }
   });
 });
 
-describe("the redirect never fails", () => {
+describe("the answer never changes", () => {
   it("when writing throws", async () => {
     const { env: e } = env(() => {
       throw new Error("Analytics Engine is down");
     });
-    await expectToLatest(await worker.fetch(request("/update/darwin/aarch64/0.7.0?d=1&m=1", { country: "BD" }), e));
+    await expectNoContent(await worker.fetch(request("/update/darwin/aarch64/0.7.0?d=1&m=1", { country: "BD" }), e));
   });
 
   it("when the dataset is not bound", async () => {
     const e: Env = { ASSETS: { fetch: async () => new Response("", { status: 404 }) } };
-    await expectToLatest(await worker.fetch(request("/update/darwin/aarch64/0.7.0?d=1&m=1"), e));
+    await expectNoContent(await worker.fetch(request("/update/darwin/aarch64/0.7.0?d=1&m=1"), e));
   });
 
   it("when the request's edge data cannot be read", async () => {
@@ -155,7 +156,7 @@ describe("the redirect never fails", () => {
         throw new Error("no cf");
       },
     });
-    await expectToLatest(await worker.fetch(r, e));
+    await expectNoContent(await worker.fetch(r, e));
     expect(points).toEqual([]);
   });
 });

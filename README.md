@@ -384,17 +384,17 @@ On Windows and Linux, Ctrl stands for ⌘. Press **?** in the app for the full l
   you use pull requests or list your repositories to clone.
 - Those update checks are counted, anonymously, so that we know roughly how many people use
   gg, where, and on what. With **Count this copy in anonymous usage numbers** on (Settings →
-  About, on by default), each check goes first to gg.shakirul.com, which sends gg on to the
-  same file on GitHub. That request says gg's version, the system (macOS, Windows, Linux) and
-  processor, and two yes-or-no flags: whether it is this copy's first check of the day, and of
-  the month. The site records those with the country Cloudflare places the request in, and
-  nothing else: not your IP address, the user agent, a cookie or any identifier; gg has none to
-  send. On your machine gg keeps only the date of its last counted check, in its settings file.
-  Cloudflare, which hosts the site, necessarily sees the connection as any web server does (your
-  IP address, the user agent naming the updater). Turn it off and the checks go straight to
-  GitHub as before, and nothing is sent to gg.shakirul.com; turning off the automatic checks
-  stops both. Both requests, to GitHub and to gg.shakirul.com, carry nothing about your
-  repositories.
+  About, on by default), each time gg looks for updates it also sends one small request to
+  gg.shakirul.com. It says gg's version, the system (macOS, Windows, Linux) and processor, and
+  two yes-or-no flags: whether it is this copy's first check of the day, and of the month. The
+  site records those with the country Cloudflare places the request in, and nothing else: not
+  your IP address, a user agent, a cookie or any identifier; gg has none to send. On your
+  machine gg keeps only the date of its last counted check, in its settings file. Cloudflare,
+  which hosts the site, necessarily sees the connection as any web server does (your IP
+  address, for one). The request has no say in updates: they still come from GitHub alone, its
+  answer is not read, and it can neither delay nor stop a check. Turn it off and no request is
+  made; turning off the automatic checks stops both. Neither request carries anything about
+  your repositories.
 - **Generate with AI** sends something off your machine only when you click it, and gg does
   not send it: it runs the Claude Code or Codex you installed, which sends the prompt to its
   provider (Anthropic or OpenAI) under your account, as it does in your terminal. The prompt

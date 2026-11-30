@@ -69,8 +69,12 @@ function parse(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--sql") options.sql = true;
-    else if (a === "--days") options.days = Number(argv[++i]);
-    else if (a === "--month") options.month = argv[++i];
+    else if (a === "--days" || a === "--month") {
+      const value = argv[++i];
+      if (value === undefined || value.startsWith("--")) throw new Error(`${a} needs a value`);
+      if (a === "--days") options.days = Number(value);
+      else options.month = value;
+    }
     else if (a === "all" || REPORTS.includes(a)) options.report = a;
     else throw new Error(`unknown argument: ${a}`);
   }

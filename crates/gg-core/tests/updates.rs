@@ -9,7 +9,7 @@ use std::time::Duration;
 use gg_core::error::ErrorCode;
 use gg_core::testutil::{RecordingSink, TestRepo};
 use gg_core::update::{
-    Blocker, BoxFuture, Checked, Count, Offer, Progress, UpdateBackend, UpdateFailure, is_newer,
+    Blocker, BoxFuture, Count, Offer, Progress, UpdateBackend, UpdateFailure, is_newer,
 };
 use gg_core::{Core, CoreError};
 use serde_json::{Value, json};
@@ -27,9 +27,9 @@ struct Fake {
     installs: AtomicUsize,
     /// When set, an install waits for a message, then answers with it (`true`: it worked).
     install_gate: Mutex<Option<std::sync::mpsc::Receiver<bool>>>,
-    /// The flags each check was given, oldest first.
-    counts: Mutex<Vec<Option<Count>>>,
-    /// The counting source does not answer (each check falls back, uncounted).
+    /// The flags of each counting request, oldest first.
+    counts: Mutex<Vec<Count>>,
+    /// The counting source does not take them.
     count_down: std::sync::atomic::AtomicBool,
 }
 
@@ -40,17 +40,20 @@ impl UpdateBackend for Fake {
     fn blocker(&self) -> Option<Blocker> {
         self.blocker.lock().unwrap().clone()
     }
-    fn check(&self, count: Option<Count>) -> BoxFuture<'_, Result<Checked, UpdateFailure>> {
+    fn check(&self) -> BoxFuture<'_, Result<Option<Offer>, UpdateFailure>> {
         self.checks.fetch_add(1, Ordering::SeqCst);
-        self.counts.lock().unwrap().push(count);
         let offer = self
             .offer
             .lock()
             .unwrap()
             .clone()
             .map(|version| Offer { version });
-        let counted = count.is_some() && !self.count_down.load(Ordering::SeqCst);
-        Box::pin(async move { Ok(Checked { offer, counted }) })
+        Box::pin(async move { Ok(offer) })
+    }
+    fn count(&self, count: Count) -> BoxFuture<'_, bool> {
+        self.counts.lock().unwrap().push(count);
+        let taken = !self.count_down.load(Ordering::SeqCst);
+        Box::pin(async move { taken })
     }
     fn download<'a>(
         &'a self,
@@ -205,7 +208,8 @@ async fn automatic_checks_follow_the_setting() {
     assert_eq!(settings["checkForUpdates"], true);
 }
 
-/// Waits until `fake` has been asked `n` checks and the last one has ended.
+/// Waits until `fake` has been asked `n` checks, the last one has ended, and so has any
+/// counting request beside it.
 async fn checked(h: &H, fake: &Fake, n: usize) {
     let deadline = tokio::time::Instant::now() + TIMEOUT;
     while fake.checks.load(Ordering::SeqCst) < n
@@ -214,12 +218,13 @@ async fn checked(h: &H, fake: &Fake, n: usize) {
         assert!(tokio::time::Instant::now() < deadline, "no check {n}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    h.core.update_counts_settled().await;
 }
 
-/// Counting the checks: on by default, with the first-of-the-day and first-of-the-month
-/// flags; turned off in Settings, the next check (no restart) carries none, and the setting
-/// and the day of the last counted check are kept for the next start, which goes on from
-/// that day. Nothing else is written.
+/// Counting the checks: on by default, one counting request beside each check with the
+/// first-of-the-day and first-of-the-month flags; turned off in Settings, the next check (no
+/// restart) sends none, and the setting and the day of the last counted check are kept for
+/// the next start, which goes on from that day. Nothing else is written.
 #[tokio::test]
 async fn counting_follows_its_setting_at_once_and_is_kept() {
     let config = tempfile::tempdir().unwrap();
@@ -239,7 +244,7 @@ async fn counting_follows_its_setting_at_once_and_is_kept() {
             }
         }
     };
-    let flags = |day, month| Some(Count { day, month });
+    let flags = |day, month| Count { day, month };
     let stored = || -> Value {
         serde_json::from_str(&std::fs::read_to_string(config.path().join("state.json")).unwrap())
             .unwrap()
@@ -264,9 +269,10 @@ async fn counting_follows_its_setting_at_once_and_is_kept() {
     assert!(!h.core.update_checks_counted());
     h.call("check_for_updates", json!({})).await;
     checked(&h, &fake, 3).await;
+    assert_eq!(fake.checks.load(Ordering::SeqCst), 3);
     assert_eq!(
         *fake.counts.lock().unwrap(),
-        [flags(true, true), flags(false, false), None]
+        [flags(true, true), flags(false, false)]
     );
     assert_eq!(stored()["settings"]["countUsage"], false);
     drop(h);
@@ -281,7 +287,7 @@ async fn counting_follows_its_setting_at_once_and_is_kept() {
         .await;
     h.call("check_for_updates", json!({})).await;
     checked(&h, &fake, 2).await;
-    assert_eq!(*fake.counts.lock().unwrap(), [None, flags(false, false)]);
+    assert_eq!(*fake.counts.lock().unwrap(), [flags(false, false)]);
     // Back to the defaults: on.
     h.call("update_settings", json!({"patch": {"countUsage": false}}))
         .await;
@@ -305,8 +311,8 @@ async fn counting_follows_its_setting_at_once_and_is_kept() {
     assert_eq!(file["lastCountedCheck"], "2026-12-01");
 }
 
-/// The counting source not answering leaves the day unremembered: the next check says it
-/// is the day's first again.
+/// The counting source not taking the request leaves the day unremembered: the next check's
+/// request says it is the day's first again.
 #[tokio::test]
 async fn a_check_the_counting_source_did_not_answer_is_not_remembered() {
     let fake = Arc::new(Fake::default());
@@ -320,11 +326,8 @@ async fn a_check_the_counting_source_did_not_answer_is_not_remembered() {
     h.call("check_for_updates", json!({})).await;
     checked(&h, &fake, 3).await;
     let counts = fake.counts.lock().unwrap().clone();
-    assert!(
-        counts[0].unwrap().day && counts[1].unwrap().day,
-        "{counts:?}"
-    );
-    assert!(!counts[2].unwrap().day, "{counts:?}");
+    assert!(counts[0].day && counts[1].day, "{counts:?}");
+    assert!(!counts[2].day, "{counts:?}");
 }
 
 /// Restarting to update waits for git: refused, with the repository named, while an

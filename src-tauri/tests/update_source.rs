@@ -3,10 +3,9 @@
 //! read for it outside `src/update_hook.rs`, which only the `perf` feature compiles (and
 //! which only the perf build's identifier, `com.shakirul.gg.perf`, obeys). The config files
 //! and the build scripts add nothing to `plugins.updater`, and the page is granted none of
-//! the updater's commands. The one other place a check may go, first, is the counting
-//! source, a constant (`COUNT_ENDPOINT`, on gg.shakirul.com), which only redirects to the
-//! same file; `update.rs` alone names it to the updater. (`lib.rs`'s own test checks the
-//! config as compiled into the app.)
+//! the updater's commands. The counting request sent beside a check goes to a constant
+//! (`COUNT_ENDPOINT`, on gg.shakirul.com) and is never given to the updater: no code names
+//! an endpoint to it. (`lib.rs`'s own test checks the config as compiled into the app.)
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -100,11 +99,6 @@ fn only_the_perf_build_has_a_test_source() {
         // Comments may name them; code may not.
         for (n, line) in app_code.lines().enumerate() {
             let code = line.split("//").next().unwrap();
-            // The counting source, and nothing else, is given to the updater in update.rs.
-            if name == "update.rs" && code.trim() == "builder = builder.endpoints(vec![counting])?;"
-            {
-                continue;
-            }
             for hook in hooks {
                 assert!(
                     !code.contains(hook),
@@ -139,21 +133,15 @@ fn only_the_perf_build_has_a_test_source() {
     assert!(hook.contains("identifier != PERF_IDENTIFIER"));
 }
 
-/// The counting source is gg.shakirul.com over HTTPS, a constant; update.rs gives the
-/// updater nothing else than it (from the backend's own `count_endpoint`, which lib.rs sets
-/// from that constant only, outside a perf build), and only once with the flags as its query.
+/// The counting request goes to gg.shakirul.com over HTTPS, a constant that lib.rs gives
+/// the backend (outside a perf build) and nothing else; it is sent with its own client that
+/// follows no redirect, and only its status is looked at: it is never made an update.
 #[test]
-fn the_counting_source_is_gg_s_own_and_fixed() {
+fn the_counting_request_is_gg_s_own_and_never_an_update_source() {
     assert_eq!(
         gg_desktop_lib::COUNT_ENDPOINT,
-        "https://gg.shakirul.com/update/{{target}}/{{arch}}/{{current_version}}"
+        "https://gg.shakirul.com/update"
     );
-    let update = read("src-tauri/src/update.rs");
-    let app_code = update.split("#[cfg(test)]\nmod tests").next().unwrap();
-    assert_eq!(app_code.matches(".endpoints(").count(), 1);
-    assert!(app_code.contains(
-        "let counting = count.and_then(|c| Some(counted_url(self.count_endpoint.as_ref()?, c)));"
-    ));
     let lib = read("src-tauri/src/lib.rs");
     assert!(lib.contains("let count_endpoint = tauri::Url::parse(COUNT_ENDPOINT).ok();"));
     assert_eq!(
@@ -161,6 +149,12 @@ fn the_counting_source_is_gg_s_own_and_fixed() {
         2,
         "the normal build's and the perf build's"
     );
+    let update = read("src-tauri/src/update.rs");
+    let app_code = update.split("#[cfg(test)]\nmod tests").next().unwrap();
+    assert!(!app_code.contains(".endpoints("));
+    assert!(app_code.contains(".redirect(reqwest::redirect::Policy::none())"));
+    assert_eq!(app_code.matches("response.").count(), 1);
+    assert!(app_code.contains("Ok(response) => response.status().is_success(),"));
 }
 
 /// The page is granted none of the updater's commands: the core drives it.

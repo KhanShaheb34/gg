@@ -1058,6 +1058,12 @@ impl Core {
         self.updates.counting()
     }
 
+    /// Waits until no counting request is under way (tests).
+    #[cfg(any(test, feature = "testutil"))]
+    pub async fn update_counts_settled(&self) {
+        self.updates.counts_settled().await;
+    }
+
     /// What "today" is for the update checks' flags (tests).
     #[cfg(any(test, feature = "testutil"))]
     pub fn set_update_today(&self, today: crate::update::Today) {

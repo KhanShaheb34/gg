@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use syntect::parsing::{ParseState, ScopeStack, ScopeStackOp, SyntaxReference};
 
 use super::classes::{Class, Classifier};
-use super::{Budget, Stopped, set};
+use super::{Budget, MAX_LINE_BYTES, Stopped, set, within_caps};
 
 /// Lines below this many are coloured on one thread.
 const PARALLEL_MIN_LINES: usize = 240;
@@ -60,6 +60,9 @@ impl State {
         buf: &mut String,
         classifier: &mut Classifier,
     ) -> Result<Box<str>, Stopped> {
+        if line.len() > MAX_LINE_BYTES {
+            return Err(Stopped::Plain);
+        }
         buf.clear();
         buf.push_str(line);
         buf.push('\n');
@@ -143,6 +146,9 @@ pub(crate) fn colour_file(
     threads: usize,
     budget: Budget<'_>,
 ) -> Result<Run, Stopped> {
+    if !within_caps(lines.iter().map(String::as_str)) {
+        return Err(Stopped::Plain);
+    }
     let upto = upto.min(lines.len());
     let pieces = threads.min(upto / PIECE_MIN_LINES).max(1);
     if upto < PARALLEL_MIN_LINES || pieces < 2 {
@@ -227,6 +233,9 @@ pub(crate) fn colour_old(
     need: &BTreeSet<usize>,
     budget: Budget<'_>,
 ) -> Result<HashMap<usize, Box<str>>, Stopped> {
+    if !within_caps(old.iter().map(String::as_str)) {
+        return Err(Stopped::Plain);
+    }
     let mut out = HashMap::new();
     let Some(&last) = need.last() else {
         return Ok(out);

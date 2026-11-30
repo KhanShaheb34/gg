@@ -118,6 +118,22 @@ impl Budget<'_> {
     }
 }
 
+/// Whether text of these lines may be coloured at all: no line longer than [`MAX_LINE_BYTES`],
+/// no more than [`MAX_FILE_LINES`] lines, [`MAX_FILE_BYTES`] in all. The one rule every way to
+/// the parser takes (a file read from git or the disk, a pull request's lines from GitHub): text
+/// past it stays plain, and nothing of it is parsed.
+pub fn within_caps<'a>(lines: impl IntoIterator<Item = &'a str>) -> bool {
+    let (mut count, mut bytes) = (0usize, 0usize);
+    for line in lines {
+        count += 1;
+        bytes += line.len() + 1;
+        if line.len() > MAX_LINE_BYTES || count > MAX_FILE_LINES || bytes > MAX_FILE_BYTES {
+            return false;
+        }
+    }
+    true
+}
+
 /// A file's lines as the diff has them: split at LF, a CR before it left out, read lossily (a
 /// byte that is not UTF-8 is U+FFFD), as `git::diff` reads a diff's lines. A file with a line
 /// longer than [`MAX_LINE_BYTES`], or more than [`MAX_FILE_LINES`] lines, is `None`.

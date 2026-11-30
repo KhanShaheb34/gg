@@ -160,7 +160,8 @@ pub fn patch_diff(
         diff.body = DiffBody::NotGiven;
     }
     if let (Some(view), DiffBody::Text { hunks, .. }) = (colours_for, &diff.body)
-        && lines_in(hunks) <= 2 * MAX_FILE_LINES
+        // Past the caps (a minified or huge file): plain, and no colouring started at all.
+        && crate::syntax::within_caps(hunks.iter().flat_map(|h| &h.lines).map(|l| l.text.as_str()))
     {
         let job = Job {
             path: path.to_owned(),
@@ -777,6 +778,40 @@ mod tests {
             assert_eq!(d.status, status);
             assert_eq!(d.old_path.as_deref(), Some("a.md"));
         }
+    }
+
+    /// A pull request's lines past the colours' caps (a very long line, too many bytes): no
+    /// colouring is started for them at all.
+    #[test]
+    fn a_pull_requests_lines_past_the_caps_start_no_colouring() {
+        let long = format!(
+            "@@ -1 +1 @@\n-a\n+{}\n",
+            "x".repeat(crate::syntax::MAX_LINE_BYTES + 1)
+        );
+        let many: String = std::iter::once("@@ -0,0 +1,12000 @@\n".to_owned())
+            .chain((0..12_000).map(|i| format!("+let v{i} = \"{}\";\n", "y".repeat(100))))
+            .collect();
+        for patch in [&long, &many] {
+            let d = patch_diff(
+                "a.ts",
+                None,
+                EntryStatus::M,
+                Some(patch),
+                true,
+                Some("test-caps"),
+            );
+            assert!(matches!(d.body, DiffBody::Text { .. }));
+            assert_eq!(d.syntax, None);
+        }
+        let d = patch_diff(
+            "a.ts",
+            None,
+            EntryStatus::M,
+            Some("@@ -1 +1 @@\n-a\n+b\n"),
+            true,
+            Some("test-caps"),
+        );
+        assert!(d.syntax.is_some(), "within the caps: coloured");
     }
 
     /// The old name's part stands in only when the output is whole: cut at the cap, the part

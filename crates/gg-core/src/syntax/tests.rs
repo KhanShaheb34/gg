@@ -156,39 +156,197 @@ fn every_language_gives_sensible_classes() {
     // (file, its text, [(line, a piece of it, its class)]).
     type Case<'a> = (&'a str, &'a str, &'a [(usize, &'a str, char)]);
     let cases: &[Case] = &[
-        ("a.rs", "// note\nfn main() {\n    let x = \"hi\";\n    let y = 42;\n}\nstruct Cart;\n",
-            &[(1, "note", c), (2, "fn", k), (2, "main", f), (3, "\"hi\"", s), (4, "42", n), (6, "Cart", t)]),
-        ("a.ts", "// note\nexport function total(items: Item[]): number {\n  const s = \"hi\";\n  return 42;\n}\n",
-            &[(1, "note", c), (2, "function", k), (2, "total", f), (3, "\"hi\"", s), (4, "return", k), (4, "42", n)]),
-        ("a.tsx", "export const A = () => <div className=\"x\">hi</div>;\n",
-            &[(1, "const", k), (1, "div", tag), (1, "className", attr), (1, "\"x\"", s)]),
-        ("a.js", "// note\nfunction f() { return 'x'; }\n", &[(1, "note", c), (2, "function", k), (2, "'x'", s)]),
-        ("a.svelte", "<script lang=\"ts\">\n  let count: number = 0;\n</script>\n<button on:click={inc}>Add</button>\n",
-            &[(2, "let", k), (2, "0", n), (4, "button", tag)]),
-        ("a.vue", "<template>\n  <div class=\"x\"></div>\n</template>\n<script>\nexport default { name: 'A' }\n</script>\n",
-            &[(2, "div", tag), (2, "class", attr), (5, "export", k), (5, "'A'", s)]),
-        ("a.json", "{\n  \"name\": \"gg\",\n  \"n\": 1,\n  \"ok\": true\n}\n",
-            &[(2, "\"name\"", p), (2, "\"gg\"", s), (3, "1", n)]),
-        ("a.yml", "# note\nname: gg\non:\n  push: [main]\nretries: 2\n", &[(1, "note", c), (2, "name", p), (5, "2", n)]),
-        ("a.toml", "# note\n[package]\nname = \"gg\"\nversion = 1\n", &[(1, "note", c), (3, "name", p), (3, "\"gg\"", s), (4, "1", n)]),
+        (
+            "a.rs",
+            "// note\nfn main() {\n    let x = \"hi\";\n    let y = 42;\n}\nstruct Cart;\n",
+            &[
+                (1, "note", c),
+                (2, "fn", k),
+                (2, "main", f),
+                (3, "\"hi\"", s),
+                (4, "42", n),
+                (6, "Cart", t),
+            ],
+        ),
+        (
+            "a.ts",
+            "// note\nexport function total(items: Item[]): number {\n  const s = \"hi\";\n  return 42;\n}\n",
+            &[
+                (1, "note", c),
+                (2, "function", k),
+                (2, "total", f),
+                (3, "\"hi\"", s),
+                (4, "return", k),
+                (4, "42", n),
+            ],
+        ),
+        (
+            "a.tsx",
+            "export const A = () => <div className=\"x\">hi</div>;\n",
+            &[
+                (1, "const", k),
+                (1, "div", tag),
+                (1, "className", attr),
+                (1, "\"x\"", s),
+            ],
+        ),
+        (
+            "a.js",
+            "// note\nfunction f() { return 'x'; }\n",
+            &[(1, "note", c), (2, "function", k), (2, "'x'", s)],
+        ),
+        (
+            "a.svelte",
+            "<script lang=\"ts\">\n  let count: number = 0;\n</script>\n<button on:click={inc}>Add</button>\n",
+            &[(2, "let", k), (2, "0", n), (4, "button", tag)],
+        ),
+        (
+            "a.vue",
+            "<template>\n  <div class=\"x\"></div>\n</template>\n<script>\nexport default { name: 'A' }\n</script>\n",
+            &[
+                (2, "div", tag),
+                (2, "class", attr),
+                (5, "export", k),
+                (5, "'A'", s),
+            ],
+        ),
+        (
+            "a.json",
+            "{\n  \"name\": \"gg\",\n  \"n\": 1,\n  \"ok\": true\n}\n",
+            &[(2, "\"name\"", p), (2, "\"gg\"", s), (3, "1", n)],
+        ),
+        (
+            "a.yml",
+            "# note\nname: gg\non:\n  push: [main]\nretries: 2\n",
+            &[(1, "note", c), (2, "name", p), (5, "2", n)],
+        ),
+        (
+            "a.toml",
+            "# note\n[package]\nname = \"gg\"\nversion = 1\n",
+            &[
+                (1, "note", c),
+                (3, "name", p),
+                (3, "\"gg\"", s),
+                (4, "1", n),
+            ],
+        ),
         ("a.md", "# Title\n\nSome `code` here.\n", &[(1, "Title", h)]),
-        ("a.html", "<!-- note -->\n<div class=\"x\">hi</div>\n", &[(1, "note", c), (2, "div", tag), (2, "class", attr), (2, "\"x\"", s)]),
-        ("a.css", "/* note */\n.a { color: red; margin: 4px; }\n", &[(1, "note", c), (2, "color", p), (2, "4", n)]),
-        ("a.scss", "// note\n$x: 4px;\n.a { margin: $x; }\n", &[(1, "note", c), (3, "margin", p)]),
-        ("a.py", "# note\ndef total(items):\n    return \"hi\" + str(42)\n", &[(1, "note", c), (2, "def", k), (2, "total", f), (3, "\"hi\"", s), (3, "42", n)]),
-        ("a.go", "// note\nfunc main() {\n\tx := \"hi\"\n}\n", &[(1, "note", c), (2, "func", k), (2, "main", f), (3, "\"hi\"", s)]),
-        ("A.java", "// note\npublic class A {\n  int x = 42;\n}\n", &[(1, "note", c), (2, "class", k), (2, "A", t), (3, "42", n)]),
-        ("A.kt", "// note\nfun main() {\n    val s = \"hi\"\n}\n", &[(1, "note", c), (2, "fun", k), (3, "val", k), (3, "\"hi\"", s)]),
-        ("A.swift", "// note\nfunc main() {\n    let s = \"hi\"\n}\n", &[(1, "note", c), (2, "func", k), (3, "let", k), (3, "\"hi\"", s)]),
-        ("a.c", "/* note */\nint main(void) {\n    return 42;\n}\n", &[(1, "note", c), (2, "int", t), (3, "return", k), (3, "42", n)]),
-        ("a.cpp", "// note\n#include <vector>\nint main() { return 0; }\n", &[(1, "note", c), (2, "#include", k), (3, "return", k)]),
-        ("a.cs", "// note\npublic class A { int x = 42; }\n", &[(1, "note", c), (2, "class", k), (2, "42", n)]),
-        ("a.rb", "# note\ndef total\n  \"hi\"\nend\n", &[(1, "note", c), (2, "def", k), (3, "\"hi\"", s)]),
-        ("a.php", "<?php\n// note\nfunction f() { return 'x'; }\n", &[(2, "note", c), (3, "function", k), (3, "'x'", s)]),
-        ("a.sh", "#!/bin/sh\n# note\nif [ -f x ]; then echo \"hi\"; fi\n", &[(2, "note", c), (3, "if", k), (3, "\"hi\"", s)]),
-        ("a.sql", "-- note\nSELECT name FROM users WHERE id = 42;\n", &[(1, "note", c), (2, "SELECT", k), (2, "42", n)]),
-        ("Dockerfile", "# note\nFROM alpine:3\nRUN echo \"hi\"\n", &[(1, "note", c), (2, "FROM", k), (3, "RUN", k)]),
-        ("Makefile", "# note\nall: build\n\techo \"hi\"\n", &[(1, "note", c)]),
+        (
+            "a.html",
+            "<!-- note -->\n<div class=\"x\">hi</div>\n",
+            &[
+                (1, "note", c),
+                (2, "div", tag),
+                (2, "class", attr),
+                (2, "\"x\"", s),
+            ],
+        ),
+        (
+            "a.css",
+            "/* note */\n.a { color: red; margin: 4px; }\n",
+            &[(1, "note", c), (2, "color", p), (2, "4", n)],
+        ),
+        (
+            "a.scss",
+            "// note\n$x: 4px;\n.a { margin: $x; }\n",
+            &[(1, "note", c), (3, "margin", p)],
+        ),
+        (
+            "a.py",
+            "# note\ndef total(items):\n    return \"hi\" + str(42)\n",
+            &[
+                (1, "note", c),
+                (2, "def", k),
+                (2, "total", f),
+                (3, "\"hi\"", s),
+                (3, "42", n),
+            ],
+        ),
+        (
+            "a.go",
+            "// note\nfunc main() {\n\tx := \"hi\"\n}\n",
+            &[
+                (1, "note", c),
+                (2, "func", k),
+                (2, "main", f),
+                (3, "\"hi\"", s),
+            ],
+        ),
+        (
+            "A.java",
+            "// note\npublic class A {\n  int x = 42;\n}\n",
+            &[(1, "note", c), (2, "class", k), (2, "A", t), (3, "42", n)],
+        ),
+        (
+            "A.kt",
+            "// note\nfun main() {\n    val s = \"hi\"\n}\n",
+            &[
+                (1, "note", c),
+                (2, "fun", k),
+                (3, "val", k),
+                (3, "\"hi\"", s),
+            ],
+        ),
+        (
+            "A.swift",
+            "// note\nfunc main() {\n    let s = \"hi\"\n}\n",
+            &[
+                (1, "note", c),
+                (2, "func", k),
+                (3, "let", k),
+                (3, "\"hi\"", s),
+            ],
+        ),
+        (
+            "a.c",
+            "/* note */\nint main(void) {\n    return 42;\n}\n",
+            &[
+                (1, "note", c),
+                (2, "int", t),
+                (3, "return", k),
+                (3, "42", n),
+            ],
+        ),
+        (
+            "a.cpp",
+            "// note\n#include <vector>\nint main() { return 0; }\n",
+            &[(1, "note", c), (2, "#include", k), (3, "return", k)],
+        ),
+        (
+            "a.cs",
+            "// note\npublic class A { int x = 42; }\n",
+            &[(1, "note", c), (2, "class", k), (2, "42", n)],
+        ),
+        (
+            "a.rb",
+            "# note\ndef total\n  \"hi\"\nend\n",
+            &[(1, "note", c), (2, "def", k), (3, "\"hi\"", s)],
+        ),
+        (
+            "a.php",
+            "<?php\n// note\nfunction f() { return 'x'; }\n",
+            &[(2, "note", c), (3, "function", k), (3, "'x'", s)],
+        ),
+        (
+            "a.sh",
+            "#!/bin/sh\n# note\nif [ -f x ]; then echo \"hi\"; fi\n",
+            &[(2, "note", c), (3, "if", k), (3, "\"hi\"", s)],
+        ),
+        (
+            "a.sql",
+            "-- note\nSELECT name FROM users WHERE id = 42;\n",
+            &[(1, "note", c), (2, "SELECT", k), (2, "42", n)],
+        ),
+        (
+            "Dockerfile",
+            "# note\nFROM alpine:3\nRUN echo \"hi\"\n",
+            &[(1, "note", c), (2, "FROM", k), (3, "RUN", k)],
+        ),
+        (
+            "Makefile",
+            "# note\nall: build\n\techo \"hi\"\n",
+            &[(1, "note", c)],
+        ),
     ];
     let mut wrong = Vec::new();
     for (path, text, checks) in cases {
@@ -623,4 +781,47 @@ fn print_scopes() {
             let _ = stack.apply(op);
         }
     }
+}
+
+/// A pull request's lines come from GitHub, of any length and number: past the caps (one very
+/// long line, or too many bytes in all) they stay plain, and nothing of them is parsed; the
+/// same rule as a file's, in the parser's own way in (`within_caps`).
+#[test]
+fn a_pull_requests_lines_past_the_caps_stay_plain() {
+    let long = format!(
+        "@@ -1 +1 @@\n-let a = 1;\n+let a = \"{}\";\n",
+        "x".repeat(MAX_LINE_BYTES)
+    );
+    let many: String = std::iter::once("@@ -0,0 +1,12000 @@\n".to_owned())
+        .chain((0..12_000).map(|i| format!("+let v{i} = \"{}\";\n", "y".repeat(100))))
+        .collect();
+    assert!(many.len() > MAX_FILE_BYTES);
+    let cancel = AtomicBool::new(false);
+    for patch in [&long, &many] {
+        let hunks = crate::git::diff::parse_hunks(patch);
+        assert!(!within_caps(
+            hunks.iter().flat_map(|h| &h.lines).map(|l| l.text.as_str())
+        ));
+        let job = Job {
+            path: "a.ts".into(),
+            hunks,
+            old: None,
+            new: None,
+            alone: true,
+        };
+        // Over budget already: a guard that let it through would stop as over budget instead.
+        let spent = Budget {
+            deadline: Instant::now(),
+            cancel: &cancel,
+        };
+        assert_eq!(colour(job, 4, spent), Err(Stopped::Plain));
+    }
+    // The parser's ways in refuse it too, whatever path leads there.
+    let syntax = detect("a.ts", None).unwrap();
+    let ls = vec!["x".repeat(MAX_LINE_BYTES + 1)];
+    assert_eq!(
+        colour_file(syntax, &ls, 1, 1, budget(&cancel)).err(),
+        Some(Stopped::Plain)
+    );
+    assert!(within_caps(["a", "b"]));
 }

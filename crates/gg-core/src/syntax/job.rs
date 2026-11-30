@@ -12,7 +12,7 @@ use syntect::parsing::SyntaxReference;
 
 use super::cache::{self, Content};
 use super::engine::{Align, Run, colour_file, colour_old};
-use super::{Budget, Stopped, detect, lines_of};
+use super::{Budget, Stopped, detect, lines_of, within_caps};
 use crate::dto::{DiffHunk, DiffLineKind};
 
 /// Reads a side's content (`None`: it could not be read, or it is past the caps).
@@ -321,6 +321,10 @@ fn colour_known(
 /// were a file of its own. A hunk that starts inside a comment or a string is coloured wrong
 /// at its top: GitHub gives nothing above it.
 fn colour_alone(path: &str, hunks: &[DiffHunk], budget: Budget<'_>) -> Result<Colours, Stopped> {
+    // GitHub's lines, of any length and number: the same caps as a file's, over all of them.
+    if !within_caps(hunks.iter().flat_map(|h| &h.lines).map(|l| l.text.as_str())) {
+        return Err(Stopped::Plain);
+    }
     let syntax = detect(path, None).ok_or(Stopped::Plain)?;
     let mut out = Vec::new();
     for h in hunks {

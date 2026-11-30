@@ -320,19 +320,21 @@ Measured on the M1 Pro above, often under load from other work (load averages 5 
   221 / 185 ms, Rust 1,248 lines 100 / 61 ms, CSS 646 lines 26 / 14 ms, Markdown 497 lines
   45 / 26 ms. The first file of a language also compiles its regular expressions (about
   0.4 s more for TypeScript). Reading the definitions the first time: 5 to 12 ms.
-- **A 300-line diff of a 1,000-line TypeScript file** (twenty different files, none coloured
-  before, `e2e/perf/diff`): coloured p50 about 250–300 ms after the click, over the 150 ms
-  aimed at: about 80 ms to the painted lines, 50 ms on the file, about 110–150 ms of
-  colouring (the new side on four threads, the old side from its states, the HEAD blob read
-  meanwhile), 25 ms to draw them. TypeScript is the slowest definition gg ships (fancy-regex
+- **A 300-line diff of a 1,000-line TypeScript file** (150 lines changed in each of twenty
+  different files, none coloured before, `e2e/perf/diff`): coloured p50 about 380 ms after the
+  click (load average 15 to 28 then), over the 150 ms aimed at: about 95 ms to the painted
+  lines, 50 ms on the file, the colouring (the new side on four threads, the old side from its
+  states between the 150 changes, the HEAD blob read meanwhile), 25 ms to draw them. With 60
+  lines changed, under less load, it was 250–300 ms. TypeScript is the slowest definition gg ships (fancy-regex
   runs its look-arounds in a backtracking machine); a file of top-level functions splits
   well over threads, one long class or object does not.
 - **Holding ]** over 15 files 33 ms apart starts no colouring; the last file's colours come
   about 110 ms after the last key when its colours are kept, about 300 ms when they are not.
-- **Scrolling** the largest diff that gets colours (a 5,000-line file, every line changed:
-  10,000 lines, coloured in 1.5–2 s): no frame over 25 ms in most runs, wrapped or not (one
-  run had one 33 ms frame unwrapped). Larger files stay plain (1 MB, 20,000 lines, or past
-  the 1.5 s budget), so the 50,000-line diff scrolls as before.
+- **Scrolling** a large coloured diff (a 3,000-line file, every line changed: 6,000 lines,
+  coloured 1.6 s after the click; the old side coloured on its own threads beside the new):
+  no frame over 25 ms, wrapped or not. A file whose colouring takes past the 1.5 s budget
+  (about 5,000 TypeScript lines all changed, under load) stays plain, as do files over 1 MB or
+  20,000 lines, so the 50,000-line diff scrolls as before.
 - **Start-up and idle memory** (`scripts/perf.sh`, five launches after one, idle): spawn to
   first rows median 780 and 691 ms before, 761 and 772 ms after; the app process's
   footprint median 31.4 and 38.2 MB before, 38.0 and 38.6 MB after (the same build varies

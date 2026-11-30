@@ -53,20 +53,23 @@ fn class_in(path: &str, text: &str, line: usize, piece: &str) -> char {
     if run.tokens[line - 1].is_empty() {
         return 'a';
     }
+    // Every piece the text overlaps must be of the class: one of them is '*' when they differ.
+    let Some(start) = ls[line - 1].find(piece) else {
+        panic!("{piece:?} not in line {line} of {path}");
+    };
+    let end = start + piece.len();
     let mut at = 0;
+    let mut classes = Vec::new();
     for (t, c) in pieces(&ls[line - 1], &run.tokens[line - 1]) {
-        let range = at..at + t.len();
-        if let Some(i) = ls[line - 1].find(piece)
-            && range.contains(&i)
-        {
-            return c;
+        if at < end && at + t.len() > start {
+            classes.push(c);
         }
         at += t.len();
     }
-    if run.tokens[line - 1].is_empty() {
-        return 'a';
+    match classes.as_slice() {
+        [first, rest @ ..] if rest.iter().all(|c| c == first) => *first,
+        _ => '*',
     }
-    panic!("{piece:?} not in line {line} of {path}");
 }
 
 fn letter(c: Class) -> char {
@@ -354,8 +357,10 @@ fn every_language_gives_sensible_classes() {
             let got = class_in(path, text, *line, piece);
             if got != *want {
                 wrong.push(format!(
-                    "{path} line {line}: {piece:?} is {:?}, not {:?}",
-                    CLASSES[(got as u8 - b'a') as usize],
+                    "{path} line {line}: {piece:?} is {}, not {:?}",
+                    CLASSES
+                        .get((got as u8).wrapping_sub(b'a') as usize)
+                        .map_or("mixed".to_owned(), |c| format!("{c:?}")),
                     CLASSES[(*want as u8 - b'a') as usize]
                 ));
             }
@@ -420,7 +425,16 @@ fn hunks_of(path: &str, old: &str, new: &str) -> Vec<DiffHunk> {
     std::fs::write(&a, old).unwrap();
     std::fs::write(&b, new).unwrap();
     let out = std::process::Command::new("git")
-        .args(["diff", "--no-index", "--no-color", "-U3"])
+        // Whatever the user's git configuration says (diff.interHunkContext, prefixes).
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .args([
+            "diff",
+            "--no-index",
+            "--no-color",
+            "-U3",
+            "--inter-hunk-context=0",
+        ])
         .arg(&a)
         .arg(&b)
         .output()
@@ -660,7 +674,8 @@ fn the_budget_and_a_newer_request_stop_it() {
         ls.len(),
         4,
         Budget {
-            deadline: Instant::now() + Duration::from_millis(20),
+            // Spent before it starts: it stops at its first check, however fast the machine.
+            deadline: Instant::now(),
             cancel: &cancel,
         },
     );
@@ -850,15 +865,163 @@ fn every_shipped_regular_expression_compiles() {
         let lazy: Lazy = syntect::dumps::from_binary(&bytes);
         for context in &lazy.contexts {
             for p in &context.patterns {
-                if let Pattern::Match(m) = p
-                    && !m.has_captures
-                {
-                    let re = m.regex.regex_str();
-                    assert!(Regex::try_compile(re).is_none(), "{}: {re:?}", s["name"]);
+                if let Pattern::Match(m) = p {
+                    // One that takes a match's captures is compiled once they are filled in (as
+                    // syntect does, escaped): here with a plain letter for each.
+                    let re = if m.has_captures {
+                        with_captures(m.regex.regex_str())
+                    } else {
+                        m.regex.regex_str().to_owned()
+                    };
+                    assert!(Regex::try_compile(&re).is_none(), "{}: {re:?}", s["name"]);
                     checked += 1;
                 }
             }
         }
     }
+    // The first-line matchers too (a script without an extension is told by one).
+    for s in set().syntaxes() {
+        if let Some(re) = &s.first_line_match {
+            assert!(
+                Regex::try_compile(re).is_none(),
+                "{}: first line {re:?}",
+                s.name
+            );
+        }
+    }
     assert!(checked > 1000, "{checked}");
+}
+
+/// `re` with each reference to a capture (`\1`) filled in with a plain letter, as syntect fills
+/// them with the captured text, escaped.
+fn with_captures(re: &str) -> String {
+    let mut out = String::new();
+    let mut chars = re.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some(d) if d.is_ascii_digit() => out.push('x'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The old side takes the new side's state only across lines that are the same in both as
+/// read: a file changed on the disk since its diff (a comment opened at its top) does not
+/// lend its state to the old side's removed lines.
+#[test]
+fn the_old_side_leans_only_on_lines_the_same_as_read() {
+    let old = "fn a() {}\nfn b() {}\nfn c() { let x = 1; }\nfn d() {}\n";
+    let new = "fn a() {}\nfn b() {}\nfn c() { let x = 2; }\nfn d() {}\n";
+    let hunks = hunks_of("x.rs", old, new);
+    // The disk now opens a comment at the top: its states are a comment's from line 1 on.
+    let disk = "/*\nfn b() {}\nfn c() { let x = 2; }\nfn d() {}\n";
+    let got = colours_of("x.rs", Some(old), Some(disk), &hunks);
+    let want = reference("x.rs", old, new, &hunks);
+    let lines: Vec<_> = hunks.iter().flat_map(|h| &h.lines).collect();
+    for ((l, g), w) in lines.iter().zip(&got).zip(&want) {
+        if l.kind == DiffLineKind::Del {
+            assert_eq!(g, w, "the removed line is coloured as the old file has it");
+            assert!(g.contains('d'), "code, not comment: {g}");
+        }
+    }
+}
+
+/// Line numbers past the caps (a change far down a huge file) leave that side plain at once:
+/// nothing is prepared for them.
+#[test]
+fn line_numbers_past_the_caps_prepare_nothing() {
+    let hunks =
+        crate::git::diff::parse_hunks("@@ -100000000,1 +100000000,1 @@\n-fn a() {}\n+fn b() {}\n");
+    let t = Instant::now();
+    let got = colours_of("x.rs", Some("fn a() {}\n"), Some("fn b() {}\n"), &hunks);
+    assert!(got.iter().all(String::is_empty), "{got:?}");
+    assert!(
+        t.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        t.elapsed()
+    );
+}
+
+/// A side whose lines grow past the caps once read lossily stays plain alone: the other side
+/// is still coloured.
+#[test]
+fn a_side_past_the_caps_once_read_leaves_the_other_coloured() {
+    let mut bad = b"fn a() { // ".to_vec();
+    bad.extend(std::iter::repeat_n(0xffu8, 1_500));
+    bad.extend(b"\n}\n");
+    assert!(bad.len() < MAX_LINE_BYTES + 20);
+    assert!(lines_of(&bad).is_none(), "4,500 bytes once read");
+    let old = String::from_utf8_lossy(&bad).into_owned();
+    let new = "fn b() {\n}\n";
+    let hunks = hunks_of("x.rs", &old, new);
+    let cancel = AtomicBool::new(false);
+    let got = colour(
+        Job {
+            path: "x.rs".into(),
+            hunks: hunks.clone(),
+            old: Some(Side {
+                blob: None,
+                read: Box::new(move || Some(bad)),
+            }),
+            new: Some(side(new, None)),
+            alone: false,
+        },
+        2,
+        budget(&cancel),
+    )
+    .unwrap();
+    let lines: Vec<_> = hunks.iter().flat_map(|h| &h.lines).collect();
+    for (l, g) in lines.iter().zip(&got) {
+        match l.kind {
+            DiffLineKind::Del => assert_eq!(g, "", "the old side stays plain"),
+            DiffLineKind::Add if l.text.starts_with("fn") => assert!(g.contains('d'), "{g}"),
+            _ => {}
+        }
+    }
+}
+
+/// Content from the disk whose colours are kept is still checked against the diff's lines: a
+/// line the file no longer has stays plain.
+#[test]
+fn kept_colours_of_the_disk_are_checked_against_the_diff() {
+    let unique = format!("fn kept_{}() {{}}\n", std::process::id());
+    let b = format!("{unique}fn b() {{}}\n");
+    let c = format!("{unique}fn c() {{}}\n");
+    // C coloured and kept.
+    let hunks_c = hunks_of("k.rs", "", &c);
+    colours_of("k.rs", None, Some(&c), &hunks_c);
+    // A diff read when the file was B; the disk is C again when the colours are worked out.
+    let hunks_b = hunks_of("k.rs", "", &b);
+    let got = colours_of("k.rs", None, Some(&c), &hunks_b);
+    let lines: Vec<_> = hunks_b.iter().flat_map(|h| &h.lines).collect();
+    for (l, g) in lines.iter().zip(&got) {
+        if l.text == "fn b() {}" {
+            assert_eq!(g, "", "not the file's line: plain");
+        } else {
+            assert!(!g.is_empty());
+        }
+    }
+}
+
+/// A file changed through and through (more removed lines than kept): the old side is
+/// coloured on its own, beside the new side, and both are what one thread gives.
+#[test]
+fn a_file_changed_through_and_through_is_coloured_on_both_sides() {
+    let old: String = (0..600)
+        .map(|i| format!("export const v{i} = \"{i}\"; // {i}\n"))
+        .collect();
+    let new: String = old.lines().map(|l| format!("  {l}\n")).collect();
+    let hunks = hunks_of("t.ts", &old, &new);
+    let got = colours_of("t.ts", Some(&old), Some(&new), &hunks);
+    assert_eq!(got, reference("t.ts", &old, &new, &hunks));
+    assert!(got.iter().all(|t| !t.is_empty()));
 }

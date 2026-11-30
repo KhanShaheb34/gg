@@ -95,23 +95,31 @@ impl RepoManager {
                 commits_diff(&runner, &repo, from.as_deref(), to, path, old_path, anyway).await
             }
         };
-        let read = read.map(|(mut diff, sides)| {
-            if syntax {
-                let stop = Stop::new();
-                let colours_runner = repo.runner.with_stop(stop.clone());
-                if let Some(job) = colour_job(&diff, sides, colours_runner) {
-                    diff.syntax = Some(worker::register(view, job, Some(stop)));
-                }
-            }
-            diff
+        let colours_stop = Stop::new();
+        let mut read = read.map(|(diff, sides)| {
+            let job = if syntax {
+                let colours_runner = repo.runner.with_stop(colours_stop.clone());
+                colour_job(&diff, sides, colours_runner)
+            } else {
+                None
+            };
+            (diff, job)
         });
         {
+            // Still this view's newest request: its colouring is registered (a read a newer
+            // one replaced, finishing late, must not drop the newer one's), in the same step
+            // as the view is let go, so no newer request comes in between.
             let mut views = lock(&repo.diff_views);
             if views.get(view).is_some_and(|s| Arc::ptr_eq(s, &stop)) {
                 views.remove(view);
+                if let Ok((diff, job)) = &mut read
+                    && let Some(job) = job.take()
+                {
+                    diff.syntax = Some(worker::register(view, job, Some(colours_stop)));
+                }
             }
         }
-        read
+        read.map(|(diff, _)| diff)
     }
 
     /// Makes every diff wait this long before git starts (tests and the devserver only): a

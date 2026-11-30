@@ -149,7 +149,9 @@ pub fn lines_of(content: &[u8]) -> Option<Vec<String>> {
         }
         out.push(String::from_utf8_lossy(l.strip_suffix(b"\r").unwrap_or(l)).into_owned());
     }
-    Some(out)
+    // Read lossily, a line can grow (each byte that is not UTF-8 is three): the caps again,
+    // on the text the parser would get.
+    within_caps(out.iter().map(String::as_str)).then_some(out)
 }
 
 #[cfg(test)]

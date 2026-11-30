@@ -62,7 +62,7 @@
   --field-bg: #ffffff;
 
   /* The diff view: added and removed lines tinted, the part of a line that changed more
-     strongly, the hunks' separators quieter; the + and â in their own ink. Text, numbers and
+     strongly, the hunks' separators quieter; the + and − in their own ink. Text, numbers and
      markers read at 4.5:1 on them. */
   --diff-add-bg: rgba(42, 125, 60, 0.09);
   --diff-add-word: rgba(42, 125, 60, 0.24);
@@ -305,9 +305,9 @@ button {
   display: block;
 }
 
-/* A small control's hit area made at least 24 Ã 24 px, centred on it: its glyph, its look and
+/* A small control's hit area made at least 24 × 24 px, centred on it: its glyph, its look and
    the layout stay as they are (the side panel's 22 px buttons, a tab's close, a notice's
-   dismiss, the search arrowsâ¦). */
+   dismiss, the search arrows…). */
 .hit-24,
 .icon-btn.small {
   position: relative;

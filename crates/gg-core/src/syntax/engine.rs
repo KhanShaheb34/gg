@@ -104,16 +104,31 @@ fn run(
         out.states.push(state.clone());
         out.tokens.push(state.step(line, &mut buf, &mut c)?);
     }
+    // Past the budget on its last lines too: stopped, not answered.
+    budget.check()?;
     out.states.push(state);
     Ok(out)
 }
 
-/// Whether line `i` likely starts at the file's top level: not indented, not closing a
-/// block, not the middle of a block comment.
-fn starts_at_top(line: &str) -> bool {
-    line.as_bytes()
-        .first()
-        .is_some_and(|b| !b.is_ascii_whitespace() && !matches!(b, b'}' | b')' | b']' | b'*'))
+/// Whether `line` likely starts at the file's top level: indented no more than the file's
+/// least (`base` bytes), not closing a block, not the middle of a block comment.
+fn starts_at_top(line: &str, base: usize) -> bool {
+    let bytes = line.as_bytes();
+    bytes[..base.min(bytes.len())]
+        .iter()
+        .all(u8::is_ascii_whitespace)
+        && bytes
+            .get(base)
+            .is_some_and(|b| !b.is_ascii_whitespace() && !matches!(b, b'}' | b')' | b']' | b'*'))
+}
+
+/// The least indentation of `lines`' lines that are not blank (bytes).
+fn least_indent(lines: &[String]) -> usize {
+    lines
+        .iter()
+        .filter_map(|l| l.bytes().position(|b| !b.is_ascii_whitespace()))
+        .min()
+        .unwrap_or(0)
 }
 
 /// Where the pieces of lines `0..upto` start (the first at 0), about `pieces` of them.
@@ -121,12 +136,13 @@ fn cuts(lines: &[String], upto: usize, pieces: usize) -> Vec<usize> {
     let mut out = vec![0];
     let size = upto / pieces;
     let reach = size / 3;
+    let base = least_indent(&lines[..upto]);
     for k in 1..pieces {
         let aim = k * size;
         let found = (0..=reach).find_map(|d| {
             [aim + d, aim.saturating_sub(d)]
                 .into_iter()
-                .find(|&i| i < upto && starts_at_top(&lines[i]))
+                .find(|&i| i < upto && starts_at_top(&lines[i], base))
         });
         if let Some(i) = found
             && i > *out.last().unwrap_or(&0) + PIECE_MIN_LINES / 2
@@ -224,11 +240,14 @@ pub(crate) enum Align {
 
 /// The old file's tokens for lines `need` (from 1): its removed lines coloured, and where it
 /// has the new file's lines (`align`, for old lines from 1) its state taken from `new_run`'s
-/// once the two meet (see the module comment).
+/// (of `new`'s lines) once the two meet (see the module comment); only across lines whose text
+/// is the same in both as read (a file that changed since its diff was read is not trusted
+/// to match it).
 pub(crate) fn colour_old(
     syntax: &SyntaxReference,
     old: &[String],
     align: &[Align],
+    new: &[String],
     new_run: &Run,
     need: &BTreeSet<usize>,
     budget: Budget<'_>,
@@ -251,12 +270,18 @@ pub(crate) fn colour_old(
         if count.is_multiple_of(8) {
             budget.check()?;
         }
+        let same = |l: usize, m: usize| new.get(m - 1).is_some_and(|t| *t == old[l - 1]);
         if let Align::Same(m) = align[l - 1]
+            && same(l, m)
             && new_run.states.get(m - 1) == Some(&state)
         {
             // The same as the new file from here: past every line that stays the same.
             let (mut l2, mut m2) = (l, m);
-            while l2 < last && align[l2] == Align::Same(m2 + 1) && m2 + 1 < new_run.states.len() {
+            while l2 < last
+                && align[l2] == Align::Same(m2 + 1)
+                && m2 + 1 < new_run.states.len()
+                && same(l2 + 1, m2 + 1)
+            {
                 l2 += 1;
                 m2 += 1;
             }

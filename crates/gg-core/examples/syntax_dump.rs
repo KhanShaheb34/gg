@@ -186,6 +186,14 @@ fn main() {
     set["path_syntaxes"] = serde_json::to_value(paths).expect("paths");
 
     let subset: SyntaxSet = serde_json::from_value(set).expect("the subset reads back");
+    // The first-line matchers (a script without an extension is told by one) compile too.
+    for s in subset.syntaxes() {
+        if let Some(re) = &s.first_line_match
+            && let Some(e) = Regex::try_compile(re)
+        {
+            panic!("{}: first line {re:?} does not compile: {e}", s.name);
+        }
+    }
     for s in subset.syntaxes() {
         println!("kept: {} ({:?})", s.name, s.file_extensions);
     }
@@ -262,16 +270,40 @@ fn renumber(
 
 /// Compiles each regular expression of `context` with fancy-regex, as the app will: one that
 /// does not compile would panic there (syntect compiles them lazily and expects them to).
-/// Those that take a match's captures (`\1` filled in when pushed) are compiled once filled.
+/// Those that take a match's captures (`\1`, filled in when pushed, escaped) are compiled with
+/// a plain letter for each.
 fn check_regexes(syntax: &str, context: &Context) {
     for p in &context.patterns {
         if let Pattern::Match(m) = p {
-            if m.has_captures {
-                continue;
-            }
-            if let Some(e) = Regex::try_compile(m.regex.regex_str()) {
-                panic!("{syntax}: {:?} does not compile: {e}", m.regex.regex_str());
+            let re = if m.has_captures {
+                with_captures(m.regex.regex_str())
+            } else {
+                m.regex.regex_str().to_owned()
+            };
+            if let Some(e) = Regex::try_compile(&re) {
+                panic!("{syntax}: {re:?} does not compile: {e}");
             }
         }
     }
+}
+
+/// `re` with each reference to a capture (`\1`) filled in with a plain letter.
+fn with_captures(re: &str) -> String {
+    let mut out = String::new();
+    let mut chars = re.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some(d) if d.is_ascii_digit() => out.push('x'),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
 }

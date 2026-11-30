@@ -199,13 +199,12 @@ test("a 300-line diff of a 1,000-line TypeScript file is coloured within 150 ms 
       for (let i = 0; i < COUNT; i++) write(`m${String(i).padStart(2, "0")}.ts`, tsModule(1000, i).join("\n") + "\n");
       git("add", "-A");
       git("commit", "-q", "-m", "Start");
-      // 150 lines changed in each: 150 removed, 150 added, with their context.
+      // 150 lines changed in each (every other line that has `sum`): 150 removed, 150 added,
+      // with their context.
       for (let i = 0; i < COUNT; i++) {
         const lines = tsModule(1000, i);
-        for (let k = 0; k < 150; k++) {
-          const at = 5 + k * 6;
-          lines[at] = lines[at].replace("sum", "total");
-        }
+        const withSum = lines.flatMap((l, at) => (l.includes("sum") ? [at] : []));
+        for (const at of withSum.filter((_, k) => k % 2 === 0).slice(0, 150)) lines[at] = lines[at].replace("sum", "total");
         write(`m${String(i).padStart(2, "0")}.ts`, lines.join("\n") + "\n");
       }
     },
@@ -300,7 +299,7 @@ test("a 300-line diff of a 1,000-line TypeScript file is coloured within 150 ms 
 test("the largest coloured diff scrolls without dropped frames", async ({ gg }, info) => {
   test.setTimeout(240_000);
   const { page } = gg;
-  const N = 5000;
+  const N = 3000;
   const dir = makeRepo(
     "perfsyntaxbig",
     (git, write) => {
@@ -308,7 +307,8 @@ test("the largest coloured diff scrolls without dropped frames", async ({ gg }, 
       write("big.ts", tsModule(N, 1).join("\n") + "\n");
       git("add", "-A");
       git("commit", "-q", "-m", "Start");
-      write("big.ts", tsModule(N, 2).join("\n") + "\n");
+      // Every line that is not blank changed.
+      write("big.ts", tsModule(N, 1).map((l) => (l ? ` ${l}` : l)).join("\n") + "\n");
     },
     path.join(gg.home, "more"),
   );
@@ -319,7 +319,8 @@ test("the largest coloured diff scrolls without dropped frames", async ({ gg }, 
   await page.locator('[data-path="big.ts"] .path').click();
   await expect(page.getByTestId("diff-body").locator(".row.del").first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("diff-body").locator("[class*='syn-']").first()).toBeVisible({ timeout: 10_000 });
-  const results = [`syntax ${N}-line file, every line changed: coloured ${Date.now() - t0} ms after the click`];
+  const counts = await page.getByTestId("diff-counts").textContent();
+  const results = [`syntax ${N}-line file, every line but the blank ones changed (${counts}): coloured ${Date.now() - t0} ms after the click`];
   for (const wrap of [false, true]) {
     if (wrap) {
       await page.getByTestId("diff-wrap").click();
@@ -349,7 +350,7 @@ test("the largest coloured diff scrolls without dropped frames", async ({ gg }, 
       return { frames: deltas.length, p50: at(0.5), p95: at(0.95), max: sorted[sorted.length - 1], over25: deltas.filter((d) => d > 25).length, spans: el.querySelectorAll("[class*='syn-']").length };
     });
     results.push(
-      `syntax ${N * 2}-line coloured diff scrolled (${wrap ? "wrapped" : "unwrapped"}): frames=${s.frames} p50=${s.p50.toFixed(1)} p95=${s.p95.toFixed(1)} max=${s.max.toFixed(1)} ms, over 25 ms: ${s.over25}, coloured pieces drawn ${s.spans}`,
+      `syntax coloured diff (${counts}) scrolled (${wrap ? "wrapped" : "unwrapped"}): frames=${s.frames} p50=${s.p50.toFixed(1)} p95=${s.p95.toFixed(1)} max=${s.max.toFixed(1)} ms, over 25 ms: ${s.over25}, coloured pieces drawn ${s.spans}`,
     );
     expect.soft(s.over25, "frames over 25 ms").toBe(0);
   }

@@ -120,12 +120,18 @@ pub(crate) fn cancel(view: &str) {
 /// given).
 pub async fn colours(ticket: u64) -> Option<Colours> {
     let (pending, cancel) = registry(|r| r.pending.remove(&ticket))?;
-    if cancel.load(Ordering::Relaxed) || LIVE.load(Ordering::Relaxed) >= MAX_LIVE {
+    // A slot taken in one step: never more than MAX_LIVE at once.
+    if cancel.load(Ordering::Relaxed)
+        || LIVE
+            .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |n| {
+                (n < MAX_LIVE).then_some(n + 1)
+            })
+            .is_err()
+    {
         return None;
     }
     let (tx, rx) = oneshot::channel();
     STARTED.fetch_add(1, Ordering::Relaxed);
-    LIVE.fetch_add(1, Ordering::Relaxed);
     let deadline = Instant::now() + pending.budget;
     let job = pending.job;
     let spawned = std::thread::Builder::new()

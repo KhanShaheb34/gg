@@ -259,7 +259,8 @@ async function loadColours(state: DiffState, n: number, diff: FileDiff, ticket: 
   // the next file's lines.
   await afterPaint();
   await new Promise((done) => setTimeout(done, COLOURS_AFTER_MS));
-  if (n !== state.asked || state.diff !== diff) return;
+  // Superseded, or the setting turned off meanwhile: nothing is asked for.
+  if (n !== state.asked || state.diff !== diff || !app.settings.diffSyntax) return;
   let lines: string[] | null = null;
   try {
     lines = await api.diffSyntax(ticket);

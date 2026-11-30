@@ -12,7 +12,7 @@ use syntect::parsing::SyntaxReference;
 
 use super::cache::{self, Content};
 use super::engine::{Align, Run, colour_file, colour_old};
-use super::{Budget, Stopped, detect, lines_of, within_caps};
+use super::{Budget, MAX_FILE_LINES, Stopped, detect, lines_of, within_caps};
 use crate::dto::{DiffHunk, DiffLineKind};
 
 /// Reads a side's content (`None`: it could not be read, or it is past the caps).
@@ -225,19 +225,44 @@ fn colour_known(
     budget: Budget<'_>,
 ) -> Result<Colours, Stopped> {
     let name: &'static str = &syntax.name;
-    let need_new = needed(hunks, false);
-    let need_old = needed(hunks, true);
+    let mut need_new = needed(hunks, false);
+    let mut need_old = needed(hunks, true);
+    // A side whose lines go past the cap is a file past it: plain, and nothing is prepared for
+    // it (its numbers could be anything).
+    if need_new.last().is_some_and(|&n| n > MAX_FILE_LINES) {
+        need_new.clear();
+        new = None;
+    }
+    if need_old.last().is_some_and(|&n| n > MAX_FILE_LINES) {
+        need_old.clear();
+        old = None;
+    }
     let last_old = need_old.last().copied().unwrap_or(0);
-    let align = align_of(hunks, last_old);
+    // Mostly removed lines: the old side is coloured on its own, in pieces, beside the new
+    // side, rather than line by line leaning on it.
+    let apart = need_old.len() * 2 > last_old;
+    let align = if apart {
+        Vec::new()
+    } else {
+        align_of(hunks, last_old)
+    };
 
-    // Each side from the cache when it has every line needed.
+    // Each side from the cache when it has every line needed; content read from the disk is
+    // kept read, to check the diff's lines against.
+    let mut new_lines: Option<Vec<String>> = None;
     let mut new_tokens = cached(&mut new, name, &need_new);
+    if new_tokens.is_some()
+        && let Some(Either::Read(Some(text))) = &new
+    {
+        new_lines = text.lines.clone();
+    }
     let old_tokens = if need_old.is_empty() {
         None
     } else {
         cached(&mut old, name, &need_old)
     };
     let old_wanted = !need_old.is_empty() && old_tokens.is_none() && old.is_some();
+    let lean = old_wanted && !apart;
     // The old side is read meanwhile (git, a few ms), on a thread of its own.
     let old_read = if old_wanted {
         old.map(OldRead::start)
@@ -245,59 +270,125 @@ fn colour_known(
         None
     };
 
-    // The new side is coloured when it is not in the cache, or when the old side leans on it.
-    let mut new_lines: Option<Vec<String>> = None;
-    let mut new_run: Option<Run> = None;
-    if (new_tokens.is_none() || old_wanted)
-        && let Some(text) = new.and_then(Either::read)
-        && let Some(lines) = text.lines
-    {
-        let upto = need_new
-            .last()
-            .copied()
-            .unwrap_or(0)
-            .max(new_reach(&align))
-            .min(lines.len());
-        let run = colour_file(syntax, &lines, upto, threads, budget)?;
-        let kept: cache::Lines = run.tokens.iter().cloned().map(Some).collect();
-        cache::with(|c| c.put(text.content, name, kept.clone()));
-        new_tokens = Some(Arc::new(kept));
-        new_run = Some(run);
-        new_lines = Some(lines);
-    }
-
-    // The old side: its removed lines, leaning on the new side's work.
-    let mut old_lines: Option<Vec<String>> = None;
-    let mut old_found: Option<HashMap<usize, Box<str>>> = None;
-    if let Some(text) = old_read.and_then(OldRead::finish)
-        && let Some(lines) = text.lines
-    {
-        let found = match &new_run {
-            Some(run) => colour_old(syntax, &lines, &align, run, &need_old, budget)?,
-            None => {
-                // No new side to lean on (a deleted file): the old side on its own.
+    std::thread::scope(|scope| -> Result<Colours, Stopped> {
+        // Coloured apart: on its own threads, beside the new side.
+        let (old_apart, old_read) = if apart {
+            (old_read, None)
+        } else {
+            (None, old_read)
+        };
+        let old_apart = old_apart.map(|reading| {
+            let need_old = &need_old;
+            scope.spawn(move || -> Result<Option<OldDone>, Stopped> {
+                let Some(text) = reading.finish() else {
+                    return Ok(None);
+                };
+                let Some(lines) = text.lines else {
+                    return Ok(None);
+                };
                 let run = colour_file(syntax, &lines, last_old, threads, budget)?;
-                need_old
+                let found = need_old
                     .iter()
                     .filter_map(|&n| run.tokens.get(n - 1).map(|t| (n, t.clone())))
-                    .collect()
-            }
-        };
-        let mut kept: cache::Lines = vec![None; last_old.min(lines.len())];
-        for (&n, t) in &found {
-            if let Some(slot) = kept.get_mut(n - 1) {
-                *slot = Some(t.clone());
-            }
-        }
-        cache::with(|c| c.put(text.content, name, kept));
-        old_found = Some(found);
-        old_lines = Some(lines);
-    }
+                    .collect();
+                Ok(Some(OldDone {
+                    content: text.content,
+                    lines,
+                    found,
+                }))
+            })
+        });
 
-    // Each diff line its side's tokens, when its text is the file's line.
-    let token_of = |tokens: &Option<Arc<cache::Lines>>, n: usize| -> Option<String> {
+        // The new side is coloured when it is not in the cache, or when the old side leans on it.
+        let mut new_run: Option<Run> = None;
+        if (new_tokens.is_none() || lean)
+            && let Some(text) = new.and_then(Either::read)
+            && let Some(lines) = text.lines
+        {
+            let upto = need_new
+                .last()
+                .copied()
+                .unwrap_or(0)
+                .max(if lean { new_reach(&align) } else { 0 })
+                .min(lines.len());
+            let run = colour_file(syntax, &lines, upto, threads, budget)?;
+            let kept: cache::Lines = run.tokens.iter().cloned().map(Some).collect();
+            cache::with(|c| c.put(text.content, name, kept.clone()));
+            new_tokens = Some(Arc::new(kept));
+            new_run = Some(run);
+            new_lines = Some(lines);
+        }
+
+        // The old side: its removed lines, leaning on the new side's work, or coloured apart.
+        let mut done: Option<OldDone> = match old_apart {
+            Some(h) => h.join().unwrap_or(Err(Stopped::Plain))?,
+            None => None,
+        };
+        if let Some(text) = old_read.and_then(OldRead::finish)
+            && let Some(lines) = text.lines
+        {
+            let found = match (&new_run, &new_lines) {
+                (Some(run), Some(new)) => {
+                    colour_old(syntax, &lines, &align, new, run, &need_old, budget)?
+                }
+                _ => {
+                    // No new side to lean on (a deleted file): the old side on its own.
+                    let run = colour_file(syntax, &lines, last_old, threads, budget)?;
+                    need_old
+                        .iter()
+                        .filter_map(|&n| run.tokens.get(n - 1).map(|t| (n, t.clone())))
+                        .collect()
+                }
+            };
+            done = Some(OldDone {
+                content: text.content,
+                lines,
+                found,
+            });
+        }
+        let mut old_lines: Option<Vec<String>> = None;
+        let mut old_found: Option<HashMap<usize, Box<str>>> = None;
+        if let Some(d) = done {
+            let mut kept: cache::Lines = vec![None; last_old.min(d.lines.len())];
+            for (&n, t) in &d.found {
+                if let Some(slot) = kept.get_mut(n - 1) {
+                    *slot = Some(t.clone());
+                }
+            }
+            cache::with(|c| c.put(d.content, name, kept));
+            old_found = Some(d.found);
+            old_lines = Some(d.lines);
+        }
+        Ok(lay(
+            hunks,
+            new_lines.as_deref(),
+            new_tokens.as_deref(),
+            old_lines.as_deref(),
+            old_tokens.as_deref(),
+            old_found.as_ref(),
+        ))
+    })
+}
+
+/// The old side, coloured: its content, its lines, the tokens of the lines needed.
+struct OldDone {
+    content: Content,
+    lines: Vec<String>,
+    found: HashMap<usize, Box<str>>,
+}
+
+/// Each diff line its side's tokens, when its text is the file's line as read (when it was
+/// read: a side from the cache by its blob id is that blob).
+fn lay(
+    hunks: &[DiffHunk],
+    new_lines: Option<&[String]>,
+    new_tokens: Option<&cache::Lines>,
+    old_lines: Option<&[String]>,
+    old_tokens: Option<&cache::Lines>,
+    old_found: Option<&HashMap<usize, Box<str>>>,
+) -> Colours {
+    let token_of = |tokens: Option<&cache::Lines>, n: usize| -> Option<String> {
         tokens
-            .as_ref()
             .and_then(|t| t.get(n - 1).cloned().flatten())
             .map(String::from)
     };
@@ -306,29 +397,25 @@ fn colour_known(
         let tokens = match (line.kind, line.old, line.new) {
             (DiffLineKind::Add | DiffLineKind::Context, _, Some(n)) => {
                 let n = n as usize;
-                let same = new_lines
-                    .as_ref()
-                    .is_none_or(|l| l.get(n - 1).is_some_and(|t| *t == line.text));
-                if same { token_of(&new_tokens, n) } else { None }
+                let same = new_lines.is_none_or(|l| l.get(n - 1).is_some_and(|t| *t == line.text));
+                if same { token_of(new_tokens, n) } else { None }
             }
             (DiffLineKind::Del, Some(o), _) => {
                 let o = o as usize;
-                let same = old_lines
-                    .as_ref()
-                    .is_none_or(|l| l.get(o - 1).is_some_and(|t| *t == line.text));
+                let same = old_lines.is_none_or(|l| l.get(o - 1).is_some_and(|t| *t == line.text));
                 if !same {
                     None
-                } else if let Some(found) = &old_found {
+                } else if let Some(found) = old_found {
                     found.get(&o).map(|t| String::from(&**t))
                 } else {
-                    token_of(&old_tokens, o)
+                    token_of(old_tokens, o)
                 }
             }
             _ => None,
         };
         out.push(tokens.unwrap_or_default());
     }
-    Ok(out)
+    out
 }
 
 /// A pull request's file: each hunk coloured on its own from its first line (its old lines,
@@ -379,7 +466,9 @@ fn colour_alone(path: &str, hunks: &[DiffHunk], budget: Budget<'_>) -> Result<Co
         let need_old = needed(&hunks, true);
         let align = align_of(&hunks, need_old.last().copied().unwrap_or(0));
         let run = colour_file(syntax, &new_lines, new_lines.len(), 1, budget)?;
-        let old = colour_old(syntax, &old_lines, &align, &run, &need_old, budget)?;
+        let old = colour_old(
+            syntax, &old_lines, &align, &new_lines, &run, &need_old, budget,
+        )?;
         for l in &hunks[0].lines {
             let t = match (l.kind, l.old, l.new) {
                 (DiffLineKind::Add | DiffLineKind::Context, _, Some(n)) => {

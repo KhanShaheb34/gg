@@ -874,6 +874,11 @@ fn every_shipped_regular_expression_compiles() {
                         m.regex.regex_str().to_owned()
                     };
                     assert!(Regex::try_compile(&re).is_none(), "{}: {re:?}", s["name"]);
+                    // Its Unicode classes were made ASCII when the dump was written (they made
+                    // the compiled patterns many times larger).
+                    for class in ["\\p{L}", "\\p{N}", "\\p{Nd}", "\\w", "\\d"] {
+                        assert!(!re.contains(class), "{}: {class} in {re:?}", s["name"]);
+                    }
                     checked += 1;
                 }
             }
@@ -1024,4 +1029,59 @@ fn a_file_changed_through_and_through_is_coloured_on_both_sides() {
     let got = colours_of("t.ts", Some(&old), Some(&new), &hunks);
     assert_eq!(got, reference("t.ts", &old, &new, &hunks));
     assert!(got.iter().all(|t| !t.is_empty()));
+}
+
+/// What colouring files leaves in memory (run with --release --ignored --nocapture).
+#[test]
+#[ignore]
+fn memory_after_colouring() {
+    let threads: usize = std::env::var("GG_THREADS")
+        .ok()
+        .and_then(|t| t.parse().ok())
+        .unwrap_or(4);
+    let rss = || {
+        let out = std::process::Command::new("ps")
+            .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .parse::<u64>()
+            .unwrap()
+            / 1024
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    println!("start: {} MB", rss());
+    let _ = set();
+    println!("set read: {} MB", rss());
+    let cancel = AtomicBool::new(false);
+    for file in [
+        "src/lib/ipc.ts",
+        "src/lib/types.ts",
+        "src/lib/components/DiffView.svelte",
+        "crates/gg-core/src/git/diff.rs",
+        "src/app.css",
+        "README.md",
+    ] {
+        let ls = lines_of(&std::fs::read(root.join(file)).unwrap()).unwrap();
+        let syntax = detect(file, None).unwrap();
+        colour_file(syntax, &ls, ls.len(), threads, budget(&cancel)).unwrap();
+        println!("after {file}: {} MB", rss());
+    }
+}
+
+/// Letters past ASCII (the definitions' classes are ASCII ones): the line is still coloured
+/// whole, its tokens covering every character, the code around them as code.
+#[test]
+fn letters_past_ascii_are_coloured_around() {
+    let text = "const café = \"crème\"; // déjà vu\nlet ñ = 1;\n";
+    let ls = lines(text);
+    let run = one_thread("a.ts", &ls);
+    for (l, t) in ls.iter().zip(&run.tokens) {
+        pieces(l, t);
+    }
+    assert_eq!(class_in("a.ts", text, 1, "const"), 'd');
+    assert_eq!(class_in("a.ts", text, 1, "\"crème\""), 'c');
+    assert_eq!(class_in("a.ts", text, 1, "déjà vu"), 'b');
+    assert_eq!(class_in("a.ts", text, 2, "1"), 'e');
 }

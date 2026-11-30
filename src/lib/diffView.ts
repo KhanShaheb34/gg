@@ -341,3 +341,27 @@ export function piecesOf(text: string, word: [number, number] | null, ws: number
   }
   return out;
 }
+
+const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+
+/** `text` safe as HTML text. */
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => ESCAPES[c]);
+
+/** The class of piece `p`: its mark, where a changed part cut in pieces is, and its syntax colour. */
+export function pieceClass(p: Piece): string {
+  return [p.mark, p.cut && `cut-${p.cut}`, p.syn && `syn-${p.syn}`].filter(Boolean).join(" ");
+}
+
+/**
+ * A line's pieces as the HTML of its text cell: each marked or coloured piece a span, the rest
+ * bare text, all of it escaped. One string per row is far cheaper to draw and to take away
+ * than a component per piece, and its text (what is selected and copied) is the line's own.
+ */
+export function piecesHtml(pieces: Piece[]): string {
+  let out = "";
+  for (const p of pieces) {
+    const text = escapeHtml(p.text);
+    out += p.mark || p.syn ? `<span class="${pieceClass(p)}">${text}</span>` : text;
+  }
+  return out;
+}

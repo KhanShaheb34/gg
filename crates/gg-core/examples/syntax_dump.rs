@@ -146,6 +146,7 @@ fn main() {
         let mut contexts = Vec::with_capacity(lazy.contexts.len());
         for context in &lazy.contexts {
             let mut v = serde_json::to_value(context).expect("a context serializes");
+            ascii_classes(&mut v);
             renumber(&mut v, &new_index, plain, &mut |to| {
                 dropped_refs
                     .entry(name_of(&syntaxes[old]))
@@ -304,6 +305,113 @@ fn with_captures(re: &str) -> String {
             }
             None => out.push('\\'),
         }
+    }
+    out
+}
+
+/// Each regular expression in `v` (a context as JSON) with its Unicode classes made ASCII
+/// ones: `\p{L}` letters A to Z, `\w` `[0-9A-Za-z_]`, `\d` digits, `\s` ASCII white space, and
+/// the marks and letter-numbers that only follow letters dropped from the classes they are in.
+/// A Unicode class compiles to a large automaton (a hundred or more states for `\p{L}` alone,
+/// in each of thousands of patterns) that the matching engine then keeps, per thread: about
+/// 180 MB after one TypeScript file. Code is written in ASCII but for its strings and
+/// comments, which their own patterns take whole; an identifier with a letter past ASCII is
+/// coloured up to it.
+fn ascii_classes(v: &mut Value) {
+    match v {
+        Value::Object(map) => {
+            if let Some(Value::String(re)) = map.get_mut("regex") {
+                *re = ascii_pattern(re);
+            }
+            for (_, inner) in map.iter_mut() {
+                ascii_classes(inner);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(ascii_classes),
+        _ => {}
+    }
+}
+
+/// `re` with its Unicode classes made ASCII (see [`ascii_classes`]); what has no ASCII form
+/// where it stands is left as it is.
+fn ascii_pattern(re: &str) -> String {
+    // (escape, inside a class, outside one); `None`: no ASCII form there.
+    fn ascii(esc: &str, inside: bool) -> Option<&'static str> {
+        Some(match (esc, inside) {
+            ("p{L}", true) => "A-Za-z",
+            ("p{L}", false) => "[A-Za-z]",
+            ("p{Lu}", true) => "A-Z",
+            ("p{Lu}", false) => "[A-Z]",
+            ("p{Ll}", true) => "a-z",
+            ("p{Ll}", false) => "[a-z]",
+            ("p{N}" | "p{Nd}", true) => "0-9",
+            ("p{N}" | "p{Nd}", false) => "[0-9]",
+            ("p{Pc}", true) => "_",
+            ("p{Pc}", false) => "_",
+            ("p{S}", true) => "$+<=>^`|~",
+            ("p{S}", false) => "[$+<=>^`|~]",
+            ("p{M}" | "p{Mn}" | "p{Mc}" | "p{Nl}", true) => "",
+            ("w", true) => "0-9A-Za-z_",
+            ("w", false) => "[0-9A-Za-z_]",
+            ("W", false) => "[^0-9A-Za-z_]",
+            ("d", true) => "0-9",
+            ("d", false) => "[0-9]",
+            ("s", true) => "\\t\\n\\x0B\\f\\r ",
+            ("s", false) => "[\\t\\n\\x0B\\f\\r ]",
+            ("S", false) => "[^\\t\\n\\x0B\\f\\r ]",
+            _ => return None,
+        })
+    }
+    let chars: Vec<char> = re.chars().collect();
+    let mut out = String::with_capacity(re.len());
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' && i + 1 < chars.len() {
+            // The escape: `\p{..}`, or one letter.
+            let (esc, len) = if chars[i + 1] == 'p' && chars.get(i + 2) == Some(&'{') {
+                let end = chars[i..].iter().position(|&c| c == '}').map(|e| i + e);
+                match end {
+                    Some(end) => (chars[i + 1..=end].iter().collect::<String>(), end - i + 1),
+                    None => (String::new(), 2),
+                }
+            } else {
+                (chars[i + 1].to_string(), 2)
+            };
+            match ascii(&esc, depth > 0) {
+                Some(a) => out.push_str(a),
+                None => out.extend(&chars[i..i + len]),
+            }
+            i += len;
+            continue;
+        }
+        if c == '[' {
+            // `[:alpha:]` inside a class is a POSIX class: left as it is.
+            if depth > 0 && chars.get(i + 1) == Some(&':') {
+                out.push(c);
+                i += 1;
+                continue;
+            }
+            depth += 1;
+            out.push(c);
+            // A `]` (or `^]`) first in a class is the character itself.
+            if chars.get(i + 1) == Some(&'^') {
+                out.push('^');
+                i += 1;
+            }
+            if chars.get(i + 1) == Some(&']') {
+                out.push(']');
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if c == ']' && depth > 0 {
+            depth -= 1;
+        }
+        out.push(c);
+        i += 1;
     }
     out
 }

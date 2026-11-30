@@ -11,7 +11,7 @@
 //    recorded; the main thread's long tasks (over 50 ms) are counted too.
 // This measures Chromium, not the WKWebView the macOS app ships with.
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 import { expect, makeRepo, openFolder, test } from "../fixtures";
 
 test.skip(process.env.GG_PERF !== "1", "performance run: set GG_PERF=1");
@@ -188,112 +188,181 @@ function tsModule(n: number, seed: number): string[] {
   return out.slice(0, n);
 }
 
-test("a 300-line diff of a 1,000-line TypeScript file is coloured within 150 ms of the click", async ({ gg }, info) => {
-  test.setTimeout(180_000);
-  const { page } = gg;
-  const COUNT = 21;
-  const dir = makeRepo(
-    "perfsyntax",
+/** Turns the syntax colours off for this run (GG_PERF_SYNTAX_OFF=1), to compare with them on. */
+async function syntaxOffMaybe(page: Page): Promise<boolean> {
+  // Written and the page loaded again either way, so the two runs start alike.
+  const off = !!process.env.GG_PERF_SYNTAX_OFF;
+  await page.evaluate(async (on) => {
+    const url = (window as unknown as { __GG_DEV_URL__: string }).__GG_DEV_URL__;
+    await fetch(`${url}/invoke`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cmd: "update_settings", args: { patch: { diffSyntax: on } } }) });
+  }, !off);
+  await page.reload();
+  return off;
+}
+
+/** `count` TypeScript modules of `size` lines, `changed` lines changed in each (lines that have `sum`, spread). */
+function tsRepo(name: string, count: number, size: number, changed: number, parent: string): string {
+  return makeRepo(
+    name,
     (git, write) => {
       git("init", "-q", "-b", "main");
-      for (let i = 0; i < COUNT; i++) write(`m${String(i).padStart(2, "0")}.ts`, tsModule(1000, i).join("\n") + "\n");
+      for (let i = 0; i < count; i++) write(`m${String(i).padStart(2, "0")}.ts`, tsModule(size, i).join("\n") + "\n");
       git("add", "-A");
       git("commit", "-q", "-m", "Start");
-      // 150 lines changed in each (every other line that has `sum`): 150 removed, 150 added,
-      // with their context.
-      for (let i = 0; i < COUNT; i++) {
-        const lines = tsModule(1000, i);
+      for (let i = 0; i < count; i++) {
+        const lines = tsModule(size, i);
         const withSum = lines.flatMap((l, at) => (l.includes("sum") ? [at] : []));
-        for (const at of withSum.filter((_, k) => k % 2 === 0).slice(0, 150)) lines[at] = lines[at].replace("sum", "total");
+        const step = Math.max(1, Math.floor(withSum.length / changed));
+        for (const at of withSum.filter((_, k) => k % step === 0).slice(0, changed)) lines[at] = lines[at].replace("sum", "total");
         write(`m${String(i).padStart(2, "0")}.ts`, lines.join("\n") + "\n");
       }
     },
-    path.join(gg.home, "more"),
+    parent,
   );
-  await page.goto("/");
-  await open(page, dir);
-  await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.locator('[data-path="m00.ts"]')).toBeVisible();
-  page.on("console", (m) => {
-    if (m.text().includes(" painted ")) console.log(m.text());
-  });
-  // When each request to the core goes and comes back (to tell the core's time from the page's).
-  await page.evaluate(() => {
-    const w = window as unknown as { __times: { cmd: string; start: number; end: number }[] };
-    w.__times = [];
-    const real = window.fetch.bind(window);
-    window.fetch = async (input, init) => {
-      const cmd = typeof init?.body === "string" ? (JSON.parse(init.body).cmd as string) : "";
-      const start = performance.now();
-      const r = await real(input, init);
-      if (cmd === "file_diff" || cmd === "diff_syntax") w.__times.push({ cmd, start, end: performance.now() });
-      return r;
-    };
-  });
+}
+
+/**
+ * Clicks each of `count` files of the Commit tab once (none of them coloured before): from the
+ * click to the frame that paints its lines, and (colours on) to the frame that paints its
+ * first coloured piece. The first click is the first file of the language this run: cold.
+ */
+async function clickThrough(page: Page, count: number, colours: boolean) {
+  if (process.env.GG_PERF_TRACE) {
+    page.on("console", (m) => m.text().startsWith("T ") && console.log(m.text()));
+    await page.evaluate(() => {
+      const real = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const cmd = typeof init?.body === "string" ? (JSON.parse(init.body).cmd as string) : "";
+        const start = performance.now();
+        const r = await real(input, init);
+        if (cmd === "file_diff" || cmd === "diff_syntax") console.log(`T ${cmd} ${start.toFixed(0)}..${performance.now().toFixed(0)}`);
+        return r;
+      };
+    });
+  }
   const painted: number[] = [];
   const coloured: number[] = [];
-  let drawnRows = 0;
-  for (let i = 0; i < COUNT; i++) {
-    // Each file once: nothing of it was coloured before.
+  for (let i = 0; i < count; i++) {
     const file = `m${String(i).padStart(2, "0")}.ts`;
-    const [p, c] = await page.evaluate(async (f) => {
-      const row = document.querySelector<HTMLElement>(`[data-testid="commit-files"] [data-path="${f}"] .path`)!;
-      const t0 = performance.now();
-      row.click();
-      const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
-      const until = async (ok: () => boolean) => {
-        while (!ok()) await frame();
-        await frame();
-        return performance.now() - t0;
-      };
-      const view = () => document.querySelector('[data-testid="diff-view"]');
-      const p = await until(() => view()?.getAttribute("data-path") === f && !!view()?.querySelector('[data-testid="diff-body"] .row.del'));
-      const c = await until(() => !!view()?.querySelector('[data-testid="diff-body"] [class*="syn-"]'));
-      const times = (window as unknown as { __times: { cmd: string; start: number; end: number }[] }).__times.splice(0).map((x) => `${x.cmd} ${(x.start - t0).toFixed(0)}..${(x.end - t0).toFixed(0)}`);
-      console.log(`${f}: painted ${p.toFixed(0)} coloured ${c.toFixed(0)}: ${times.join(", ")}`);
-      return [p, c];
-    }, file);
-    if (i > 0) {
-      painted.push(p);
-      coloured.push(c);
-    }
-    drawnRows = await page.getByTestId("diff-body").evaluate((el) => el.querySelectorAll(".row").length);
+    const [p, c] = await page.evaluate(
+      async ([f, on]) => {
+        const row = document.querySelector<HTMLElement>(`[data-testid="commit-files"] [data-path="${f}"] .path`)!;
+        const t0 = performance.now();
+        console.log(`T click ${t0.toFixed(0)}`);
+        row.click();
+        const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+        const until = async (ok: () => boolean) => {
+          while (!ok()) await frame();
+          await frame();
+          return performance.now() - t0;
+        };
+        const view = () => document.querySelector('[data-testid="diff-view"]');
+        const p = await until(() => view()?.getAttribute("data-path") === f && !!view()?.querySelector('[data-testid="diff-body"] .row.del'));
+        const c = on ? await until(() => !!view()?.querySelector('[data-testid="diff-body"] [class*="syn-"]')) : 0;
+        console.log(`T painted ${(t0 + p).toFixed(0)} coloured ${(t0 + c).toFixed(0)}`);
+        return [p, c];
+      },
+      [file, colours] as const,
+    );
+    painted.push(p);
+    coloured.push(c);
+    if (process.env.GG_PERF_PAUSE) await page.waitForTimeout(Number(process.env.GG_PERF_PAUSE));
   }
-  const lines = [
-    `syntax 300-line diff of a 1,000-line TS file, click to plain painted: n=${painted.length} p50=${pct(painted, 50).toFixed(1)} p95=${pct(painted, 95).toFixed(1)} max=${Math.max(...painted).toFixed(1)} ms`,
-    `syntax 300-line diff of a 1,000-line TS file, click to coloured: n=${coloured.length} p50=${pct(coloured, 50).toFixed(1)} p95=${pct(coloured, 95).toFixed(1)} max=${Math.max(...coloured).toFixed(1)} ms (rows drawn ${drawnRows})`,
-  ];
+  return { painted, coloured };
+}
+
+function report(info: TestInfo, lines: string[]) {
   for (const line of lines) {
     console.log(line);
     info.annotations.push({ type: "perf", description: line });
   }
-  expect.soft(pct(painted, 95)).toBeLessThanOrEqual(100);
-  expect.soft(pct(coloured, 95)).toBeLessThanOrEqual(150);
+}
 
-  // Holding ]: 15 files in quick steps, then the last one's colours come as fast as one
-  // file's do (no work queued behind it).
+const stats = (xs: number[]) => `p50=${pct(xs, 50).toFixed(1)} p95=${pct(xs, 95).toFixed(1)} max=${Math.max(...xs).toFixed(1)} ms`;
+
+test("an ordinary diff (200-line file, 10 lines changed) is coloured close to its plain paint", async ({ gg }, info) => {
+  test.setTimeout(180_000);
+  const { page } = gg;
+  const dir = tsRepo("perfsmall", 21, 200, 10, path.join(gg.home, "more"));
+  await page.goto("/");
+  const off = await syntaxOffMaybe(page);
+  await open(page, dir);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.locator('[data-path="m00.ts"]')).toBeVisible();
+  const { painted, coloured } = await clickThrough(page, 21, !off);
+  const lines = [`syntax ordinary diff${off ? " (colours off)" : ""}, click to plain painted: ${stats(painted.slice(1))}; cold first file ${painted[0].toFixed(1)} ms`];
+  if (!off) lines.push(`syntax ordinary diff, click to coloured: ${stats(coloured.slice(1))}; cold first file of the language ${coloured[0].toFixed(1)} ms`);
+  report(info, lines);
+  expect.soft(pct(painted.slice(1), 95)).toBeLessThanOrEqual(100);
+  if (!off) expect.soft(pct(coloured.slice(1), 95)).toBeLessThanOrEqual(100);
+});
+
+test("a 300-line diff of a 1,000-line TypeScript file is coloured within 150 ms of the click", async ({ gg }, info) => {
+  test.setTimeout(180_000);
+  const { page } = gg;
+  const dir = tsRepo("perfsyntax", 21, 1000, 150, path.join(gg.home, "more"));
+  await page.goto("/");
+  const off = await syntaxOffMaybe(page);
+  await open(page, dir);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.locator('[data-path="m00.ts"]')).toBeVisible();
+  const { painted, coloured } = await clickThrough(page, 21, !off);
+  const drawnRows = await page.getByTestId("diff-body").evaluate((el) => el.querySelectorAll(".row").length);
+  const lines = [`syntax 300-line diff of a 1,000-line TS file${off ? " (colours off)" : ""}, click to plain painted: ${stats(painted.slice(1))}; cold first file ${painted[0].toFixed(1)} ms`];
+  if (!off) lines.push(`syntax 300-line diff of a 1,000-line TS file, click to coloured: ${stats(coloured.slice(1))}; cold first file of the language ${coloured[0].toFixed(1)} ms (rows drawn ${drawnRows})`);
+  report(info, lines);
+  expect.soft(pct(painted.slice(1), 95)).toBeLessThanOrEqual(100);
+  if (!off) expect.soft(pct(coloured.slice(1), 95)).toBeLessThanOrEqual(150);
+});
+
+test("holding ] loses no frame, and the last file is coloured as fast as one", async ({ gg }, info) => {
+  test.setTimeout(180_000);
+  const { page } = gg;
+  const dir = tsRepo("perfheld", 21, 1000, 150, path.join(gg.home, "more"));
+  await page.goto("/");
+  const off = await syntaxOffMaybe(page);
+  await open(page, dir);
+  await page.keyboard.press("ControlOrMeta+k");
   await page.locator('[data-path="m00.ts"] .path').click();
-  await expect(page.getByTestId("diff-body").locator("[class*='syn-']").first()).toBeVisible();
-  const held = await page.evaluate(async () => {
+  await expect(page.getByTestId("diff-body").locator(".row.del").first()).toBeVisible();
+  if (!off) await expect(page.getByTestId("diff-body").locator("[class*='syn-']").first()).toBeVisible();
+  await page.waitForTimeout(500);
+  // 15 files, a held key's repeat apart, none of them coloured before; every frame's time from
+  // the first press to the last file's colours (its lines, colours off).
+  const r = await page.evaluate(async (on) => {
+    const deltas: number[] = [];
+    let last = performance.now();
+    let going = true;
+    const tick = (t: number) => {
+      deltas.push(t - last);
+      last = t;
+      if (going) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
     const press = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "]", bubbles: true, cancelable: true }));
     for (let k = 0; k < 15; k++) {
       press();
-      await new Promise((r) => setTimeout(r, 33)); // a held key's repeat
+      await new Promise((res) => setTimeout(res, 33));
     }
     const t0 = performance.now();
-    const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+    const frame = () => new Promise((res) => requestAnimationFrame(() => res(null)));
     for (;;) {
       const v = document.querySelector('[data-testid="diff-view"]');
-      if (v?.getAttribute("data-path") === "m15.ts" && v.querySelector('[data-testid="diff-body"] [class*="syn-"]')) break;
+      const sel = on ? '[data-testid="diff-body"] [class*="syn-"]' : '[data-testid="diff-body"] .row.del';
+      if (v?.getAttribute("data-path") === "m15.ts" && v.querySelector(sel)) break;
       await frame();
     }
     await frame();
-    return performance.now() - t0;
-  });
-  const line = `syntax holding ] over 15 files (33 ms apart): last key to the last file coloured ${held.toFixed(1)} ms`;
-  console.log(line);
-  info.annotations.push({ type: "perf", description: line });
-  expect.soft(held).toBeLessThanOrEqual(150);
+    going = false;
+    const done = performance.now() - t0;
+    const steady = deltas.slice(1);
+    return { done, frames: steady.length, over25: steady.filter((d) => d > 25).length, max: Math.max(...steady) };
+  }, !off);
+  report(info, [
+    `syntax holding ] over 15 files (33 ms apart)${off ? " (colours off)" : ""}: frames=${r.frames} over 25 ms: ${r.over25} max=${r.max.toFixed(1)} ms; last key to the last file ${off ? "painted" : "coloured"} ${r.done.toFixed(1)} ms`,
+  ]);
+  expect.soft(r.over25, "frames over 25 ms").toBe(0);
+  expect.soft(r.done).toBeLessThanOrEqual(150);
 });
 
 test("the largest coloured diff scrolls without dropped frames", async ({ gg }, info) => {

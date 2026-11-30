@@ -7,6 +7,8 @@ import {
   hunkFrom,
   noTextWords,
   pairsOf,
+  pieceClass,
+  piecesHtml,
   piecesOf,
   rowsOf,
   sizeWords,
@@ -256,5 +258,19 @@ describe("syntax colours", () => {
     const d = diffOf([[line("context", "a", 1, 1), line("del", "b", 2, null)], [line("add", "c", null, 9)]]);
     const lis = rowsOf(d).rows.map((r) => (r.kind === "line" ? r.li : -1));
     expect(lis).toEqual([-1, 0, 1, -1, 2]);
+  });
+});
+
+describe("a line's HTML", () => {
+  it("is its pieces, escaped, each marked or coloured one a span of its classes; its text is the line's", () => {
+    const text = 'if (a < b && c > "d") <x/>';
+    const html = piecesHtml(piecesOf(text, [3, 9], text.length, tokensOf("d2a1i1a5c3a14", text)));
+    const textOf = (h: string) => h.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+    expect(textOf(html)).toBe(text);
+    expect(html).not.toContain("<x/>");
+    expect(html).toContain('<span class="syn-keyword">if</span>');
+    expect(html).toContain('<span class="word cut-start syn-punct">(</span>');
+    expect(piecesHtml([{ text: "a & b" }])).toBe("a &amp; b");
+    expect(pieceClass({ text: " ", mark: "ws" })).toBe("ws");
   });
 });

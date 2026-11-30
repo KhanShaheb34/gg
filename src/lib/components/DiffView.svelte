@@ -32,6 +32,7 @@
     hunkFrom,
     noTextWords,
     pairsOf,
+    piecesHtml,
     piecesOf,
     rowsOf,
     sizeWords,
@@ -307,8 +308,6 @@
     return piecesOf(text, word, trailingSpaceAt(text), tokens);
   }
 
-  /** The class of piece `s`: its mark and its syntax colour. */
-  const pieceClass = (s: Piece) => [s.mark, s.cut && `cut-${s.cut}`, s.syn && `syn-${s.syn}`].filter(Boolean).join(" ");
 
   /** The point `offset` characters into row `rowEl`'s own text (a text node and an offset in it). */
   function pointAt(rowEl: HTMLElement, offset: number): [Node, number] | null {
@@ -633,7 +632,7 @@
                   ><span class="num" aria-hidden="true">{l.old ?? ""}</span><span class="num" aria-hidden="true">{l.new ?? ""}</span><span class="mark" aria-hidden="true"
                     >{l.kind === "add" ? "+" : l.kind === "del" ? "−" : l.kind === "note" ? "\\" : ""}</span
                   >{#if l.kind === "add" || l.kind === "del"}<span class="sr">{lineWords(l.kind, l.old, l.new)}:</span>{/if}</span
-                ><span class="text">{#each segments(i) as s, k (k)}{#if s.mark || s.syn}<span class={pieceClass(s)}>{s.text}</span>{:else}{s.text}{/if}{/each}</span>
+                ><span class="text">{@html piecesHtml(segments(i))}</span>
               </div>
             {/if}
           {/each}
@@ -977,84 +976,84 @@
   }
 
   /* The part of the line that changed, against the line that replaced it. */
-  .text .word {
+  .text :global(.word) {
     border-radius: 2px;
   }
 
   /* A changed part the syntax colours cut into pieces: one shape, rounded at its ends only. */
-  .text .word.cut-start {
+  .text :global(.word.cut-start) {
     border-radius: 2px 0 0 2px;
   }
 
-  .text .word.cut-middle {
+  .text :global(.word.cut-middle) {
     border-radius: 0;
   }
 
-  .text .word.cut-end {
+  .text :global(.word.cut-end) {
     border-radius: 0 2px 2px 0;
   }
 
-  .add .text .word {
+  .add .text :global(.word) {
     background: var(--diff-add-word);
   }
 
-  .del .text .word {
+  .del .text :global(.word) {
     background: var(--diff-del-word);
   }
 
   /* Syntax colours: a colour only, never a weight or a style (a row's size stays as it is
      when they come). Fifteen classes in seven inks. */
-  .text .syn-comment {
+  .text :global(.syn-comment) {
     color: var(--syn-comment);
   }
 
   /* On the changed part's stronger tint, a comment takes a stronger grey to stay legible. */
-  .text .word.syn-comment {
+  .text :global(.word.syn-comment) {
     color: var(--syn-comment-changed);
   }
 
-  .text .syn-keyword,
-  .text .syn-tag {
+  .text :global(.syn-keyword),
+  .text :global(.syn-tag) {
     color: var(--syn-keyword);
   }
 
-  .text .syn-string,
-  .text .syn-regex,
-  .text .syn-markup {
+  .text :global(.syn-string),
+  .text :global(.syn-regex),
+  .text :global(.syn-markup) {
     color: var(--syn-string);
   }
 
-  .text .syn-number,
-  .text .syn-constant,
-  .text .syn-escape {
+  .text :global(.syn-number),
+  .text :global(.syn-constant),
+  .text :global(.syn-escape) {
     color: var(--syn-number);
   }
 
-  .text .syn-type,
-  .text .syn-attr {
+  .text :global(.syn-type),
+  .text :global(.syn-attr) {
     color: var(--syn-type);
   }
 
-  .text .syn-function,
-  .text .syn-property,
-  .text .syn-heading {
+  .text :global(.syn-function),
+  .text :global(.syn-property),
+  .text :global(.syn-heading) {
     color: var(--syn-function);
   }
 
-  .text .syn-punct {
+  .text :global(.syn-punct) {
     color: var(--syn-punct);
   }
 
   /* Trailing whitespace on a changed line: there, and seen. */
-  .text .ws {
+  .text :global(.ws) {
     background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, currentColor 22%, transparent) 3px 4px);
   }
 
-  .add .text .ws {
+  .add .text :global(.ws) {
     background-color: var(--diff-add-word);
   }
 
-  .del .text .ws {
+  .del .text :global(.ws) {
     background-color: var(--diff-del-word);
   }
 

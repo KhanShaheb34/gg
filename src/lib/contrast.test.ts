@@ -218,7 +218,7 @@ describe("the remote suffix on a branch label", () => {
 });
 
 describe("the diff view's syntax colours", () => {
-  const rules = [...diffView.matchAll(/((?:\s*\.text \.[\w.-]*syn-[\w-]+,?)+)\s*\{([^}]*)\}/g)];
+  const rules = [...diffView.matchAll(/((?:\s*\.text :global\(\.[\w.-]*syn-[\w-]+\),?)+)\s*\{([^}]*)\}/g)];
 
   it("are a colour only (a row's size never changes when they come), each class drawn in one of the inks", () => {
     expect(rules.length).toBeGreaterThan(0);
@@ -233,6 +233,6 @@ describe("the diff view's syntax colours", () => {
   });
 
   it("a comment in a changed part takes the stronger grey the contrast is checked with", () => {
-    expect(diffView).toMatch(/\.text \.word\.syn-comment \{\s*color: var\(--syn-comment-changed\);/);
+    expect(diffView).toMatch(/\.text :global\(\.word\.syn-comment\) \{\s*color: var\(--syn-comment-changed\);/);
   });
 });

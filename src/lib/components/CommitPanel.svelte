@@ -53,7 +53,7 @@
   import type { RepoView } from "../state/repo.svelte";
   import { closeCommit, commitDrafts, makeActive, openCommit, panelState } from "../state/worktrees.svelte";
   import { openFileMenu } from "../state/fileMenu";
-  import { currentIn, diffOf, followList, openDiff, type DiffFile, type DiffOrigin } from "../state/diff.svelte";
+  import { currentIn, diffOf, followList, hoverDiffFile, openDiff, type DiffFile, type DiffOrigin } from "../state/diff.svelte";
   import { draftKey, keepDraft, kept, keptDraft } from "../state/drafts.svelte";
   import { cancelGeneration, commitJob, generate, newRequestId } from "../state/ai.svelte";
   import type { FileEntry, HeadInfo, OpRequest } from "../types";
@@ -851,6 +851,7 @@
             data-status={f.status}
             style:transform="translateY({layout.tops[i]}px)"
             onclick={(e) => onRowClick(i, e)}
+            onpointerenter={() => hoverDiffFile(diff, origin, asDiffFile(f))}
           >
             <span class="line">
               <!-- The box alone ticks the file; the rest of the row shows its changes. -->

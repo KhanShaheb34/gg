@@ -40,10 +40,12 @@ async fn diff_of(
 /// The diff's lines with their colours: (marker and text, the class letters of its pieces).
 async fn coloured(d: &FileDiff) -> Vec<(String, String)> {
     let ticket = d.syntax.expect("a ticket");
-    let colours = tokio::time::timeout(TIMEOUT, worker::colours(ticket))
+    let (colours, done) = tokio::time::timeout(TIMEOUT, worker::colours(ticket, false))
         .await
         .expect("answers")
         .expect("colours");
+    assert!(done);
+    let colours = colours.to_vec();
     let DiffBody::Text { hunks, .. } = &d.body else {
         panic!("{:?}", d.body)
     };
@@ -187,7 +189,7 @@ async fn untracked_files_and_scripts_by_their_first_line() {
         .syntax
         .expect("a ticket: its first line is read in the background");
     assert!(
-        worker::colours(ticket).await.is_none(),
+        worker::colours(ticket, false).await.is_none(),
         "no language: plain"
     );
     #[cfg(unix)]
@@ -214,7 +216,11 @@ async fn a_newer_request_for_the_view_takes_the_older_ones_place() {
     let older = diff_of(&h.m, id, "one", &wt, "a.rs").await;
     let other = diff_of(&h.m, id, "two", &wt, "a.rs").await;
     let newer = diff_of(&h.m, id, "one", &wt, "b.rs").await;
-    assert!(worker::colours(older.syntax.unwrap()).await.is_none());
+    assert!(
+        worker::colours(older.syntax.unwrap(), false)
+            .await
+            .is_none()
+    );
     assert!(!coloured(&newer).await.is_empty());
     assert!(!coloured(&other).await.is_empty());
 }

@@ -365,6 +365,43 @@ test("holding ] loses no frame, and the last file is coloured as fast as one", a
   expect.soft(r.done).toBeLessThanOrEqual(150);
 });
 
+test("a file rested on is coloured ahead: hovered before the click, or the next one after a rest", async ({ gg }, info) => {
+  test.setTimeout(180_000);
+  const { page } = gg;
+  const dir = tsRepo("perfahead", 6, 1000, 150, path.join(gg.home, "more"));
+  await page.goto("/");
+  await syntaxOffMaybe(page);
+  await open(page, dir);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.locator('[data-path="m00.ts"]')).toBeVisible();
+  // The first file of the language this run, hovered a moment before the click.
+  await page.locator('[data-testid="commit-files"] [data-path="m00.ts"] .path').hover();
+  await page.waitForTimeout(400);
+  const timed = (sel: string) =>
+    page.evaluate(async (s) => {
+      const t0 = performance.now();
+      const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+      for (;;) {
+        if (document.querySelector(s)) break;
+        await frame();
+      }
+      await frame();
+      return performance.now() - t0;
+    }, sel);
+  const clickAndTime = async (file: string) => {
+    const t = timed(`[data-testid="diff-view"][data-path="${file}"] [data-testid="diff-body"] [class*="syn-"]`);
+    await page.locator(`[data-testid="commit-files"] [data-path="${file}"] .path`).click();
+    return t;
+  };
+  const hovered = await clickAndTime("m00.ts");
+  // Rested on it: then ] to the next.
+  await page.waitForTimeout(800);
+  const t = timed('[data-testid="diff-view"][data-path="m01.ts"] [data-testid="diff-body"] [class*="syn-"]');
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "]", bubbles: true, cancelable: true })));
+  const next = await t;
+  report(info, [`syntax coloured ahead: the cold first file hovered 400 ms before its click ${hovered.toFixed(1)} ms; ] after resting on a file ${next.toFixed(1)} ms (click or key to coloured)`]);
+});
+
 test("the largest coloured diff scrolls without dropped frames", async ({ gg }, info) => {
   test.setTimeout(240_000);
   const { page } = gg;

@@ -41,18 +41,35 @@ pub(crate) struct Job {
 pub type Colours = Vec<String>;
 
 /// A side as read: its lines (`None` past the caps), and what it is in the cache.
+#[derive(Clone)]
 struct Text {
     content: Content,
     lines: Option<Vec<String>>,
 }
 
-/// A side not read yet, or read already.
+/// A side read at most once, whoever asks first (the first rows' colouring, then the rest).
+struct Shared {
+    blob: Option<String>,
+    read: std::sync::Mutex<Option<Read>>,
+    text: std::sync::OnceLock<Option<Text>>,
+}
+
+/// A side not read yet (read once, shared), or read already.
+#[derive(Clone)]
 enum Either {
-    Side(Side),
+    Side(Arc<Shared>),
     Read(Option<Text>),
 }
 
 impl Either {
+    fn of(side: Side) -> Self {
+        Either::Side(Arc::new(Shared {
+            blob: side.blob,
+            read: std::sync::Mutex::new(Some(side.read)),
+            text: std::sync::OnceLock::new(),
+        }))
+    }
+
     /// Its blob's id, when it is one.
     fn blob(&self) -> Option<Content> {
         match self {
@@ -64,24 +81,39 @@ impl Either {
     /// Read now if it was not.
     fn read(self) -> Option<Text> {
         match self {
-            Either::Side(side) => {
-                let bytes = (side.read)()?;
-                let content = match side.blob {
-                    Some(id) => Content::Blob(id),
-                    None => Content::of_bytes(&bytes),
-                };
-                Some(Text {
-                    content,
-                    lines: lines_of(&bytes),
+            Either::Side(shared) => shared
+                .text
+                .get_or_init(|| {
+                    let read = shared.read.lock().ok()?.take()?;
+                    let bytes = read()?;
+                    let content = match &shared.blob {
+                        Some(id) => Content::Blob(id.clone()),
+                        None => Content::of_bytes(&bytes),
+                    };
+                    Some(Text {
+                        content,
+                        lines: lines_of(&bytes),
+                    })
                 })
-            }
+                .clone(),
             Either::Read(t) => t,
         }
     }
 }
 
-/// The colours of `job` (see the module comment), within `budget`, on up to `threads`.
-pub(crate) fn colour(job: Job, threads: usize, budget: Budget<'_>) -> Result<Colours, Stopped> {
+/// How many of a diff's first lines are coloured first, on their own (about what a view shows
+/// when a file opens), when it has more.
+pub(crate) const FIRST_ROWS: usize = 80;
+
+/// The colours of `job` (see the module comment), within `budget`, on up to `threads`. A diff
+/// of more than [`FIRST_ROWS`] lines has its first ones coloured first and handed to `on_first`
+/// (they need the file only down to them), then all of them.
+pub(crate) fn colour(
+    job: Job,
+    threads: usize,
+    budget: Budget<'_>,
+    on_first: &mut dyn FnMut(Colours),
+) -> Result<Colours, Stopped> {
     if job.alone {
         return colour_alone(&job.path, &job.hunks, budget);
     }
@@ -92,9 +124,9 @@ pub(crate) fn colour(job: Job, threads: usize, budget: Budget<'_>) -> Result<Col
         new,
         ..
     } = job;
-    let (old, new) = (old.map(Either::Side), new.map(Either::Side));
+    let (old, new) = (old.map(Either::of), new.map(Either::of));
     if let Some(syntax) = detect(&path, None) {
-        return colour_known(syntax, &hunks, old, new, threads, budget);
+        return colour_staged(syntax, &hunks, old, new, threads, budget, on_first);
     }
     // A script without an extension: its first line (#!) may say. The new side is read for
     // it, else the old.
@@ -115,7 +147,42 @@ pub(crate) fn colour(job: Job, threads: usize, budget: Budget<'_>) -> Result<Col
     let syntax = first
         .and_then(|f| detect(&path, Some(&f)))
         .ok_or(Stopped::Plain)?;
-    colour_known(syntax, &hunks, old, new, threads, budget)
+    colour_staged(syntax, &hunks, old, new, threads, budget, on_first)
+}
+
+/// `hunks`' first [`FIRST_ROWS`] lines coloured and handed to `first` (when there are more),
+/// then all of them. Each side is read once for both.
+#[allow(clippy::too_many_arguments)]
+fn colour_staged(
+    syntax: &'static SyntaxReference,
+    hunks: &[DiffHunk],
+    old: Option<Either>,
+    new: Option<Either>,
+    threads: usize,
+    budget: Budget<'_>,
+    first: &mut dyn FnMut(Colours),
+) -> Result<Colours, Stopped> {
+    let rows: usize = hunks.iter().map(|h| h.lines.len()).sum();
+    if rows > FIRST_ROWS {
+        let mut left = FIRST_ROWS;
+        let head: Vec<DiffHunk> = hunks
+            .iter()
+            .map_while(|h| {
+                (left > 0).then(|| {
+                    let mut h = h.clone();
+                    h.lines.truncate(left);
+                    left -= h.lines.len();
+                    h
+                })
+            })
+            .collect();
+        match colour_known(syntax, &head, old.clone(), new.clone(), threads, budget) {
+            Ok(c) => first(c),
+            Err(Stopped::Cancelled) => return Err(Stopped::Cancelled),
+            Err(_) => {}
+        }
+    }
+    colour_known(syntax, hunks, old, new, threads, budget)
 }
 
 /// Lines by number (from 1) of `lines` that are of `kind`, on `side`'s numbers.
@@ -493,17 +560,13 @@ enum OldRead {
 
 impl OldRead {
     fn start(side: Either) -> Self {
-        let side = std::sync::Arc::new(std::sync::Mutex::new(Some(side)));
         let theirs = side.clone();
-        let spawned = std::thread::Builder::new()
+        match std::thread::Builder::new()
             .name("gg-syntax-read".into())
-            .spawn(move || theirs.lock().ok()?.take().and_then(Either::read));
-        match spawned {
+            .spawn(move || theirs.read())
+        {
             Ok(h) => Self::Reading(h),
-            Err(_) => match side.lock().ok().and_then(|mut s| s.take()) {
-                Some(s) => Self::Later(Box::new(s)),
-                None => Self::Later(Box::new(Either::Read(None))),
-            },
+            Err(_) => Self::Later(Box::new(side)),
         }
     }
 

@@ -26,11 +26,13 @@
     repoId?: number | null;
     /** Shows a file's changes (and the files in the order shown, for previous and next). */
     onopen?: (file: FileChange, ordered: FileChange[]) => void;
+    /** The pointer rests on a file's row (its changes are worked out ahead). */
+    onhover?: (file: FileChange) => void;
     /** The file whose changes show, if they were opened from here. */
     current?: string | null;
   };
 
-  let { files, mode, commit, repoId = null, onopen, current = null }: Props = $props();
+  let { files, mode, commit, repoId = null, onopen, onhover, current = null }: Props = $props();
 
   /** A file row's menu (right-click, or Shift+F10 on the row the keys are on): Show changes, Copy path, Open in editor, Reveal. */
   function fileMenuAt(row: HTMLElement, at: { x: number; y: number }, keyboard: boolean) {
@@ -287,6 +289,7 @@
           style:transform="translateY({index * ROW_H}px)"
           style:--depth={item.depth}
           onclick={() => onRowClick(index)}
+          onpointerenter={() => onhover?.(file)}
         >
           <span class="name selectable" class:deleted={file.status === "D"}
             >{#if old !== null}<bdi class="old">{visibleText(old)}</bdi><span class="arrow">{" → "}</span

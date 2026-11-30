@@ -70,7 +70,7 @@ export class DiffState {
 }
 
 /** A diff's syntax colours. */
-export type Colours = { diff: FileDiff; lines: string[]; provisional?: boolean };
+export type Colours = { diff: FileDiff; lines: string[]; provisional?: boolean; partial?: boolean };
 
 const states = new Map<string, DiffState>();
 
@@ -136,6 +136,9 @@ export function openDiff(state: DiffState, origin: DiffOrigin, files: DiffFile[]
     state.file = file;
     return;
   }
+  // What was coloured ahead for the file shown before is let be; no more of it is started.
+  aheadSeq++;
+  clearTimeout(aheadTimer);
   state.file = file;
   state.diff = null;
   state.colours = null;
@@ -236,8 +239,52 @@ function carried(before: Colours, diff: FileDiff): Colours {
   return { diff, lines: linesOf(diff).map((l) => kept.get(`${l.kind}\n${l.text}`) ?? ""), provisional: true };
 }
 
-/** How long a file is shown before its colours are asked for (ms). */
-const COLOURS_AFTER_MS = 50;
+/** How long a view rests on a file before its neighbours are coloured ahead (ms). */
+const AHEAD_AFTER_MS = 150;
+/** How long the pointer rests on a file of a list before it is coloured ahead (ms). */
+const HOVER_AFTER_MS = 100;
+
+/** The core's view for colouring ahead: its own, so it never stops the file shown. */
+const aheadName = (host: number | null) => `diff-${host ?? "inbox"}-ahead`;
+
+let aheadSeq = 0;
+let aheadTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Colours `files` of `origin`'s list ahead, one after another, after `delay` ms: their diffs are
+ * read and coloured into the core's cache (nothing is shown), so opening one finds its colours
+ * ready. A newer call (another file shown, another row hovered) drops this one. A pull
+ * request's files are not (their lines come with the list; they colour quickly).
+ */
+function colourAhead(state: DiffState, origin: DiffOrigin, files: DiffFile[], delay: number): void {
+  const seq = ++aheadSeq;
+  clearTimeout(aheadTimer);
+  if (files.length === 0) return;
+  aheadTimer = setTimeout(async () => {
+    for (const f of files) {
+      if (seq !== aheadSeq || !app.settings.diffSyntax) return;
+      const source = sourceOf(origin, f);
+      if (!source) continue;
+      try {
+        const d = await api.fileDiff(state.host ?? 0, aheadName(state.host), source, f.path, f.oldPath, false);
+        if (seq !== aheadSeq) return;
+        if (d.syntax !== undefined) await api.diffSyntax(d.syntax);
+      } catch {
+        // Only ahead: nothing to say.
+      }
+    }
+  }, delay);
+}
+
+/**
+ * The pointer rests on `file` of `origin`'s list (`state` the view it would open in): it is
+ * coloured ahead, so a click finds its colours ready (and its language's definitions read).
+ */
+export function hoverDiffFile(state: DiffState, origin: DiffOrigin, file: DiffFile): void {
+  if (!app.settings.diffSyntax) return;
+  if (sameOrigin(state.origin, origin) && state.file?.path === file.path) return;
+  colourAhead(state, origin, [file], HOVER_AFTER_MS);
+}
 
 /** Resolves once the next frame is painted (at once where there are no frames: tests). */
 function afterPaint(): Promise<void> {
@@ -248,27 +295,46 @@ function afterPaint(): Promise<void> {
 }
 
 /**
- * Asks for `diff`'s syntax colours once its lines are painted (the core works them out then, on
- * its own threads) and lays them over it, for read `n` only; none (the file stays plain, a failure)
- * takes away colours carried over from a previous read.
+ * Asks for `diff`'s syntax colours once its lines are painted (the core started on them as it
+ * read the diff, on its own threads) and lays them over it, the first rows' then every row's, for
+ * read `n` only; none (the file stays plain, a failure) takes away colours carried over from a
+ * previous read.
  */
 async function loadColours(state: DiffState, n: number, diff: FileDiff, ticket: number): Promise<void> {
-  // The plain lines are painted first, whatever; only once the view has stayed on the file a
-  // moment are the colours worked out (the core starts on them when asked), to be laid over
-  // them: stepping through files quickly (a held ] key) starts none, and takes no time from
-  // the next file's lines.
-  await afterPaint();
-  await new Promise((done) => setTimeout(done, COLOURS_AFTER_MS));
-  // Superseded, or the setting turned off meanwhile: nothing is asked for.
-  if (n !== state.asked || state.diff !== diff || !app.settings.diffSyntax) return;
-  let lines: string[] | null = null;
-  try {
-    lines = await api.diffSyntax(ticket);
-  } catch {
-    // Plain, then.
+  // The core started on them as it read the diff, at a low priority. They are asked for at
+  // once (the first rows', then every row's), and laid over the lines once those are painted:
+  // the plain lines are never held back for them.
+  const painted = afterPaint();
+  const current = () => n === state.asked && state.diff === diff && app.settings.diffSyntax;
+  for (const first of [true, false]) {
+    // Superseded, or the setting turned off meanwhile: nothing more is asked for.
+    if (!current()) return;
+    let answer: { lines: string[]; done: boolean } | null = null;
+    try {
+      answer = await api.diffSyntax(ticket, first);
+    } catch {
+      // Plain, then.
+    }
+    await painted;
+    if (!current()) return;
+    if (!answer) {
+      // Plain: colours carried over from a previous read go; first rows already laid stay.
+      if (state.colours?.diff !== diff || state.colours.provisional) state.colours = null;
+      return;
+    }
+    // The first rows over what was carried over from a previous read (the rest keep theirs).
+    const before = state.colours?.diff === diff && state.colours.provisional ? state.colours.lines : [];
+    const lines = answer.done ? answer.lines : [...answer.lines, ...before.slice(answer.lines.length)];
+    state.colours = { diff, lines, ...(answer.done ? {} : { partial: true, provisional: before.length > 0 }) };
+    if (answer.done) {
+      // Resting on it: the files before and after it in its list are coloured ahead, so [ and ]
+      // land on colours kept.
+      const origin = state.origin;
+      const near = [fileAt(state, 1), fileAt(state, -1)].filter((f): f is DiffFile => f !== null);
+      if (origin) colourAhead(state, origin, near, AHEAD_AFTER_MS);
+      return;
+    }
   }
-  if (n !== state.asked || state.diff !== diff) return;
-  state.colours = lines ? { diff, lines } : null;
 }
 
 /**

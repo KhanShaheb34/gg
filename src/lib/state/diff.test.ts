@@ -4,7 +4,9 @@ import type { FileDiff } from "../types";
 // Each file_diff request, answered when the test says.
 const asked = vi.hoisted(() => [] as { args: unknown[]; resolve: (d: unknown) => void; reject: (e: unknown) => void }[]);
 // Each diff_syntax request (a diff's colours), answered when the test says.
-const coloursAsked = vi.hoisted(() => [] as { ticket: number; resolve: (c: string[] | null) => void; reject: (e: unknown) => void }[]);
+const coloursAsked = vi.hoisted(
+  () => [] as { ticket: number; first: boolean; resolve: (c: { lines: string[]; done: boolean } | null) => void; reject: (e: unknown) => void }[],
+);
 vi.mock("../ipc", () => {
   class CoreError extends Error {}
   return {
@@ -12,7 +14,7 @@ vi.mock("../ipc", () => {
     api: {
       fileDiff: vi.fn((...args: unknown[]) => new Promise((resolve, reject) => asked.push({ args, resolve, reject }))),
       patchDiff: vi.fn((...args: unknown[]) => new Promise((resolve, reject) => asked.push({ args, resolve, reject }))),
-      diffSyntax: vi.fn((ticket: number) => new Promise((resolve, reject) => coloursAsked.push({ ticket, resolve, reject }))),
+      diffSyntax: vi.fn((ticket: number, first = false) => new Promise((resolve, reject) => coloursAsked.push({ ticket, first, resolve, reject }))),
       updateSettings: vi.fn(async (p: object) => p),
     },
   };
@@ -29,6 +31,7 @@ import {
   diffOf,
   fileAt,
   followList,
+  hoverDiffFile,
   loadDiff,
   openDiff,
   sameOrigin,
@@ -217,13 +220,13 @@ describe("the syntax colours", () => {
     expect(coloursAsked.map((c) => c.ticket)).toEqual([1]);
     // Another file before they come: its colours are its own.
     openDiff(s, WT, [f("a.ts"), f("b.ts")], f("b.ts"));
-    coloursAsked[0].resolve(["d3a2"]);
+    coloursAsked[0].resolve({ lines: ["d3a2"], done: true });
     await flush();
     expect(s.colours).toBeNull();
     const b = textDiff("b.ts", [["add", "fn b"]], 2);
     asked[1].resolve(b);
     await flush();
-    coloursAsked[1].resolve(["d2a2"]);
+    coloursAsked[1].resolve({ lines: ["d2a2"], done: true });
     await flush();
     expect(s.colours).toEqual({ diff: b, lines: ["d2a2"] });
   });
@@ -248,16 +251,43 @@ describe("the syntax colours", () => {
     const first = textDiff("a.rs", [["context", "fn a() {"], ["add", "let x = 1;"]], 4);
     asked[0].resolve(first);
     await flush();
-    coloursAsked[0].resolve(["d2a7", "d3a7"]);
+    coloursAsked[0].resolve({ lines: ["d2a7", "d3a7"], done: true });
     await flush();
     void loadDiff(s, true);
     const again = textDiff("a.rs", [["context", "fn a() {"], ["add", "let y = 2;"], ["add", "let x = 1;"]], 5);
     asked[1].resolve(again);
     await flush();
     expect(s.colours).toEqual({ diff: again, lines: ["d2a7", "", "d3a7"], provisional: true });
-    coloursAsked[1].resolve(["d2a7", "d3a7", "d3a7"]);
+    coloursAsked[1].resolve({ lines: ["d2a7", "d3a7", "d3a7"], done: true });
     await flush();
     expect(s.colours).toEqual({ diff: again, lines: ["d2a7", "d3a7", "d3a7"] });
+  });
+
+  it("the first rows' colours are laid first, then every row's; read again, the first rows go over what was carried", async () => {
+    const s = new DiffState(11);
+    openDiff(s, WT, [f("a.rs")], f("a.rs"));
+    const d = textDiff("a.rs", [["context", "fn a() {"], ["add", "let x = 1;"], ["add", "let y = 2;"]], 7);
+    asked[0].resolve(d);
+    await flush();
+    expect(coloursAsked[0].first).toBe(true);
+    coloursAsked[0].resolve({ lines: ["d2a7"], done: false });
+    await flush();
+    expect(s.colours).toEqual({ diff: d, lines: ["d2a7"], partial: true, provisional: false });
+    expect(coloursAsked[1].first).toBe(false);
+    coloursAsked[1].resolve({ lines: ["d2a7", "d3a7", "d3a7"], done: true });
+    await flush();
+    expect(s.colours).toEqual({ diff: d, lines: ["d2a7", "d3a7", "d3a7"] });
+    // Read again: the carried colours stay past the first rows until every row's come.
+    void loadDiff(s, true);
+    const again = textDiff("a.rs", [["context", "fn a() {"], ["add", "let x = 1;"], ["add", "let y = 2;"]], 8);
+    asked[1].resolve(again);
+    await flush();
+    coloursAsked[2].resolve({ lines: ["d2a8"], done: false });
+    await flush();
+    expect(s.colours?.lines).toEqual(["d2a8", "d3a7", "d3a7"]);
+    coloursAsked[3].resolve(null);
+    await flush();
+    expect(s.colours).toBeNull();
   });
 
   it("turned off, every view is plain at once; turned on, the files shown are read again", async () => {
@@ -266,7 +296,7 @@ describe("the syntax colours", () => {
     const d = textDiff("a.rs", [["add", "fn a"]], 6);
     asked[0].resolve(d);
     await flush();
-    coloursAsked[0].resolve(["d2a2"]);
+    coloursAsked[0].resolve({ lines: ["d2a2"], done: true });
     await flush();
     expect(s.colours).not.toBeNull();
     diffSyntaxChanged(false);
@@ -275,5 +305,45 @@ describe("the syntax colours", () => {
     diffSyntaxChanged(true);
     expect(asked).toHaveLength(2);
     closeDiff(s);
+  });
+});
+
+describe("colouring ahead", () => {
+  const flushFor = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("a file the pointer rests on is read and coloured ahead, under a view of its own; showing a file first drops it", async () => {
+    const s = new DiffState(20);
+    hoverDiffFile(s, WT, f("a.ts"));
+    await flushFor(130);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].args[1]).toBe("diff-20-ahead");
+    expect(asked[0].args[3]).toBe("a.ts");
+    asked[0].resolve({ ...answer("a.ts"), syntax: 9 });
+    await flushFor(5);
+    expect(coloursAsked.map((c) => [c.ticket, c.first])).toEqual([[9, false]]);
+    // Hovered, then shown before the pause ends: nothing ahead.
+    hoverDiffFile(s, WT, f("b.ts"));
+    openDiff(s, WT, [f("b.ts")], f("b.ts"));
+    await flushFor(130);
+    expect(asked.map((a) => a.args[1])).toEqual(["diff-20-ahead", "diff-20"]);
+  });
+
+  it("resting on a file, its neighbours are coloured ahead once its own colours are in", async () => {
+    const s = new DiffState(21);
+    const files = [f("a.ts"), f("b.ts"), f("c.ts")];
+    openDiff(s, WT, files, f("b.ts"));
+    asked[0].resolve({ ...answer("b.ts"), body: { kind: "text", truncated: false, hunks: [] }, syntax: 4 });
+    await flushFor(70);
+    coloursAsked[0].resolve({ lines: [], done: true });
+    await flushFor(170);
+    expect(asked.map((a) => [a.args[1], a.args[3]])).toEqual([
+      ["diff-21", "b.ts"],
+      ["diff-21-ahead", "c.ts"],
+    ]);
+    asked[1].resolve({ ...answer("c.ts"), syntax: 5 });
+    await flushFor(5);
+    coloursAsked[1].resolve(null);
+    await flushFor(5);
+    expect(asked.map((a) => a.args[3])).toEqual(["b.ts", "c.ts", "a.ts"]);
   });
 });

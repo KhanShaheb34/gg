@@ -1,10 +1,10 @@
 //! Diffs coloured off every other thread. A diff read for a view (one per repository tab, and
-//! the Pull requests page) registers its colouring under a number, a ticket, given with the
-//! diff; nothing runs yet, so the plain diff goes out as fast as without colours. The UI asks
-//! for the ticket's colours once it has painted the lines: then the colouring runs, on a
-//! thread of its own (and the pieces of a long file on a few more), never on the threads that
-//! serve commands. A newer diff for the same view drops the older one's colouring, or stops it
-//! at its next line, and the git it runs. A colouring never asked for never runs.
+//! the Pull requests page) starts its colouring at once, under a number (a ticket) given with
+//! the diff, on a thread of its own at a low priority (and the pieces of a long file on a few
+//! more), never on the threads that serve commands, so the plain diff and the UI drawing it
+//! come first. Its first rows are ready first (see `job::FIRST_ROWS`), then all of them; the UI
+//! asks for each once it has painted the lines. A newer diff for the same view stops the older
+//! colouring at its next line, and the git it runs.
 //!
 //! Nothing can take the app down or hang it from here: a panic stays on its thread (caught at
 //! the boundary, the diff stays plain; the release build aborts on a panic instead of
@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tokio::sync::oneshot;
+use tokio::sync::watch;
 
 use super::Budget;
 use super::job::{Colours, Job, colour};
@@ -33,10 +33,14 @@ const BUDGET: Duration = Duration::from_millis(1500);
 /// replaced notice it.
 const MAX_LIVE: usize = 8;
 
-/// A colouring registered, not asked for yet.
-struct Pending {
-    job: Job,
-    budget: Duration,
+/// Where a colouring is.
+#[derive(Clone)]
+enum Stage {
+    Working,
+    /// Its first rows are coloured (the others plain for now).
+    First(Arc<Colours>),
+    /// Done: every row, or `None` when the diff stays plain.
+    Done(Option<Arc<Colours>>),
 }
 
 /// A view's colouring: its ticket, the flag that stops it, the git it runs.
@@ -49,7 +53,7 @@ struct Current {
 #[derive(Default)]
 struct Registry {
     next: u64,
-    pending: HashMap<u64, (Pending, Arc<AtomicBool>)>,
+    answers: HashMap<u64, watch::Receiver<Stage>>,
     views: HashMap<String, Current>,
 }
 
@@ -70,20 +74,19 @@ fn threads() -> usize {
         .clamp(1, 4)
 }
 
-/// Drops view `view`'s colouring: not run if it was not asked for yet, else stopped (with
-/// the git it runs).
+/// Stops view `view`'s colouring (with the git it runs) and drops its answer.
 fn drop_current(r: &mut Registry, view: &str) {
     if let Some(older) = r.views.remove(view) {
         older.cancel.store(true, Ordering::Relaxed);
         if let Some(s) = older.stop {
             s.stop();
         }
-        r.pending.remove(&older.ticket);
+        r.answers.remove(&older.ticket);
     }
 }
 
-/// Registers the colouring of `job` for view `view` (dropping the view's older one; `stop`
-/// stops the git it runs); the ticket its colours are asked for by.
+/// Starts colouring `job` for view `view` (stopping the view's older one; `stop` stops the git
+/// it runs); the ticket its colours are asked for by.
 pub(crate) fn register(view: &str, job: Job, stop: Option<Arc<Stop>>) -> u64 {
     register_within(view, job, stop, BUDGET)
 }
@@ -91,70 +94,84 @@ pub(crate) fn register(view: &str, job: Job, stop: Option<Arc<Stop>>) -> u64 {
 /// [`register`], with a time budget of `budget`.
 fn register_within(view: &str, job: Job, stop: Option<Arc<Stop>>, budget: Duration) -> u64 {
     let cancel = Arc::new(AtomicBool::new(false));
-    registry(|r| {
+    let (tx, rx) = watch::channel(Stage::Working);
+    let ticket = registry(|r| {
         drop_current(r, view);
         r.next += 1;
         let ticket = r.next;
-        r.pending
-            .insert(ticket, (Pending { job, budget }, cancel.clone()));
+        r.answers.insert(ticket, rx);
         r.views.insert(
             view.to_owned(),
             Current {
                 ticket,
-                cancel,
+                cancel: cancel.clone(),
                 stop,
             },
         );
         ticket
-    })
-}
-
-/// Drops view `view`'s colouring, if it has one (another file is asked for).
-pub(crate) fn cancel(view: &str) {
-    registry(|r| drop_current(r, view));
-}
-
-/// The colours of `ticket`: its colouring runs now, and they come once it is done. `None`
-/// when the diff stays plain (no language, past a cap or the budget, dropped for a newer
-/// request, a failure), or when the ticket is not a current one (asked for already, never
-/// given).
-pub async fn colours(ticket: u64) -> Option<Colours> {
-    let (pending, cancel) = registry(|r| r.pending.remove(&ticket))?;
+    });
     // A slot taken in one step: never more than MAX_LIVE at once.
-    if cancel.load(Ordering::Relaxed)
-        || LIVE
-            .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |n| {
-                (n < MAX_LIVE).then_some(n + 1)
-            })
-            .is_err()
+    if LIVE
+        .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |n| {
+            (n < MAX_LIVE).then_some(n + 1)
+        })
+        .is_err()
     {
-        return None;
+        let _ = tx.send(Stage::Done(None));
+        return ticket;
     }
-    let (tx, rx) = oneshot::channel();
     STARTED.fetch_add(1, Ordering::Relaxed);
-    let deadline = Instant::now() + pending.budget;
-    let job = pending.job;
+    let deadline = Instant::now() + budget;
     let spawned = std::thread::Builder::new()
         .name("gg-highlight".into())
         .spawn(move || {
+            crate::platform::lower_this_thread();
             let budget = Budget {
                 deadline,
                 cancel: &cancel,
             };
-            let got = catch_unwind(AssertUnwindSafe(|| colour(job, threads(), budget)));
-            let _ = tx.send(match got {
-                Ok(Ok(colours)) => Some(colours),
+            let got = catch_unwind(AssertUnwindSafe(|| {
+                colour(job, threads(), budget, &mut |first| {
+                    let _ = tx.send(Stage::First(Arc::new(first)));
+                })
+            }));
+            let _ = tx.send(Stage::Done(match got {
+                Ok(Ok(colours)) => Some(Arc::new(colours)),
                 _ => None,
-            });
+            }));
             LIVE.fetch_sub(1, Ordering::Relaxed);
         });
     if spawned.is_err() {
         LIVE.fetch_sub(1, Ordering::Relaxed);
-        return None;
     }
-    match tokio::time::timeout(BUDGET + Duration::from_secs(1), rx).await {
-        Ok(Ok(answer)) => answer,
-        _ => None,
+    ticket
+}
+
+/// Stops view `view`'s colouring, if one runs (another file is asked for), and drops its
+/// answer.
+pub(crate) fn cancel(view: &str) {
+    registry(|r| drop_current(r, view));
+}
+
+/// The colours of `ticket` once they are ready: with `first`, as soon as its first rows are
+/// (the rest plain for now), else once every row is; and whether they are every row's. `None`
+/// when the diff stays plain (no language, past a cap or the budget, stopped by a newer
+/// request, a failure), or when the ticket is not a current one.
+pub async fn colours(ticket: u64, first: bool) -> Option<(Arc<Colours>, bool)> {
+    let mut rx = registry(|r| r.answers.get(&ticket).cloned())?;
+    let ready = |s: &Stage| matches!(s, Stage::Done(_)) || (first && matches!(s, Stage::First(_)));
+    let stage =
+        match tokio::time::timeout(BUDGET + Duration::from_secs(1), rx.wait_for(ready)).await {
+            Ok(Ok(s)) => s.clone(),
+            _ => Stage::Done(None),
+        };
+    match stage {
+        Stage::First(c) => Some((c, false)),
+        Stage::Done(c) => {
+            registry(|r| r.answers.remove(&ticket));
+            c.map(|c| (c, true))
+        }
+        Stage::Working => None,
     }
 }
 
@@ -195,11 +212,11 @@ mod tests {
             job("let a = 1;\n".into(), || panic!("a definition gone wrong")),
             None,
         );
-        assert!(colours(t).await.is_none());
+        assert!(colours(t, false).await.is_none());
         let text = "let a = 1;\n".to_owned();
         let bytes = text.clone().into_bytes();
         let t = register("test-panic", job(text, move || Some(bytes)), None);
-        assert_eq!(colours(t).await.unwrap().len(), 1);
+        assert_eq!(colours(t, false).await.unwrap().0.len(), 1);
     }
 
     /// Past its time budget a colouring stops, and the diff stays plain.
@@ -216,7 +233,7 @@ mod tests {
             None,
             Duration::from_millis(5),
         );
-        assert!(colours(t).await.is_none());
+        assert!(colours(t, false).await.is_none());
         assert!(
             started.elapsed() < Duration::from_secs(2),
             "{:?}",

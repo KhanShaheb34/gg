@@ -296,6 +296,17 @@ struct PatchDiffArgs {
 struct DiffSyntaxArgs {
     /// The ticket a diff's `syntax` gave.
     ticket: u64,
+    /// Answer as soon as the first rows are coloured (else once every row is).
+    #[serde(default)]
+    first: bool,
+}
+
+/// A diff's colours as `diff_syntax` answers: each line's tokens, and whether they are every
+/// line's (else only the first rows have theirs, the rest are plain for now).
+#[derive(Serialize)]
+struct DiffColours<'a> {
+    lines: &'a [String],
+    done: bool,
 }
 
 #[derive(Deserialize)]
@@ -865,7 +876,11 @@ impl Core {
             }
             "diff_syntax" => {
                 let a: DiffSyntaxArgs = parse(cmd, args)?;
-                to_json(crate::syntax::worker::colours(a.ticket).await)
+                let got = crate::syntax::worker::colours(a.ticket, a.first).await;
+                to_json(got.as_ref().map(|(lines, done)| DiffColours {
+                    lines: lines.as_slice(),
+                    done: *done,
+                }))
             }
             "worktree_default_path" => {
                 let a: DefaultPathArgs = parse(cmd, args)?;

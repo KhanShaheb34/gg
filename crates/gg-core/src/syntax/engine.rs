@@ -25,9 +25,9 @@ use super::classes::{Class, Classifier};
 use super::{Budget, MAX_LINE_BYTES, Stopped, set, within_caps};
 
 /// Lines below this many are coloured on one thread.
-const PARALLEL_MIN_LINES: usize = 240;
+const PARALLEL_MIN_LINES: usize = 96;
 /// The fewest lines a piece is given.
-const PIECE_MIN_LINES: usize = 120;
+const PIECE_MIN_LINES: usize = 48;
 
 /// Where the parser is: its contexts, and the scopes open (for the classes).
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -183,7 +183,10 @@ pub(crate) fn colour_file(
                 let top = top.clone();
                 std::thread::Builder::new()
                     .name("gg-syntax".into())
-                    .spawn_scoped(scope, move || run(lines, from, to, top, budget))
+                    .spawn_scoped(scope, move || {
+                        crate::platform::lower_this_thread();
+                        run(lines, from, to, top, budget)
+                    })
             })
             .collect();
         let first = run(lines, 0, ends[0], State::fresh(syntax), budget);

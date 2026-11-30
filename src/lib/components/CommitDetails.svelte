@@ -19,7 +19,7 @@
   import { app, reportError, toast } from "../state/app.svelte";
   import { copyText } from "../copied";
   import type { RepoView } from "../state/repo.svelte";
-  import { currentIn, diffOf, openDiff, type DiffOrigin } from "../state/diff.svelte";
+  import { currentIn, diffOf, hoverDiffFile, openDiff, type DiffOrigin } from "../state/diff.svelte";
   import type { FileChange } from "../types";
   import ChangedFiles from "./ChangedFiles.svelte";
   import Splitter from "./Splitter.svelte";
@@ -284,6 +284,10 @@
     const asFile = (f: FileChange) => ({ path: f.path, oldPath: f.oldPath, status: f.status });
     openDiff(diff, origin, ordered.map(asFile), asFile(file));
   }
+  /** The pointer rests on a file: its changes are worked out ahead. */
+  function hover(file: FileChange) {
+    if (origin) hoverDiffFile(diff, origin, { path: file.path, oldPath: file.oldPath, status: file.status });
+  }
 </script>
 
 <svelte:window onkeydown={onWindowKey} />
@@ -431,7 +435,7 @@
       {:else if files.length === 0}
         <div class="state"><p>No files changed</p></div>
       {:else}
-        <ChangedFiles {files} mode={prefs.files} commit={hash} repoId={view.repoId} onopen={showChanges} {current} />
+        <ChangedFiles {files} mode={prefs.files} commit={hash} repoId={view.repoId} onopen={showChanges} onhover={hover} {current} />
       {/if}
     </div>
   </section>

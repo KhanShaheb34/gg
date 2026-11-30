@@ -68,8 +68,9 @@ async fn off_does_no_work_and_on_colours_through_dispatch() {
     .await;
     let d = call(&core, "file_diff", args).await;
     let ticket = d["syntax"].as_u64().expect("a ticket");
-    let colours = call(&core, "diff_syntax", json!({ "ticket": ticket })).await;
-    let colours = colours.as_array().expect("colours");
+    let answer = call(&core, "diff_syntax", json!({ "ticket": ticket })).await;
+    assert_eq!(answer["done"], true);
+    let colours = answer["lines"].as_array().expect("colours");
     assert_eq!(colours.len(), 2);
     assert!(colours[0].as_str().unwrap().starts_with('b'), "{colours:?}");
     // A ticket asked for twice, or never given: nothing.
@@ -90,5 +91,5 @@ async fn off_does_no_work_and_on_colours_through_dispatch() {
     .await;
     let ticket = p["syntax"].as_u64().expect("a ticket");
     let colours = call(&core, "diff_syntax", json!({ "ticket": ticket })).await;
-    assert_eq!(colours[1], "b4");
+    assert_eq!(colours["lines"][1], "b4");
 }

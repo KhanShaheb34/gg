@@ -484,6 +484,7 @@ fn colours_of(path: &str, old: Option<&str>, new: Option<&str>, hunks: &[DiffHun
         },
         4,
         budget(&cancel),
+        &mut |_| {},
     )
     .unwrap()
 }
@@ -585,6 +586,7 @@ fn a_pull_requests_hunks_are_coloured_alone() {
         },
         4,
         budget(&cancel),
+        &mut |_| {},
     )
     .unwrap();
     let texts: Vec<&str> = hunks
@@ -621,6 +623,7 @@ fn a_pull_requests_hunks_are_coloured_alone() {
         },
         1,
         budget(&cancel),
+        &mut |_| {},
     )
     .unwrap();
     assert_eq!(got.len(), 3);
@@ -654,6 +657,7 @@ fn past_the_caps_and_unknown_files_stay_plain() {
         },
         1,
         budget(&cancel),
+        &mut |_| {},
     );
     assert_eq!(got, Err(Stopped::Plain));
 }
@@ -829,7 +833,7 @@ fn a_pull_requests_lines_past_the_caps_stay_plain() {
             deadline: Instant::now(),
             cancel: &cancel,
         };
-        assert_eq!(colour(job, 4, spent), Err(Stopped::Plain));
+        assert_eq!(colour(job, 4, spent, &mut |_| {}), Err(Stopped::Plain));
     }
     // The parser's ways in refuse it too, whatever path leads there.
     let syntax = detect("a.ts", None).unwrap();
@@ -982,6 +986,7 @@ fn a_side_past_the_caps_once_read_leaves_the_other_coloured() {
         },
         2,
         budget(&cancel),
+        &mut |_| {},
     )
     .unwrap();
     let lines: Vec<_> = hunks.iter().flat_map(|h| &h.lines).collect();
@@ -1084,4 +1089,63 @@ fn letters_past_ascii_are_coloured_around() {
     assert_eq!(class_in("a.ts", text, 1, "\"crème\""), 'c');
     assert_eq!(class_in("a.ts", text, 1, "déjà vu"), 'b');
     assert_eq!(class_in("a.ts", text, 2, "1"), 'e');
+}
+
+/// A diff of more than its first rows hands those over first (what they are in the whole
+/// answer), then every row.
+#[test]
+fn the_first_rows_come_first() {
+    let old: String = (0..400)
+        .map(|i| format!("export const v{i} = {i}; // {i}\n"))
+        .collect();
+    let new: String = old
+        .lines()
+        .enumerate()
+        .map(|(i, l)| {
+            if i % 5 == 0 {
+                format!("{l} // changed\n")
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect();
+    let hunks = hunks_of("f.ts", &old, &new);
+    let rows: usize = hunks.iter().map(|h| h.lines.len()).sum();
+    assert!(rows > super::job::FIRST_ROWS);
+    let cancel = AtomicBool::new(false);
+    let mut firsts = Vec::new();
+    let all = colour(
+        Job {
+            path: "f.ts".into(),
+            hunks: hunks.clone(),
+            old: Some(side(&old, None)),
+            new: Some(side(&new, None)),
+            alone: false,
+        },
+        4,
+        budget(&cancel),
+        &mut |c| firsts.push(c),
+    )
+    .unwrap();
+    assert_eq!(firsts.len(), 1);
+    assert_eq!(firsts[0].len(), super::job::FIRST_ROWS);
+    assert_eq!(firsts[0][..], all[..super::job::FIRST_ROWS]);
+    assert_eq!(all, reference("f.ts", &old, &new, &hunks));
+    // A small diff: every row at once, nothing first.
+    let small = hunks_of("g.ts", "let a = 1;\n", "let a = 2;\n");
+    let mut none = 0;
+    colour(
+        Job {
+            path: "g.ts".into(),
+            hunks: small,
+            old: Some(side("let a = 1;\n", None)),
+            new: Some(side("let a = 2;\n", None)),
+            alone: false,
+        },
+        1,
+        budget(&cancel),
+        &mut |_| none += 1,
+    )
+    .unwrap();
+    assert_eq!(none, 0);
 }

@@ -474,8 +474,13 @@ export const api = {
    */
   patchDiff: (path: string, oldPath: string | null, status: FileDiff["status"], patch: string | null, linesChanged: boolean, view: string | null = null) =>
     call<FileDiff>("patch_diff", { path, oldPath, status, patch, linesChanged, ...(view !== null ? { view } : {}) }),
-  /** A diff's syntax colours, once worked out: each line's tokens (see `diffView.ts`), or null when it stays plain. */
-  diffSyntax: (ticket: number) => call<string[] | null>("diff_syntax", { ticket }),
+  /**
+   * A diff's syntax colours, once worked out: each line's tokens (see `diffView.ts`), and whether
+   * they are every line's (`first`: answered as soon as its first rows are coloured); null when
+   * it stays plain.
+   */
+  diffSyntax: (ticket: number, first = false) =>
+    call<{ lines: string[]; done: boolean } | null>("diff_syntax", { ticket, ...(first ? { first } : {}) }),
   /** Where a new worktree for `branch` goes by default (the `worktreePattern` setting). */
   worktreeDefaultPath: (repoId: number, branch: string) =>
     call<WorktreePath>("worktree_default_path", { repoId, branch }),

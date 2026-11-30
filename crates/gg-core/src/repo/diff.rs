@@ -100,7 +100,7 @@ impl RepoManager {
                 let stop = Stop::new();
                 let colours_runner = repo.runner.with_stop(stop.clone());
                 if let Some(job) = colour_job(&diff, sides, colours_runner) {
-                    diff.syntax = worker::start(view, job, Some(stop));
+                    diff.syntax = Some(worker::register(view, job, Some(stop)));
                 }
             }
             diff
@@ -170,7 +170,7 @@ pub fn patch_diff(
             new: None,
             alone: true,
         };
-        diff.syntax = worker::start(view, job, None);
+        diff.syntax = Some(worker::register(view, job, None));
     }
     diff
 }

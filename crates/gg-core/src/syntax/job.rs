@@ -196,21 +196,31 @@ fn has_all(hit: &cache::Lines, need: &BTreeSet<usize>) -> bool {
         .all(|&n| hit.get(n - 1).is_some_and(Option::is_some))
 }
 
-/// The cached lines of `side` (a blob) when they hold every line of `need`.
+/// The cached lines of `side` when they hold every line of `need`: a blob by its id, without
+/// reading it; content from the disk is read (it is known by its hash), and kept read.
 fn cached(
-    side: &Option<Either>,
+    side: &mut Option<Either>,
     name: &'static str,
     need: &BTreeSet<usize>,
 ) -> Option<Arc<cache::Lines>> {
-    let content = side.as_ref()?.blob()?;
+    let content = match side.as_ref()? {
+        Either::Side(s) if s.blob.is_some() => side.as_ref()?.blob()?,
+        Either::Side(_) => {
+            let text = side.take()?.read();
+            let content = text.as_ref().map(|t| t.content.clone());
+            *side = Some(Either::Read(text));
+            content?
+        }
+        Either::Read(text) => text.as_ref()?.content.clone(),
+    };
     cache::with(|c| c.get(&content, name)).filter(|hit| has_all(hit, need))
 }
 
 fn colour_known(
     syntax: &'static SyntaxReference,
     hunks: &[DiffHunk],
-    old: Option<Either>,
-    new: Option<Either>,
+    mut old: Option<Either>,
+    mut new: Option<Either>,
     threads: usize,
     budget: Budget<'_>,
 ) -> Result<Colours, Stopped> {
@@ -221,13 +231,19 @@ fn colour_known(
     let align = align_of(hunks, last_old);
 
     // Each side from the cache when it has every line needed.
-    let mut new_tokens = cached(&new, name, &need_new);
+    let mut new_tokens = cached(&mut new, name, &need_new);
     let old_tokens = if need_old.is_empty() {
         None
     } else {
-        cached(&old, name, &need_old)
+        cached(&mut old, name, &need_old)
     };
     let old_wanted = !need_old.is_empty() && old_tokens.is_none() && old.is_some();
+    // The old side is read meanwhile (git, a few ms), on a thread of its own.
+    let old_read = if old_wanted {
+        old.map(OldRead::start)
+    } else {
+        None
+    };
 
     // The new side is coloured when it is not in the cache, or when the old side leans on it.
     let mut new_lines: Option<Vec<String>> = None;
@@ -253,8 +269,7 @@ fn colour_known(
     // The old side: its removed lines, leaning on the new side's work.
     let mut old_lines: Option<Vec<String>> = None;
     let mut old_found: Option<HashMap<usize, Box<str>>> = None;
-    if old_wanted
-        && let Some(text) = old.and_then(Either::read)
+    if let Some(text) = old_read.and_then(OldRead::finish)
         && let Some(lines) = text.lines
     {
         let found = match &new_run {
@@ -379,4 +394,34 @@ fn colour_alone(path: &str, hunks: &[DiffHunk], budget: Budget<'_>) -> Result<Co
         }
     }
     Ok(out)
+}
+
+/// A side being read on a thread of its own (or, without one to be had, read when asked).
+enum OldRead {
+    Reading(std::thread::JoinHandle<Option<Text>>),
+    Later(Box<Either>),
+}
+
+impl OldRead {
+    fn start(side: Either) -> Self {
+        let side = std::sync::Arc::new(std::sync::Mutex::new(Some(side)));
+        let theirs = side.clone();
+        let spawned = std::thread::Builder::new()
+            .name("gg-syntax-read".into())
+            .spawn(move || theirs.lock().ok()?.take().and_then(Either::read));
+        match spawned {
+            Ok(h) => Self::Reading(h),
+            Err(_) => match side.lock().ok().and_then(|mut s| s.take()) {
+                Some(s) => Self::Later(Box::new(s)),
+                None => Self::Later(Box::new(Either::Read(None))),
+            },
+        }
+    }
+
+    fn finish(self) -> Option<Text> {
+        match self {
+            Self::Reading(h) => h.join().ok().flatten(),
+            Self::Later(side) => side.read(),
+        }
+    }
 }

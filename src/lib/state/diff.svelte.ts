@@ -236,12 +236,30 @@ function carried(before: Colours, diff: FileDiff): Colours {
   return { diff, lines: linesOf(diff).map((l) => kept.get(`${l.kind}\n${l.text}`) ?? ""), provisional: true };
 }
 
+/** How long a file is shown before its colours are asked for (ms). */
+const COLOURS_AFTER_MS = 50;
+
+/** Resolves once the next frame is painted (at once where there are no frames: tests). */
+function afterPaint(): Promise<void> {
+  return new Promise((done) => {
+    if (typeof requestAnimationFrame !== "function") done();
+    else requestAnimationFrame(() => setTimeout(done, 0));
+  });
+}
+
 /**
- * Asks for `diff`'s syntax colours (they come after the diff, worked out by the core on its own
- * threads) and lays them over it, for read `n` only; none (the file stays plain, a failure)
+ * Asks for `diff`'s syntax colours once its lines are painted (the core works them out then, on
+ * its own threads) and lays them over it, for read `n` only; none (the file stays plain, a failure)
  * takes away colours carried over from a previous read.
  */
 async function loadColours(state: DiffState, n: number, diff: FileDiff, ticket: number): Promise<void> {
+  // The plain lines are painted first, whatever; only once the view has stayed on the file a
+  // moment are the colours worked out (the core starts on them when asked), to be laid over
+  // them: stepping through files quickly (a held ] key) starts none, and takes no time from
+  // the next file's lines.
+  await afterPaint();
+  await new Promise((done) => setTimeout(done, COLOURS_AFTER_MS));
+  if (n !== state.asked || state.diff !== diff) return;
   let lines: string[] | null = null;
   try {
     lines = await api.diffSyntax(ticket);

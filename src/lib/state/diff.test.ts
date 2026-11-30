@@ -203,7 +203,8 @@ describe("the syntax colours", () => {
     },
     ...(ticket !== undefined ? { syntax: ticket } : {}),
   });
-  const flush = () => new Promise((r) => setTimeout(r, 0));
+  // Past the moment a file is shown before its colours are asked for.
+  const flush = () => new Promise((r) => setTimeout(r, 70));
 
   it("come after the diff, for that diff only; an older file's colours are dropped", async () => {
     const s = new DiffState(7);

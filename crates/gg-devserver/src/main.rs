@@ -15,7 +15,8 @@
 //! (see `fake_updates.rs`); without it, updating is unavailable. Nothing is downloaded.
 //! `--pr-details-every-ms <ms>` sets the least time between two loads of a pull request's
 //! checks and comments (10 s otherwise), for the UI's tests of its polling;
-//! `--inbox-every-ms <ms>` the least time between two loads of the Pull requests page.
+//! `--inbox-every-ms <ms>` the least time between two loads of the Pull requests page;
+//! `--diff-delay-ms <ms>` makes each file's diff wait that long before git starts.
 //! `--clone-source <dir>` makes clones come from `<dir>/<owner>/<name>.git`, a local folder,
 //! never the network; `--clone-hook <program>` has that folder answer through the program
 //! (git's `--upload-pack`; it runs `git upload-pack "$@"`), so a test can hold a clone halfway.
@@ -36,7 +37,8 @@ const USAGE: &str = "usage: gg-devserver [--port <port>] --config-dir <dir> [--o
                      [--record-launches <file>] [--cli-path <PATH>] \
                      [--cli-shell <program>] [--tool-path <PATH>] \
                      [--fake-updates <dir>] [--pr-details-every-ms <ms>] \
-                     [--inbox-every-ms <ms>] [--clone-source <dir>] \
+                     [--inbox-every-ms <ms>] [--diff-delay-ms <ms>] \
+                     [--clone-source <dir>] \
                      [--clone-hook <program>]";
 const DEFAULT_PORT: u16 = 1421;
 
@@ -61,6 +63,8 @@ struct Args {
     fake_updates: Option<PathBuf>,
     /// Least time between two loads of a pull request's details, instead of 10 s.
     pr_details_every: Option<std::time::Duration>,
+    /// How long each file's diff waits before git starts.
+    diff_delay: Option<std::time::Duration>,
     /// Least time between two loads of the Pull requests page, instead of 10 s.
     inbox_every: Option<std::time::Duration>,
     /// The folder the Pull requests page's clones come from (`<dir>/<owner>/<name>.git`).
@@ -82,6 +86,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
     let mut tool_path = None;
     let mut fake_updates = None;
     let mut pr_details_every = None;
+    let mut diff_delay = None;
     let mut inbox_every = None;
     let mut clone_source = None;
     let mut clone_hook = None;
@@ -135,6 +140,14 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
                     .ok_or_else(|| format!("bad milliseconds: {}", v.to_string_lossy()))?;
                 inbox_every = Some(std::time::Duration::from_millis(ms));
             }
+            "--diff-delay-ms" => {
+                let v = value()?;
+                let ms: u64 = v
+                    .to_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| format!("bad milliseconds: {}", v.to_string_lossy()))?;
+                diff_delay = Some(std::time::Duration::from_millis(ms));
+            }
             "--clone-source" => clone_source = Some(PathBuf::from(value()?)),
             "--clone-hook" => clone_hook = Some(PathBuf::from(value()?)),
             _ => return Err(format!("unknown argument: {flag}")),
@@ -152,6 +165,7 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> 
         tool_path,
         fake_updates,
         pr_details_every,
+        diff_delay,
         inbox_every,
         clone_source,
         clone_hook,
@@ -233,6 +247,9 @@ async fn main() -> ExitCode {
     if let Some(every) = args.inbox_every {
         core.set_inbox_every(every);
     }
+    if let Some(delay) = args.diff_delay {
+        core.set_diff_delay(delay);
+    }
     if args.clone_source.is_some() {
         core.set_clone_source(args.clone_source);
     }
@@ -299,6 +316,7 @@ mod tests {
                 fake_updates: None,
                 pr_details_every: None,
                 inbox_every: None,
+                diff_delay: None,
                 clone_source: None,
                 clone_hook: None,
             }
@@ -329,6 +347,8 @@ mod tests {
                 "250",
                 "--inbox-every-ms",
                 "0",
+                "--diff-delay-ms",
+                "400",
                 "--clone-source",
                 "/fake/remotes",
                 "--clone-hook",
@@ -348,6 +368,7 @@ mod tests {
                 fake_updates: Some("/fake/updates".into()),
                 pr_details_every: Some(std::time::Duration::from_millis(250)),
                 inbox_every: Some(std::time::Duration::ZERO),
+                diff_delay: Some(std::time::Duration::from_millis(400)),
                 clone_source: Some("/fake/remotes".into()),
                 clone_hook: Some("/fake/hook".into()),
             }

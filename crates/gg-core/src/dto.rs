@@ -352,6 +352,11 @@ pub struct PrFile {
     /// Lines added and removed (`None` both: GitHub gave no count, as for a binary file).
     pub additions: Option<u32>,
     pub deletions: Option<u32>,
+    /// Its changed lines as GitHub gives them (the hunks of a unified diff, without the
+    /// file's header), which `patch_diff` reads; `None` when GitHub leaves them out (a large
+    /// or binary file).
+    #[serde(default)]
+    pub patch: Option<String>,
 }
 
 /// The files a pull request changes.
@@ -748,6 +753,120 @@ pub struct CommitDetails {
     pub shallow_boundary: bool,
 }
 
+/// What `file_diff` compares one file in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum DiffSource {
+    /// The working tree of worktree `worktree` (one of the repository's) against its HEAD
+    /// (the empty tree before its first commit): the Commit tab's file. `untracked`: the
+    /// file is new and untracked (read from the disk, every line added).
+    #[serde(rename_all = "camelCase")]
+    Worktree {
+        worktree: std::path::PathBuf,
+        #[serde(default)]
+        untracked: bool,
+    },
+    /// Commit `to` against commit `from`, or against the empty tree when `from` is `None`:
+    /// a commit against its first parent (a root commit against nothing), Committed on
+    /// branch from where the branch left its base. Both full object names.
+    #[serde(rename_all = "camelCase")]
+    Commits { from: Option<String>, to: String },
+}
+
+/// How a line of a diff reads. Serialized lowercase (`"add"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DiffLineKind {
+    /// Unchanged, shown for context.
+    Context,
+    /// Added.
+    Add,
+    /// Removed.
+    Del,
+    /// git's own note on the line before it ("No newline at end of file"), as git says it.
+    Note,
+}
+
+/// One line of a hunk: its kind, its number on the old side and on the new side (none on the
+/// side it is not on, nor for a note), and its text without the `+`/`-`/space git puts before
+/// it and without its line ending. `cr`: it ended in CR LF (the CR is not in `text`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffLine {
+    pub kind: DiffLineKind,
+    pub old: Option<u32>,
+    pub new: Option<u32>,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cr: bool,
+}
+
+/// One hunk of a diff: where it starts and how many lines it spans on each side (git's
+/// `@@ -a,b +c,d @@`), the function git names after that header (empty when none), and its
+/// lines.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffHunk {
+    pub old_start: u32,
+    pub old_lines: u32,
+    pub new_start: u32,
+    pub new_lines: u32,
+    pub header: String,
+    pub lines: Vec<DiffLine>,
+}
+
+/// What a file's diff holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum DiffBody {
+    /// Lines that changed, in hunks. `truncated`: shown anyway past the hard limit, only the
+    /// first hunks are here.
+    Text {
+        hunks: Vec<DiffHunk>,
+        truncated: bool,
+    },
+    /// A binary file: no lines are shown.
+    Binary,
+    /// More than gg reads by itself: `size` is the file's size in bytes when known;
+    /// `can_show` whether "Show anyway" may read it (it is under the hard limit, or the first
+    /// part of it is shown).
+    #[serde(rename_all = "camelCase")]
+    TooLarge { size: Option<u64>, can_show: bool },
+    /// No line changed: the header says what did (a rename, a mode, an empty file).
+    NoText,
+    /// A submodule moved from commit `old` to `new` (`None` where it was added or removed).
+    Submodule {
+        old: Option<String>,
+        new: Option<String>,
+    },
+    /// git sees no difference now (committed, or put back as it was).
+    Unchanged,
+    /// The file is not there any more (an untracked file deleted).
+    Missing,
+    /// GitHub gave no lines for it (a large or binary file: it leaves them out).
+    NotGiven,
+}
+
+/// One file's diff (`file_diff`, `patch_diff`): its path (and the one before a rename or a
+/// copy), how it changed (`M`, `A`, `D`, `R`, `C`, `T`, `?` for untracked), its modes before
+/// and after when git says them (`100644`, `100755`, `120000`, `160000`), how alike a
+/// rename's sides are (percent), the lines added and removed, whether it has conflicts (the
+/// working tree's copy, with git's markers), and its body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDiff {
+    pub path: String,
+    pub old_path: Option<String>,
+    pub status: EntryStatus,
+    pub old_mode: Option<String>,
+    pub new_mode: Option<String>,
+    pub similarity: Option<u32>,
+    pub additions: u32,
+    pub deletions: u32,
+    pub conflicted: bool,
+    pub body: DiffBody,
+}
+
 /// Kind of a ref. Serialized lowercase (`"branch"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1099,6 +1218,8 @@ pub struct Settings {
     /// The folder the Clone dialog clones into by default (a full path); `None` is the
     /// platform's (`AppState::clone_dir_default`). Made only when a clone goes there.
     pub clone_dir: Option<String>,
+    /// Whether the diff view wraps long lines (off: they scroll sideways).
+    pub diff_wrap: bool,
 }
 
 /// A command-line AI tool gg can run for "Generate with AI" (see [`crate::ai`]). Serialized
@@ -1271,6 +1392,7 @@ impl Default for Settings {
             ai_pr_prompt: None,
             ai_notice_seen: Vec::new(),
             clone_dir: None,
+            diff_wrap: false,
         }
     }
 }
@@ -2226,7 +2348,7 @@ mod tests {
                              "terminalCommand": null, "worktreePattern": "../{repo}.worktrees/{branch}",
                              "dateFormat": "standard", "checkForUpdates": true,
                              "openPrTabAfterPush": true, "aiTool": "auto", "aiModels": {}, "aiCommitPrompt": null, "aiPrPrompt": null, "aiNoticeSeen": [],
-                             "cloneDir": null},
+                             "cloneDir": null, "diffWrap": false},
                 "launchPath": "/l",
                 "homeDir": "/h",
                 "cloneDirDefault": "/h/Developer",
@@ -2653,6 +2775,102 @@ mod tests {
                 status
             );
         }
+    }
+
+    #[test]
+    fn file_diff_shape() {
+        let d = FileDiff {
+            path: "b.txt".into(),
+            old_path: Some("a.txt".into()),
+            status: EntryStatus::R,
+            old_mode: Some("100644".into()),
+            new_mode: Some("100644".into()),
+            similarity: Some(90),
+            additions: 1,
+            deletions: 0,
+            conflicted: false,
+            body: DiffBody::Text {
+                hunks: vec![DiffHunk {
+                    old_start: 1,
+                    old_lines: 1,
+                    new_start: 1,
+                    new_lines: 2,
+                    header: "fn x()".into(),
+                    lines: vec![
+                        DiffLine {
+                            kind: DiffLineKind::Context,
+                            old: Some(1),
+                            new: Some(1),
+                            text: "a".into(),
+                            cr: false,
+                        },
+                        DiffLine {
+                            kind: DiffLineKind::Add,
+                            old: None,
+                            new: Some(2),
+                            text: "b".into(),
+                            cr: true,
+                        },
+                    ],
+                }],
+                truncated: false,
+            },
+        };
+        let v = serde_json::to_value(&d).unwrap();
+        assert_eq!(
+            v,
+            json!({"path": "b.txt", "oldPath": "a.txt", "status": "R", "oldMode": "100644",
+                   "newMode": "100644", "similarity": 90, "additions": 1, "deletions": 0,
+                   "conflicted": false,
+                   "body": {"kind": "text", "truncated": false, "hunks": [
+                       {"oldStart": 1, "oldLines": 1, "newStart": 1, "newLines": 2, "header": "fn x()",
+                        "lines": [{"kind": "context", "old": 1, "new": 1, "text": "a"},
+                                  {"kind": "add", "old": null, "new": 2, "text": "b", "cr": true}]}]}})
+        );
+        assert_eq!(serde_json::from_value::<FileDiff>(v).unwrap(), d);
+        for (body, json) in [
+            (DiffBody::Binary, json!({"kind": "binary"})),
+            (
+                DiffBody::TooLarge {
+                    size: Some(9),
+                    can_show: true,
+                },
+                json!({"kind": "tooLarge", "size": 9, "canShow": true}),
+            ),
+            (DiffBody::NoText, json!({"kind": "noText"})),
+            (
+                DiffBody::Submodule {
+                    old: None,
+                    new: Some("c".into()),
+                },
+                json!({"kind": "submodule", "old": null, "new": "c"}),
+            ),
+            (DiffBody::Unchanged, json!({"kind": "unchanged"})),
+            (DiffBody::Missing, json!({"kind": "missing"})),
+            (DiffBody::NotGiven, json!({"kind": "notGiven"})),
+        ] {
+            assert_eq!(serde_json::to_value(&body).unwrap(), json);
+        }
+        assert_eq!(
+            serde_json::from_value::<DiffSource>(
+                json!({"kind": "worktree", "worktree": "/r", "untracked": true})
+            )
+            .unwrap(),
+            DiffSource::Worktree {
+                worktree: "/r".into(),
+                untracked: true
+            }
+        );
+        assert_eq!(
+            serde_json::from_value::<DiffSource>(
+                json!({"kind": "commits", "from": null, "to": "c"})
+            )
+            .unwrap(),
+            DiffSource::Commits {
+                from: None,
+                to: "c".into()
+            }
+        );
     }
 
     #[test]

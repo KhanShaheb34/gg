@@ -1,6 +1,7 @@
 //! Everything that runs the git CLI.
 
 pub mod details;
+pub mod diff;
 pub mod log;
 pub mod names;
 pub mod progress;

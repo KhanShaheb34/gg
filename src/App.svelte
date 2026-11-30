@@ -20,6 +20,8 @@
   import { shortHash, shortenPath } from "./lib/format";
   import MiddleText from "./lib/components/MiddleText.svelte";
   import GraphView from "./lib/graph/GraphView.svelte";
+  import RepoDiff from "./lib/components/RepoDiff.svelte";
+  import { diffOf } from "./lib/state/diff.svelte";
   import { api, onEvent, onFolderDrop } from "./lib/ipc";
   import { isMac } from "./lib/platform";
   import { repeatable, shortcutFor } from "./lib/shortcuts";
@@ -132,8 +134,20 @@
    * F6 (Shift+F6 back) moves between the window's regions: the graph, the newest notice, the
    * side panel. From outside them it goes to the newest notice first, else the graph.
    */
+  /**
+   * The tab's main view: its diff (its lines, else its close button) while one is open over the
+   * graph, else the graph.
+   */
+  function mainView(): HTMLElement | null {
+    if (active && diffOf(active.repoId).open) {
+      const diff = document.querySelector<HTMLElement>('#repo-panel [data-testid="diff-body"]');
+      return diff ?? document.querySelector<HTMLElement>('#repo-panel [data-testid="diff-close"]');
+    }
+    return document.querySelector<HTMLElement>('#repo-panel [role="grid"]');
+  }
+
   function cycleRegion(delta: 1 | -1) {
-    const graph = document.querySelector<HTMLElement>('#repo-panel [role="grid"]');
+    const graph = mainView();
     const notices = document.querySelectorAll<HTMLElement>("[data-notices] .toast");
     const notice = notices[notices.length - 1]?.querySelector<HTMLElement>("button") ?? null;
     const panel = document.querySelector<HTMLElement>(
@@ -141,11 +155,17 @@
     );
     const regions = [graph, notice, panel];
     const focused = document.activeElement;
+    // The main region is all of the diff while one shows (its header's buttons too), else the graph.
+    const mainRegion = graph?.closest<HTMLElement>('[data-testid="diff-view"]') ?? graph;
     const at = regions.findIndex(
       (el, i) =>
         el !== null &&
         focused !== null &&
-        (i === 1 ? !!focused.closest("[data-notices]") : i === 2 ? !!focused.closest('[data-region="side-panel"]') : el.contains(focused)),
+        (i === 1
+          ? !!focused.closest("[data-notices]")
+          : i === 2
+            ? !!focused.closest('[data-region="side-panel"]')
+            : (mainRegion?.contains(focused) ?? false)),
     );
     if (at < 0) {
       if (!focusNewestNotice()) graph?.focus();
@@ -178,8 +198,8 @@
       return null;
     };
     const target = app.inboxOpen
-      ? pick('[data-testid="inbox-pr-scroll"]', "[data-inbox-focus]", '[data-testid="inbox"]')
-      : pick('#repo-panel [role="grid"]');
+      ? pick('[data-testid="diff-body"]', '[data-testid="diff-close"]', '[data-testid="inbox-pr-scroll"]', "[data-inbox-focus]", '[data-testid="inbox"]')
+      : mainView();
     target?.focus({ preventScroll: true });
   }
 
@@ -401,11 +421,11 @@
         break;
       case "sidePanel":
         if (view && active) {
-          // Hidden from inside it (its header has no Hide button): the focus goes to the graph,
-          // not to the page.
+          // Hidden from inside it (its header has no Hide button): the focus goes to the main
+          // view (the graph, or the diff open over it), not to the page.
           const inside = document.activeElement?.closest('[data-region="side-panel"]') != null;
           setPanelShown(active.repoId);
-          if (inside && !panelShown(active.repoId)) document.querySelector<HTMLElement>('#repo-panel [role="grid"]')?.focus();
+          if (inside && !panelShown(active.repoId)) mainView()?.focus();
         }
         break;
       case "log":
@@ -502,7 +522,12 @@
                   if (!docked() && sidePanel.overlayOpen) setPanelShown(active.repoId, false);
                 }}
               >
-                <GraphView view={repoView(active.repoId)} />
+                <!-- A file's changes take the graph's place while they show; the graph stays as it
+                     was under them (its scroll, its selection), out of reach of the keys. -->
+                <div class="graph-layer" class:covered={diffOf(active.repoId).open} inert={diffOf(active.repoId).open}>
+                  <GraphView view={repoView(active.repoId)} />
+                </div>
+                <RepoDiff view={repoView(active.repoId)} />
               </div>
             </div>
             <CommitDetails
@@ -552,7 +577,7 @@
                 top={bannerH}
                 onhide={() => {
                   setPanelShown(active.repoId, false);
-                  document.querySelector<HTMLElement>('#repo-panel [role="grid"]')?.focus();
+                  mainView()?.focus();
                 }}
               >
                 {#snippet actions()}
@@ -838,8 +863,17 @@
   }
 
   .graph-area {
+    position: relative;
     flex: 1 1 0;
     min-height: 0;
+  }
+
+  .graph-layer {
+    height: 100%;
+  }
+
+  .graph-layer.covered {
+    visibility: hidden;
   }
 
   .spinning {

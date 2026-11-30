@@ -5,7 +5,8 @@
   name, never through a repository tab (that repository may be on another branch). Above it,
   Back (Escape) and what can be done with its repository: when it is open in gg, Go to
   repository and checking out its branch there (gg's own checkout, its safety included, only
-  on a click); when it is not, Clone and open.
+  on a click); when it is not, Clone and open. A file of its Files changed shows its changes
+  over the page, under the bar (DiffView); closed, the page is as it was.
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
@@ -29,6 +30,8 @@
   import type { InboxPr, InboxRepoMatch } from "../types";
   import MiddleText from "./MiddleText.svelte";
   import PullRequestView from "./PullRequestView.svelte";
+  import DiffView from "./DiffView.svelte";
+  import { closeDiff, diffOf } from "../state/diff.svelte";
   import PinIcon from "./PinIcon.svelte";
   import { isMac } from "../platform";
 
@@ -87,6 +90,13 @@
     e.preventDefault();
     backToList();
   }
+
+  // A file's changes, over the page: they go with the page (another pull request, back to the list).
+  const diff = diffOf(null);
+  $effect(() => {
+    void pr.key;
+    return () => closeDiff(diff);
+  });
 
   function cloneAndOpen() {
     openClone({ repo: { host: pr.host, owner: pr.owner, name: pr.name } });
@@ -156,13 +166,27 @@
     </div>
     </div>
   </header>
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div class="scroll" tabindex="-1" role="region" aria-label="Pull request #{pr.number}" bind:this={scroller} data-testid="inbox-pr-scroll">
-    <div class="column">
-      {#key pr.key}
-        <PullRequestView {source} pr={shown} {stale} ended={pr.state === "open" ? null : pr.state} />
-      {/key}
+  <div class="page-body">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div
+      class="scroll"
+      class:covered={diff.open}
+      inert={diff.open}
+      tabindex="-1"
+      role="region"
+      aria-label="Pull request #{pr.number}"
+      bind:this={scroller}
+      data-testid="inbox-pr-scroll"
+    >
+      <div class="column">
+        {#key pr.key}
+          <PullRequestView {source} pr={shown} {stale} ended={pr.state === "open" ? null : pr.state} />
+        {/key}
+      </div>
     </div>
+    {#if diff.open}
+      <DiffView state={diff} fallbackFocus={() => scroller?.focus({ preventScroll: true })} />
+    {/if}
   </div>
 </div>
 
@@ -177,6 +201,18 @@
   .bar {
     flex: none;
     border-bottom: 1px solid var(--border);
+  }
+
+  .page-body {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .scroll.covered {
+    visibility: hidden;
   }
 
   /* As wide as the pull request under it, so their edges line up. */

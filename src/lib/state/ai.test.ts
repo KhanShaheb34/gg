@@ -47,6 +47,7 @@ const settings = (patch: Partial<Settings> = {}): Settings => ({
   aiPrPrompt: null,
   aiNoticeSeen: [],
   cloneDir: null,
+  diffWrap: false,
   ...patch,
 });
 

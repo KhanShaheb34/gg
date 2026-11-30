@@ -127,7 +127,7 @@ export type InboxHost = {
 /** `version` grows with each change in the core: an answer with a lower one is older than one shown. */
 export type PrInbox = { prs: InboxPr[]; hosts: InboxHost[]; fresh: boolean; pins: string[]; groupBy: InboxGroupBy; version: number };
 /** The files a pull request changes (GitHub lists 3000 at most: `truncated`). */
-export type PrFiles = { files: FileChange[]; truncated: boolean };
+export type PrFiles = { files: PrFile[]; truncated: boolean };
 /** An open repository that has a pull request's repository as a remote; `headRemote`: the remote its head branch is on, if any. */
 export type InboxRepoMatch = { repoId: number; headRemote: string | null };
 /** What a write from the Pull requests page did. */
@@ -423,6 +423,8 @@ export type Settings = {
   aiNoticeSeen: AiTool[];
   /** The folder clones go into by default (a full path); null is the platform's (AppState's cloneDirDefault). */
   cloneDir: string | null;
+  /** The diff view wraps long lines (off: they scroll sideways). */
+  diffWrap: boolean;
 };
 
 /** A command-line AI tool gg can run (the core's `AiTool`). */
@@ -763,3 +765,39 @@ export type OpOutcome = {
 
 /** `op-progress` event: the latest progress line of a network operation (at most 10 a second). */
 export type OpProgress = { repoId: number; opId: number; line: string };
+/** A pull request's file (`inbox_pr_files`): `patch`, the lines GitHub gave for it (null: it left them out, as for a large or binary file). */
+export type PrFile = FileChange & { patch?: string | null };
+
+/**
+ * What `file_diff` compares one file in: a worktree's working tree against its HEAD (the
+ * Commit tab; `untracked`: read from the disk, every line added), or commit `to` against `from`
+ * (null: the empty tree): a commit against its first parent, Committed on branch from the merge base.
+ */
+export type DiffSource = { kind: "worktree"; worktree: string; untracked?: boolean } | { kind: "commits"; from: string | null; to: string };
+/** A line of a diff: `old`/`new` its number on each side (null on the side it is not on, and for a note); `cr`: it ended in CR LF. */
+export type DiffLine = { kind: "context" | "add" | "del" | "note"; old: number | null; new: number | null; text: string; cr?: boolean };
+/** A hunk: git's `@@ -oldStart,oldLines +newStart,newLines @@ header`, and its lines. */
+export type DiffHunk = { oldStart: number; oldLines: number; newStart: number; newLines: number; header: string; lines: DiffLine[] };
+/** What a file's diff holds (see the core's `DiffBody`). */
+export type DiffBody =
+  | { kind: "text"; hunks: DiffHunk[]; truncated: boolean }
+  | { kind: "binary" }
+  | { kind: "tooLarge"; size: number | null; canShow: boolean }
+  | { kind: "noText" }
+  | { kind: "submodule"; old: string | null; new: string | null }
+  | { kind: "unchanged" }
+  | { kind: "missing" }
+  | { kind: "notGiven" };
+/** One file's diff (`file_diff`, `patch_diff`). */
+export type FileDiff = {
+  path: string;
+  oldPath: string | null;
+  status: FileEntry["status"];
+  oldMode: string | null;
+  newMode: string | null;
+  similarity: number | null;
+  additions: number;
+  deletions: number;
+  conflicted: boolean;
+  body: DiffBody;
+};

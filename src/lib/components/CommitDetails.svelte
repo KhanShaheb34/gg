@@ -1,7 +1,8 @@
 <!--
   The selected commit's details, docked under the graph: on the left the commit's hash,
   parents, author, committer and date, then its whole message; on the right the files it
-  changed (ChangedFiles), as a tree or a flat list. The row's own information shows at once;
+  changed (ChangedFiles), as a tree or a flat list; a file's row shows its changes where the
+  graph is (DiffView), against the first parent. The row's own information shows at once;
   the rest when the core answers (see CommitDetailsLoader). The uncommitted row opens no
   panel.
 
@@ -18,6 +19,8 @@
   import { app, reportError, toast } from "../state/app.svelte";
   import { copyText } from "../copied";
   import type { RepoView } from "../state/repo.svelte";
+  import { currentIn, diffOf, openDiff, type DiffOrigin } from "../state/diff.svelte";
+  import type { FileChange } from "../types";
   import ChangedFiles from "./ChangedFiles.svelte";
   import Splitter from "./Splitter.svelte";
 
@@ -268,6 +271,19 @@
   });
 
   const plural = (n: number, word: string) => `${groupDigits(n)} ${word}${n === 1 ? "" : "s"}`;
+
+  // --- A file's changes, where the graph is -----------------------------------------------
+
+  const diff = $derived(diffOf(view.repoId));
+  /** The commit's files as the diff view knows them: against its first parent (none for a root commit). */
+  const origin = $derived<DiffOrigin | null>(hash && details ? { kind: "commit", commit: hash, parents: details.parents } : null);
+  const current = $derived(origin ? currentIn(diff, origin) : null);
+
+  function showChanges(file: FileChange, ordered: FileChange[]) {
+    if (!origin) return;
+    const asFile = (f: FileChange) => ({ path: f.path, oldPath: f.oldPath, status: f.status });
+    openDiff(diff, origin, ordered.map(asFile), asFile(file));
+  }
 </script>
 
 <svelte:window onkeydown={onWindowKey} />
@@ -415,7 +431,7 @@
       {:else if files.length === 0}
         <div class="state"><p>No files changed</p></div>
       {:else}
-        <ChangedFiles {files} mode={prefs.files} commit={hash} repoId={view.repoId} />
+        <ChangedFiles {files} mode={prefs.files} commit={hash} repoId={view.repoId} onopen={showChanges} {current} />
       {/if}
     </div>
   </section>

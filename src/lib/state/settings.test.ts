@@ -25,6 +25,7 @@ const DEFAULTS: Settings = {
   aiPrPrompt: null,
   aiNoticeSeen: [],
   cloneDir: null,
+  diffWrap: false,
 };
 
 describe("saving a setting", () => {

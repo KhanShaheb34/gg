@@ -2,10 +2,13 @@
   A read-only list of the files a change touches, as the Commit tab's "Committed on branch"
   shows them (and a pull request's page, its Files): each file's name, its folder muted (its
   old path after a rename), the lines added and removed (none when there is no count, as for a
-  binary file: "binary", as the commit details say it) and its status letter in the app's file colours. A row opens nothing (gg has no
-  view of one file's changes); its text can be selected, and its menu (a right-click) copies
-  its path, or opens it in the editor or the file manager when it is in the active worktree
-  of `repoId`. `more`: how many more there are than listed ("and N more").
+  binary file: "binary", as the commit details say it) and its status letter in the app's file
+  colours. With `onopen`, a row shows the file's changes where the graph is (a click, or Enter
+  on the row the keys are on; arrows move, and while the changes show they follow), the row
+  whose changes show marked as the current one; its text can still be selected, and its menu
+  (a right-click) shows its changes, copies its path, or opens it in the editor or the file
+  manager when it is in the active worktree of `repoId`. `more`: how many more there are than
+  listed ("and N more").
 -->
 <script lang="ts">
   import { groupDigits, visibleText } from "../format";
@@ -25,16 +28,98 @@
     repoId?: number | null;
     /** Why none of them can be opened from here (another worktree's), if so. */
     notHere?: string;
+    /** Shows a file's changes (and the files, for previous and next). */
+    onopen?: (file: FileChange, files: FileChange[]) => void;
+    /** The file whose changes show, if they were opened from here. */
+    current?: string | null;
+    /** The list the diff view hands the focus back to (DiffOrigin's kind). */
+    diffList?: string;
   };
 
-  let { id, label, files, more = 0, testid, listTestid, moreTestid, repoId = null, notHere }: Props = $props();
+  let { id, label, files, more = 0, testid, listTestid, moreTestid, repoId = null, notHere, onopen, current = null, diffList }: Props = $props();
+
+  const uid = Math.random().toString(36).slice(2, 8);
+  /** The row the keys are on (-1: none yet). */
+  let active = $state(-1);
+  // While this list's file is shown, the keys are on it, however it came to be shown (the
+  // view's previous and next, a menu, the list read again); otherwise they move on their own.
+  $effect(() => {
+    const at = current === null ? -1 : files.findIndex((f) => f.path === current);
+    if (at >= 0) active = at;
+  });
+  let list: HTMLUListElement | undefined = $state();
+
+  function menuAt(row: HTMLElement, at: { x: number; y: number }, keyboard: boolean) {
+    const path = row.dataset.path;
+    if (!path) return;
+    const deleted = row.dataset.status === "D" ? "Deleted: it is not in the worktree" : undefined;
+    // Found again by its path when chosen: the list may have been read again meanwhile.
+    const show =
+      onopen && files.some((f) => f.path === path)
+        ? () => {
+            const now = files.find((f) => f.path === path);
+            if (now) onopen(now, files);
+          }
+        : undefined;
+    openFileMenu(repoId, { path, notHere: notHere ?? deleted }, at, row, keyboard, show);
+  }
 
   function onContextMenu(e: MouseEvent) {
     const row = (e.target as Element).closest<HTMLElement>("[data-path]");
     if (!row?.dataset.path) return;
     e.preventDefault();
-    const deleted = row.dataset.status === "D" ? "Deleted: it is not in the worktree" : undefined;
-    openFileMenu(repoId, { path: row.dataset.path, notHere: notHere ?? deleted }, { x: e.clientX, y: e.clientY }, row);
+    menuAt(row, { x: e.clientX, y: e.clientY }, false);
+  }
+
+  function onRowClick(i: number) {
+    if (!onopen) return;
+    active = i;
+    // A click that selected text is not one to open the file.
+    if (window.getSelection()?.isCollapsed ?? true) onopen(files[i], files);
+  }
+
+  function moveTo(i: number) {
+    active = Math.max(0, Math.min(files.length - 1, i));
+    list?.querySelector(`#fl-${uid}-${active}`)?.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Arrows move, Enter shows the changes; while they show they follow the keys. */
+  function onKeydown(e: KeyboardEvent) {
+    if (!onopen || files.length === 0 || e.metaKey || e.ctrlKey || e.altKey) return;
+    const at = active < 0 ? 0 : Math.min(active, files.length - 1);
+    if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      const row = list?.querySelector<HTMLElement>(`#fl-${uid}-${at}`);
+      if (!row) return;
+      e.preventDefault();
+      const r = row.getBoundingClientRect();
+      menuAt(row, { x: r.left + 24, y: r.bottom }, true);
+      return;
+    }
+    const following = current !== null;
+    switch (e.key) {
+      case "ArrowDown":
+        moveTo(active < 0 ? 0 : at + 1);
+        break;
+      case "ArrowUp":
+        moveTo(active < 0 ? 0 : at - 1);
+        break;
+      case "Home":
+        moveTo(0);
+        break;
+      case "End":
+        moveTo(files.length - 1);
+        break;
+      case "Enter":
+        if (e.isComposing) return;
+        active = at;
+        onopen(files[at], files);
+        e.preventDefault();
+        return;
+      default:
+        return;
+    }
+    e.preventDefault();
+    if (following) onopen(files[active], files);
   }
 
   const STATUS_NAMES: Record<FileChange["status"], string> = {
@@ -67,11 +152,39 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<ul class="file-list" {id} aria-label={label} data-testid={listTestid} oncontextmenu={onContextMenu}>
-  {#each files as f (f.path)}
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
+<ul
+  class="file-list"
+  class:opens={onopen !== undefined}
+  {id}
+  role={onopen ? "listbox" : undefined}
+  tabindex={onopen ? 0 : undefined}
+  aria-label={label}
+  aria-activedescendant={onopen && active >= 0 && active < files.length ? `fl-${uid}-${active}` : undefined}
+  data-testid={listTestid}
+  data-diff-list={diffList}
+  bind:this={list}
+  oncontextmenu={onContextMenu}
+  onkeydown={onKeydown}
+>
+  {#each files as f, i (f.path)}
     {@const [name, folder] = split(f.path)}
-    <li class="row" title={rowTitle(f)} aria-label={rowLabel(f)} data-path={f.path} data-status={f.status} data-testid={testid}>
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <li
+      class="row"
+      class:active={i === active}
+      class:current={f.path === current}
+      id="fl-{uid}-{i}"
+      role={onopen ? "option" : undefined}
+      aria-selected={onopen ? i === active : undefined}
+      aria-current={f.path === current ? "true" : undefined}
+      title={rowTitle(f)}
+      aria-label={rowLabel(f)}
+      data-path={f.path}
+      data-status={f.status}
+      data-testid={testid}
+      onclick={() => onRowClick(i)}
+    >
       <span class="name selectable" class:deleted={f.status === "D"} dir="auto">{visibleText(name)}</span>
       <span class="where selectable">
         {#if folder}<span class="folder" dir="auto">{visibleText(folder)}</span>{/if}
@@ -110,6 +223,28 @@
 
   .row:hover {
     background: var(--bg-hover);
+  }
+
+  .file-list.opens {
+    outline: none;
+  }
+
+  .file-list.opens:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--focus-ring);
+  }
+
+  .file-list:focus-visible .row.active {
+    background: var(--bg-selected);
+  }
+
+  /* The file whose changes show, where the graph is. */
+  .row.current {
+    background: var(--bg-selected);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  .row.current .name {
+    font-weight: 600;
   }
 
   .name {

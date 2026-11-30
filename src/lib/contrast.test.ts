@@ -127,6 +127,37 @@ describe.each(THEMES)("the %s theme", (_name, t) => {
     }
   });
 
+  it("a diff's text, line numbers and markers read at 4.5:1 on its tints, the changed part's too", () => {
+    const text = color(t, "--text");
+    const faint = color(t, "--text-faint");
+    const muted = color(t, "--text-muted");
+    const tinted = (name: string) => over(color(t, name), s.bg);
+    // DiffView: a row's tint over the page; the changed part's tint over the row's.
+    const add = tinted("--diff-add-bg");
+    const del = tinted("--diff-del-bg");
+    const addWord = over(color(t, "--diff-add-word"), add);
+    const delWord = over(color(t, "--diff-del-word"), del);
+    const hunk = tinted("--diff-hunk-bg");
+    for (const [where, under] of [
+      ["added", add],
+      ["removed", del],
+      ["added, changed part", addWord],
+      ["removed, changed part", delWord],
+    ] as const) {
+      expect(ratio(text, under), `--text on ${where}`).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const [where, under] of [
+      ["added", add],
+      ["removed", del],
+      ["hunk", hunk],
+    ] as const) {
+      expect(ratio(faint, under), `--text-faint (numbers) on ${where}`).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(ratio(muted, hunk), "--text-muted on a hunk's line").toBeGreaterThanOrEqual(4.5);
+    expect(ratio(color(t, "--diff-add-mark"), add), "+ on an added line").toBeGreaterThanOrEqual(4.5);
+    expect(ratio(color(t, "--diff-del-mark"), del), "− on a removed line").toBeGreaterThanOrEqual(4.5);
+  });
+
   it("a branch label's name and its remote suffix read at 4.5:1 on the label's tint, in every lane colour", () => {
     const text = color(t, "--text");
     for (let lane = 0; lane <= 9; lane++) {

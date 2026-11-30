@@ -110,6 +110,7 @@ test("settings open from the keys and the gear, save each field as it changes, a
     aiPrPrompt: null,
     aiNoticeSeen: [],
     cloneDir: null,
+    diffWrap: false,
   });
   await expect(page.getByRole("tab", { name: "small" })).toBeVisible();
 });

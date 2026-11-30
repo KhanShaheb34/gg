@@ -4,6 +4,7 @@
 mod base;
 mod branch_files;
 pub mod clone;
+mod diff;
 mod fetch;
 mod inbox;
 mod loader;
@@ -11,6 +12,8 @@ mod manager;
 mod pr_details;
 pub(crate) mod prs;
 pub mod state;
+mod untracked;
 
+pub use diff::patch_diff;
 pub(crate) use manager::{Repo, canonical, canonical_paths, unknown_repo};
 pub use manager::{RepoManager, WorktreeMemory};

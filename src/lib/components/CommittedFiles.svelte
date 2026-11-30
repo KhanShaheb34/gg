@@ -4,8 +4,8 @@
   its base (the pull request's base, else the default branch of the remote it tracks, else
   the first remote's; branch_files). A header that opens and closes it, with the count and the
   base; each file's name, its folder muted, the lines added and removed (none for a binary
-  file) and its status letter in the app's file colours. Read-only: a row opens nothing (the
-  app has no view of one file's changes). The first 500, then "and N more".
+  file) and its status letter in the app's file colours. Read-only: a row shows the file's
+  changes over the whole range where the graph is (DiffView). The first 500, then "and N more".
 
   None at all when HEAD is detached there, the branch is the default branch itself, no base is
   known or it changes nothing. Closed by default while the worktree has uncommitted changes,
@@ -22,6 +22,8 @@
   import { branchFilesKey, branchFilesOf, loadBranchFiles } from "../state/branchFiles.svelte";
   import type { RepoView } from "../state/repo.svelte";
   import { panelState } from "../state/worktrees.svelte";
+  import { currentIn, diffOf, openDiff, type DiffOrigin } from "../state/diff.svelte";
+  import type { FileChange } from "../types";
   import FileChangeList from "./FileChangeList.svelte";
 
   type Props = {
@@ -67,6 +69,16 @@
 
   const uid = Math.random().toString(36).slice(2, 8);
 
+  // A file's changes over the branch's commits, where the graph is.
+  const diff = $derived(diffOf(view.repoId));
+  const origin = $derived<DiffOrigin | null>(data ? { kind: "branch", worktree: path, from: data.mergeBase, to: data.head } : null);
+  const current = $derived(origin ? currentIn(diff, origin) : null);
+  function showChanges(file: FileChange, all: FileChange[]) {
+    if (!origin) return;
+    const asFile = (f: FileChange) => ({ path: f.path, oldPath: f.oldPath, status: f.status });
+    openDiff(diff, origin, all.map(asFile), asFile(file));
+  }
+
   const headerTitle = $derived(
     data
       ? `The files ${data.branch}'s commits change since it left ${data.base} (at ${shortHash(data.mergeBase)}): committed work only, not the changes above`
@@ -109,6 +121,9 @@
         moreTestid="branch-files-more"
         repoId={view.repoId}
         notHere={path === snap.activeWorktree ? undefined : "Make this worktree active to open its files"}
+        onopen={showChanges}
+        {current}
+        diffList="branch"
       />
     {/if}
   </section>

@@ -782,7 +782,7 @@ async fn launch_path_is_reported() {
             "recents": [],
             "session": {"tabs": [], "active": null},
             "settings": {"theme": "system", "fetchIntervalSecs": 300, "editorCommand": null, "terminalCommand": null,
-                         "worktreePattern": "../{repo}.worktrees/{branch}", "dateFormat": "standard", "checkForUpdates": true, "openPrTabAfterPush": true, "aiTool": "auto", "aiModels": {}, "aiCommitPrompt": null, "aiPrPrompt": null, "aiNoticeSeen": [], "cloneDir": null},
+                         "worktreePattern": "../{repo}.worktrees/{branch}", "dateFormat": "standard", "checkForUpdates": true, "openPrTabAfterPush": true, "aiTool": "auto", "aiModels": {}, "aiCommitPrompt": null, "aiPrPrompt": null, "aiNoticeSeen": [], "cloneDir": null, "diffWrap": false},
             "launchPath": null,
             "homeDir": home,
             "cloneDirDefault": home.as_ref().map(|h| gg_core::clone::default_clone_dir(std::path::Path::new(h)).to_string_lossy().into_owned()),
@@ -814,7 +814,7 @@ async fn session_and_settings_persist() {
     assert_eq!(
         settings,
         json!({"theme": "dark", "fetchIntervalSecs": 0, "editorCommand": null, "terminalCommand": null,
-               "worktreePattern": "../{repo}.worktrees/{branch}", "dateFormat": "standard", "checkForUpdates": true, "openPrTabAfterPush": false, "aiTool": "auto", "aiModels": {}, "aiCommitPrompt": null, "aiPrPrompt": null, "aiNoticeSeen": [], "cloneDir": null})
+               "worktreePattern": "../{repo}.worktrees/{branch}", "dateFormat": "standard", "checkForUpdates": true, "openPrTabAfterPush": false, "aiTool": "auto", "aiModels": {}, "aiCommitPrompt": null, "aiPrPrompt": null, "aiNoticeSeen": [], "cloneDir": null, "diffWrap": false})
     );
     let err = h
         .fail(
@@ -840,7 +840,7 @@ async fn session_and_settings_persist() {
     assert_eq!(
         state["settings"],
         json!({"theme": "dark", "fetchIntervalSecs": 0, "editorCommand": null, "terminalCommand": null,
-               "worktreePattern": "../{repo}.worktrees/{branch}", "dateFormat": "standard", "checkForUpdates": true, "openPrTabAfterPush": false, "aiTool": "auto", "aiModels": {}, "aiCommitPrompt": null, "aiPrPrompt": null, "aiNoticeSeen": [], "cloneDir": null})
+               "worktreePattern": "../{repo}.worktrees/{branch}", "dateFormat": "standard", "checkForUpdates": true, "openPrTabAfterPush": false, "aiTool": "auto", "aiModels": {}, "aiCommitPrompt": null, "aiPrPrompt": null, "aiNoticeSeen": [], "cloneDir": null, "diffWrap": false})
     );
 }
 
@@ -861,7 +861,7 @@ async fn settings_go_back_to_their_defaults() {
     let settings = h.call("restore_default_settings", json!({})).await;
     let defaults = json!({"theme": "system", "fetchIntervalSecs": 300, "editorCommand": null,
                           "terminalCommand": null, "worktreePattern": "../{repo}.worktrees/{branch}",
-                          "dateFormat": "standard", "checkForUpdates": true, "openPrTabAfterPush": true, "aiTool": "auto", "aiModels": {}, "aiCommitPrompt": null, "aiPrPrompt": null, "aiNoticeSeen": [], "cloneDir": null});
+                          "dateFormat": "standard", "checkForUpdates": true, "openPrTabAfterPush": true, "aiTool": "auto", "aiModels": {}, "aiCommitPrompt": null, "aiPrPrompt": null, "aiNoticeSeen": [], "cloneDir": null, "diffWrap": false});
     assert_eq!(settings, defaults);
     let err = h
         .fail("restore_default_settings", json!({"keep": "theme"}))
@@ -2374,4 +2374,93 @@ async fn drafts_are_kept_in_the_config_folder_across_a_restart_and_go_when_empti
             .code,
         ErrorCode::BadRequest
     );
+}
+
+/// The diff view's commands through the boundary: a worktree's file and a commit's by name,
+/// an unknown field refused, a pull request's file from GitHub's lines; a file of the active
+/// worktree changed on disk is said (`worktree-touched`).
+#[tokio::test]
+async fn file_diff_and_patch_diff_via_dispatch() {
+    let repo = TestRepo::new();
+    repo.write("a.txt", "one\n");
+    let head = repo.commit_all("base");
+    repo.write("a.txt", "one\ntwo\n");
+    let h = harness().await;
+    let snap = h.open_loaded(repo.path()).await;
+    let id = snap["repoId"].clone();
+    let d = h
+        .call(
+            "file_diff",
+            json!({"repoId": id, "view": "tab", "path": "a.txt",
+                   "source": {"kind": "worktree", "worktree": repo.path()}}),
+        )
+        .await;
+    assert_eq!(d["status"], "M");
+    assert_eq!(d["body"]["kind"], "text");
+    assert_eq!(d["body"]["hunks"][0]["lines"][1]["text"], "two");
+    assert_eq!(d["body"]["hunks"][0]["lines"][1]["new"], 2);
+    let d = h
+        .call(
+            "file_diff",
+            json!({"repoId": id, "view": "tab", "path": "a.txt",
+                   "source": {"kind": "commits", "from": null, "to": head}}),
+        )
+        .await;
+    assert_eq!(d["status"], "A");
+    let e = h
+        .fail(
+            "file_diff",
+            json!({"repoId": id, "view": "tab", "path": "a.txt", "extra": 1,
+                   "source": {"kind": "commits", "from": null, "to": head}}),
+        )
+        .await;
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    let e = h
+        .fail(
+            "file_diff",
+            json!({"repoId": id, "view": "tab", "path": "../x",
+                   "source": {"kind": "worktree", "worktree": repo.path()}}),
+        )
+        .await;
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    let d = h
+        .call(
+            "patch_diff",
+            json!({"path": "src/a.ts", "status": "M", "patch": "@@ -1 +1 @@\n-a\n+b"}),
+        )
+        .await;
+    assert_eq!(d["additions"], 1);
+    assert_eq!(d["body"]["kind"], "text");
+    let d = h
+        .call(
+            "patch_diff",
+            json!({"path": "logo.png", "status": "A", "patch": null}),
+        )
+        .await;
+    assert_eq!(d["body"]["kind"], "notGiven");
+    // A rename: no line changed, or its lines left out, as GitHub's counts say.
+    for (changed, kind) in [(false, "noText"), (true, "notGiven")] {
+        let d = h
+            .call(
+                "patch_diff",
+                json!({"path": "b.md", "oldPath": "a.md", "status": "R", "patch": null,
+                       "linesChanged": changed}),
+            )
+            .await;
+        assert_eq!(d["body"]["kind"], kind, "{changed}");
+        assert_eq!(d["oldPath"], "a.md");
+    }
+
+    if gg_core::testutil::is_unwatchable(&repo.path().join(".git")) {
+        return;
+    }
+    repo.write("a.txt", "one\ntwo\nthree\n");
+    let touched = h
+        .sink
+        .wait_for(TIMEOUT, |name, v| {
+            name == "worktree-touched" && v["repoId"] == id
+        })
+        .await;
+    let (_, touched) = touched.expect("said");
+    assert_eq!(touched["worktree"], path_string(repo.path()));
 }

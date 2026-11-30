@@ -8,8 +8,11 @@
   The list (sorted by path, as the core gives it) draws only the rows in view, so 5,000 files
   cost what thirty do. Each row: its box, its status letter in the app's file colours, its
   path cut in the middle so the file name stays (a rename "old → new"). A conflicted file, or
-  one whose name git cannot take (not UTF-8), cannot be ticked: it says why, under it. The
-  list takes the keys: arrows move, Space ticks, Cmd+A ticks every file. While a merge is
+  one whose name git cannot take (not UTF-8), cannot be ticked: it says why, under it. A click
+  on a row's box ticks it; anywhere else on the row shows the file's changes where the graph
+  is (DiffView), its row marked as the current one. The list takes the keys: arrows move (the
+  changes shown follow them), Enter shows a file's changes, Space ticks, Cmd+A ticks every
+  file. While a merge is
   concluded, every tracked file is ticked and stays so; new files are up to the user. A
   conflicted file says how far it is as the conflict banner does: still with conflict markers,
   or resolved and ready to stage (Continue, in the banner, stages it). A list that cannot be
@@ -50,6 +53,7 @@
   import type { RepoView } from "../state/repo.svelte";
   import { closeCommit, commitDrafts, makeActive, openCommit, panelState } from "../state/worktrees.svelte";
   import { openFileMenu } from "../state/fileMenu";
+  import { currentIn, diffOf, followList, openDiff, type DiffFile, type DiffOrigin } from "../state/diff.svelte";
   import { draftKey, keepDraft, kept, keptDraft } from "../state/drafts.svelte";
   import { cancelGeneration, commitJob, generate, newRequestId } from "../state/ai.svelte";
   import type { FileEntry, HeadInfo, OpRequest } from "../types";
@@ -93,6 +97,27 @@
   /** The user asked for a commit with no changes ("Commit with no changes"). */
   let allowEmpty = $state(false);
   let switching = $state(false);
+
+  // ---- The diff view: a file's changes, shown where the graph is ----
+
+  /** The tab's diff view, and this list as it knows it. */
+  const diff = $derived(diffOf(view.repoId));
+  const origin: DiffOrigin = $derived({ kind: "worktree", worktree: path });
+  /** The file whose changes show, when they were opened from this list. */
+  const current = $derived(currentIn(diff, origin));
+  const asDiffFile = (f: FileEntry): DiffFile => ({ path: f.path, oldPath: f.origPath, status: f.status });
+
+  /** Shows the changes of file `i` (its row the current one). */
+  function showChanges(i: number) {
+    if (!files?.[i]) return;
+    cursor = i;
+    openDiff(diff, origin, files.map(asDiffFile), asDiffFile(files[i]));
+  }
+
+  /** Shows the changes of the file at `filePath` as the list has it now (none if it is gone). */
+  function showChangesOf(filePath: string) {
+    showChanges(files?.findIndex((f) => f.path === filePath) ?? -1);
+  }
 
   /** How far each conflicted file is resolved, as the conflict banner says it (what git is stopped in). */
   const conflictStates = $derived(new Map((stopped?.files ?? []).map((c) => [c.path, c.state])));
@@ -173,6 +198,7 @@
       const got = await api.worktreeFiles(view.repoId, path);
       if (n !== asked) return;
       const before = files;
+      const cursorPath = before?.[cursor]?.path;
       files = got.files;
       filesHead = head;
       truncated = got.truncated;
@@ -186,6 +212,13 @@
         if (ticked.has(f.path) || (tickNew && (before === null || !known.has(f.path)))) next.add(f.path);
       }
       ticked = next;
+      // The changes shown follow the list: a file gone from it (committed, put back) gives way
+      // to the one in its place.
+      untrack(() => followList(diff, origin, got.files.map(asDiffFile)));
+      // The keys stay on the same file: the one shown from this list, else the one they were on.
+      const keep = untrack(() => currentIn(diff, origin)) ?? cursorPath;
+      const at = keep === undefined ? -1 : got.files.findIndex((f) => f.path === keep);
+      if (at >= 0) cursor = at;
       // Concluding a merge: an empty field gets git's own message for it. One it offered and
       // the user left as it was is replaced by the next merge's, or taken out once no merge
       // is stopped here (an aborted one's never stays for the next).
@@ -279,6 +312,12 @@
   let height = $state(0);
   /** The row the keys are on. */
   let cursor = $state(0);
+  // While this list's file is shown, the keys are on it, however it came to be shown (the
+  // view's previous and next, a menu, the list read again).
+  $effect(() => {
+    const at = current === null ? -1 : (files?.findIndex((f) => f.path === current) ?? -1);
+    if (at >= 0) cursor = at;
+  });
   const uid = Math.random().toString(36).slice(2, 8);
 
   /** Each row's top, and the list's height. */
@@ -325,14 +364,15 @@
     top = scroller.scrollTop;
   }
 
-  /** A file row's menu: Copy path, Open in editor, Reveal (a file of the active worktree that is there). */
+  /** A file row's menu: Show changes, Copy path, Open in editor, Reveal (a file of the active worktree that is there). */
   function fileMenuAt(f: FileEntry, row: Element | null, at: { x: number; y: number }, keyboard: boolean) {
     const notHere = !active
       ? "Make this worktree active to open its files"
       : f.status === "D"
         ? "Deleted: it is not in the worktree"
         : undefined;
-    openFileMenu(view.repoId, { path: f.path, notHere }, at, row, keyboard);
+    // Found again by its path when chosen: the list may have been read again meanwhile.
+    openFileMenu(view.repoId, { path: f.path, notHere }, at, row, keyboard, () => showChangesOf(f.path));
   }
 
   function onListContextMenu(e: MouseEvent) {
@@ -360,6 +400,8 @@
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // While its changes show, they follow the row the keys move to.
+    const following = current !== null;
     switch (e.key) {
       case "ArrowDown":
         moveTo(cursor + 1);
@@ -381,16 +423,30 @@
         break;
       case " ":
         toggle(files[Math.min(cursor, files.length - 1)]);
-        break;
+        e.preventDefault();
+        return;
+      case "Enter":
+        if (e.isComposing) return;
+        showChanges(Math.min(cursor, files.length - 1));
+        e.preventDefault();
+        return;
       default:
         return;
     }
     e.preventDefault();
+    if (following) showChanges(Math.min(cursor, files.length - 1));
   }
 
-  function onRowClick(i: number) {
+  /** A click on a row: its box ticks it, anywhere else shows its changes (not a click that selected text). */
+  function onRowClick(i: number, e: MouseEvent) {
     cursor = i;
-    if (files) toggle(files[i]);
+    if (!files) return;
+    if ((e.target as Element).closest(".hit")) {
+      toggle(files[i]);
+      return;
+    }
+    if (!(window.getSelection()?.isCollapsed ?? true)) return;
+    showChanges(i);
   }
 
   // ---- Committing ----
@@ -748,6 +804,7 @@
     onkeydown={onListKeydown}
     oncontextmenu={onListContextMenu}
     data-testid="commit-files"
+    data-diff-list="worktree"
   >
     {#if readError !== null}
       <!-- Said once, here; a list read before stays under it. -->
@@ -780,21 +837,26 @@
             id="cf-{uid}-{i}"
             class="row"
             class:cursor={i === cursor}
+            class:current={f.path === current}
             class:off={why !== null}
             class:locked={locked(f)}
             role="option"
             tabindex="-1"
             aria-selected={on}
+            aria-current={f.path === current ? "true" : undefined}
             aria-disabled={why !== null || locked(f)}
             aria-label={rowLabel(f)}
             title={rowTitle(f)}
             data-path={f.path}
             data-status={f.status}
             style:transform="translateY({layout.tops[i]}px)"
-            onclick={() => onRowClick(i)}
+            onclick={(e) => onRowClick(i, e)}
           >
             <span class="line">
-              <span class="checkbox box" data-checked={on} aria-hidden="true"></span>
+              <!-- The box alone ticks the file; the rest of the row shows its changes. -->
+              <span class="hit" title={why ?? (locked(f) ? "Part of the merge: it goes in with it" : on ? "Leave it out of the commit" : "Put it in the commit")}
+                ><span class="checkbox box" data-checked={on} aria-hidden="true"></span></span
+              >
               <span class="status s-{f.status === '?' ? 'N' : f.status}" aria-hidden="true">{f.status === "?" ? "?" : f.status}</span>
               <span class="path" class:deleted={f.status === "D"}>
                 {#if f.origPath !== null}
@@ -1092,6 +1154,30 @@
   .files:focus-visible .row.cursor {
     background: var(--bg-selected);
     box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  /* The file whose changes show, where the graph is: marked whether or not the list has the
+     focus (its bar beside the keys' ring when it does). */
+  .row.current {
+    background: var(--bg-selected);
+  }
+
+  .row.current .path {
+    font-weight: 600;
+  }
+
+  /* The box's own hit area: the row's left edge to the status letter, the row's height. */
+  .hit {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    align-self: stretch;
+    margin: 0 -4px 0 -12px;
+    padding: 0 4px 0 12px;
+  }
+
+  .hit:hover .box:not([data-checked="true"]) {
+    border-color: var(--accent);
   }
 
   .line {

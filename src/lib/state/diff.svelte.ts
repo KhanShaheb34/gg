@@ -1,0 +1,272 @@
+// The diff view of each repository tab, and one for the Pull requests page: the file it shows,
+// the list it was opened from (its files, in that list's order, for previous and next), the
+// core's answer, and reading it again. Kept here, outside the components, so a tab left and
+// come back to shows it as it was. Read-only: nothing here writes to a repository.
+//
+// A newer request for the same view stops the older one's git in the core; the UI keeps only
+// the answer to the newest request. Opened on another file, the view is empty until its answer
+// comes (the view says "Reading" only once it takes a moment); read again for the same file (it
+// changed on disk), the old answer stays until the new one replaces it.
+
+import { api, CoreError } from "../ipc";
+import type { DiffSource, FileDiff } from "../types";
+import { app, reportError } from "./app.svelte";
+
+/** A file a diff can be shown for, as a list has it. */
+export type DiffFile = {
+  path: string;
+  /** Its name before a rename or a copy. */
+  oldPath: string | null;
+  status: FileDiff["status"];
+  /** A pull request's file: the lines GitHub gave (null: none). */
+  patch?: string | null;
+  /** A pull request's file: GitHub counted lines added or removed (a rename without its lines then had some left out). */
+  linesChanged?: boolean;
+};
+
+/**
+ * Where the file is shown from: the Commit tab's list (a worktree's changes), a commit's files
+ * in its details, Committed on branch (the branch's commits from its merge base), a pull
+ * request's Files changed.
+ */
+export type DiffOrigin =
+  | { kind: "worktree"; worktree: string }
+  | { kind: "commit"; commit: string; parents: string[] }
+  | { kind: "branch"; worktree: string; from: string; to: string }
+  | { kind: "pr"; key: string };
+
+/** One view's diff. */
+export class DiffState {
+  /** The list it was opened from; null while closed. */
+  origin: DiffOrigin | null = $state.raw(null);
+  /** That list's files, in its order. */
+  files: DiffFile[] = $state.raw([]);
+  /** The file shown; null while closed. */
+  file: DiffFile | null = $state.raw(null);
+  /** The core's answer for it (null until it comes, or after a failure on another file). */
+  diff: FileDiff | null = $state.raw(null);
+  /** Why it could not be read, if the last read failed. */
+  error: string | null = $state(null);
+  loading = $state(false);
+  /** The user asked to see this file even though it is large (Show anyway). */
+  anyway = $state(false);
+  /** Bumped when another file is shown: the view starts at its top. */
+  shown = $state(0);
+  /** The number of the newest read; an older answer is dropped. */
+  asked = 0;
+
+  /** `host`: the repository tab's id, or null for the Pull requests page. */
+  constructor(readonly host: number | null) {}
+
+  get open(): boolean {
+    return this.file !== null;
+  }
+}
+
+const states = new Map<string, DiffState>();
+
+/** The diff view of repository tab `host` (null: the Pull requests page). */
+export function diffOf(host: number | null): DiffState {
+  const key = host === null ? "inbox" : String(host);
+  let s = states.get(key);
+  if (!s) states.set(key, (s = new DiffState(host)));
+  return s;
+}
+
+/** Forgets the diff view of a closed tab. */
+export function forgetDiff(host: number): void {
+  states.delete(String(host));
+}
+
+/** Whether `a` and `b` are the same list. */
+export function sameOrigin(a: DiffOrigin | null, b: DiffOrigin | null): boolean {
+  if (a === null || b === null || a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "worktree":
+      return a.worktree === (b as typeof a).worktree;
+    case "commit":
+      return a.commit === (b as typeof a).commit;
+    case "branch":
+      return a.worktree === (b as typeof a).worktree && a.from === (b as typeof a).from && a.to === (b as typeof a).to;
+    case "pr":
+      return a.key === (b as typeof a).key;
+  }
+}
+
+/** The path the view shows when it was opened from `origin`'s list, else null: that list's current row. */
+export function currentIn(state: DiffState, origin: DiffOrigin): string | null {
+  return state.file !== null && sameOrigin(state.origin, origin) ? state.file.path : null;
+}
+
+/** What the core compares for `file` of `origin`'s list (null: a pull request's, read from its lines). */
+export function sourceOf(origin: DiffOrigin, file: DiffFile): DiffSource | null {
+  switch (origin.kind) {
+    case "worktree":
+      return { kind: "worktree", worktree: origin.worktree, ...(file.status === "?" ? { untracked: true } : {}) };
+    case "commit":
+      return { kind: "commits", from: origin.parents[0] ?? null, to: origin.commit };
+    case "branch":
+      return { kind: "commits", from: origin.from, to: origin.to };
+    case "pr":
+      return null;
+  }
+}
+
+/** The name of the view in the core: a newer request for it stops an older one. */
+const viewName = (host: number | null) => `diff-${host ?? "inbox"}`;
+
+/**
+ * Shows `file` of `origin`'s list (`files`, in its order) in the view: read afresh, from its
+ * top; the same file of the same list only takes the list's files.
+ */
+export function openDiff(state: DiffState, origin: DiffOrigin, files: DiffFile[], file: DiffFile): void {
+  const same = sameOrigin(state.origin, origin) && state.file?.path === file.path && state.file.oldPath === file.oldPath;
+  state.origin = origin;
+  state.files = files;
+  if (same && (state.diff !== null || state.loading)) {
+    state.file = file;
+    return;
+  }
+  state.file = file;
+  state.diff = null;
+  state.error = null;
+  state.anyway = false;
+  state.shown++;
+  void loadDiff(state);
+}
+
+/** Closes the view. */
+export function closeDiff(state: DiffState): void {
+  state.asked++;
+  state.origin = null;
+  state.file = null;
+  state.files = [];
+  state.diff = null;
+  state.error = null;
+  state.loading = false;
+  state.anyway = false;
+}
+
+/** The file `delta` places from the one shown in its list, or null at either end. */
+export function fileAt(state: DiffState, delta: 1 | -1): DiffFile | null {
+  if (!state.file) return null;
+  const at = state.files.findIndex((f) => f.path === state.file!.path);
+  if (at < 0) return null;
+  return state.files[at + delta] ?? null;
+}
+
+/** Shows the next (1) or previous (-1) file of the list, if there is one; whether it moved. */
+export function stepDiff(state: DiffState, delta: 1 | -1): boolean {
+  const next = fileAt(state, delta);
+  if (!next || !state.origin) return false;
+  openDiff(state, state.origin, state.files, next);
+  return true;
+}
+
+/** Reads the file shown again past gg's own cap (Show anyway). */
+export function showAnyway(state: DiffState): void {
+  state.anyway = true;
+  state.diff = null;
+  void loadDiff(state);
+}
+
+/** Error messages the core gives a request a newer one took the place of. */
+const STOPPED = "Stopped.";
+
+/**
+ * Reads the file shown, for the newest request only. A failure keeps what is shown when it is
+ * of the same file (`keep`, a read again), else empties it, and says why.
+ */
+export async function loadDiff(state: DiffState, keep = false): Promise<void> {
+  const file = state.file;
+  const origin = state.origin;
+  if (!file || !origin) return;
+  const n = ++state.asked;
+  state.loading = true;
+  try {
+    const source = sourceOf(origin, file);
+    const got =
+      source === null
+        ? await api.patchDiff(file.path, file.oldPath, file.status, file.patch ?? null, file.linesChanged ?? false)
+        : await api.fileDiff(state.host ?? 0, viewName(state.host), source, file.path, file.oldPath, state.anyway);
+    if (n !== state.asked) return;
+    state.diff = got;
+    state.error = null;
+  } catch (e) {
+    if (n !== state.asked) return;
+    if (e instanceof CoreError && e.message === STOPPED) return;
+    state.error = e instanceof Error ? e.message : String(e);
+    if (!keep) state.diff = null;
+  } finally {
+    if (n === state.asked) state.loading = false;
+  }
+}
+
+/**
+ * The list's files changed (the Commit tab read them again, a pull request's files were read
+ * again): the view takes them; when the file shown is no longer among them (committed, put
+ * back), it shows the one in its place, else the one before. With none left, a Commit tab file
+ * is read again as a tracked one (it says it has no changes now; an untracked file is never
+ * read from the disk again once its list no longer has it), and a pull request's view closes.
+ * A pull request's file whose lines GitHub now gives differently is read again from them.
+ */
+export function followList(state: DiffState, origin: DiffOrigin, files: DiffFile[]): void {
+  if (!state.file || !sameOrigin(state.origin, origin)) return;
+  const was = state.files.findIndex((f) => f.path === state.file!.path);
+  state.files = files;
+  const still = files.find((f) => f.path === state.file!.path);
+  if (still) {
+    const lines = still.patch !== state.file.patch || still.linesChanged !== state.file.linesChanged;
+    // Its status may have moved (staged as new, conflicts resolved).
+    if (lines || still.status !== state.file.status || still.oldPath !== state.file.oldPath) state.file = still;
+    if (lines && origin.kind === "pr") void loadDiff(state, true);
+    return;
+  }
+  if (files.length === 0) {
+    if (origin.kind === "pr") {
+      closeDiff(state);
+      return;
+    }
+    if (state.file.status === "?") state.file = { ...state.file, status: "M" };
+    void loadDiff(state, true);
+    return;
+  }
+  const next = files[Math.min(Math.max(0, was), files.length - 1)];
+  openDiff(state, origin, files, next);
+}
+
+/** The number of the newest wrap request: an older one's answer changes nothing. */
+let wrapAsked = 0;
+/** Wrap requests not answered yet. */
+let wrapPending = 0;
+/** The wrap setting as saved before the requests not answered yet (what a failure goes back to). */
+let wrapSaved = false;
+
+/**
+ * Turns the view's wrapping of long lines on or off: kept in the settings. Only the newest
+ * request's answer counts: an older one finishing last, saved or failed, changes nothing.
+ */
+export async function setDiffWrap(on: boolean): Promise<void> {
+  const n = ++wrapAsked;
+  if (wrapPending === 0) wrapSaved = app.settings.diffWrap;
+  wrapPending++;
+  app.settings = { ...app.settings, diffWrap: on };
+  try {
+    const saved = await api.updateSettings({ diffWrap: on });
+    wrapSaved = saved.diffWrap;
+    if (n !== wrapAsked) return;
+    app.settings = { ...app.settings, diffWrap: saved.diffWrap };
+  } catch (e) {
+    if (n !== wrapAsked) return;
+    app.settings = { ...app.settings, diffWrap: wrapSaved };
+    reportError(e, "Could not keep the wrap setting");
+  } finally {
+    wrapPending--;
+  }
+}
+
+/** The list element a view opened from `origin` hands the focus back to when it closes. */
+export function listOf(origin: DiffOrigin | null): HTMLElement | null {
+  if (!origin) return null;
+  return document.querySelector<HTMLElement>(`[data-diff-list="${origin.kind}"]`);
+}

@@ -5,7 +5,7 @@
 // `window.__GG_DEV_URL__`, set before any app script runs.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test as base, type Locator, type Page } from "@playwright/test";
@@ -554,6 +554,78 @@ const REPOS: Record<string, RepoScript> = {
       // Stopped on the conflict in app.txt, as wanted.
     }
     advanceClock(dir, clocks.get(hotfix) ?? 0);
+  },
+  /**
+   * The diff view: on `main`, commits "Start the shop", "Price the cart" (two files: `src/cart.ts`
+   * +3 −1, `README.md`), a merge of `feature/coupons` (its own `src/coupon.ts`). Uncommitted:
+   * `src/cart.ts` modified in two hunks (a renamed variable, a trailing space, tabs), `docs/old
+   * notes.md` renamed to `docs/notes.md` (no line changed), `todo.md` new and untracked,
+   * `logo.png` (binary) changed, `gone.txt` deleted, `run.sh` made executable, `crlf.txt` from
+   * CR LF to LF on one line, `wide.ts` one very long line changed, `long.txt` 3,000 lines
+   * changed, `big.txt` past the most gg reads by itself (100,000 lines). An identity.
+   */
+  diffs(git, write, dir) {
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "Ada Lovelace");
+    git("config", "user.email", "ada@example.com");
+    const cart = (total: string, extra: string) =>
+      [
+        "// The cart: what is in it and what it costs.",
+        "import { price } from \"./price\";",
+        "",
+        "export type Item = { name: string; cents: number; count: number };",
+        "",
+        "export function totalOf(items: Item[]): number {",
+        `\tlet ${total} = 0;`,
+        "\tfor (const item of items) {",
+        `\t\t${total} += price(item) * item.count;`,
+        "\t}",
+        `\treturn ${total};`,
+        "}",
+        "",
+        ...Array.from({ length: 24 }, (_, i) => `export const SIZE_${i + 1} = ${(i + 1) * 4};`),
+        "",
+        "export function isEmpty(items: Item[]): boolean {",
+        `\treturn items.length === 0;${extra}`,
+        "}",
+        "",
+      ].join("\n");
+    write("src/cart.ts", cart("sum", ""));
+    write("README.md", "# Shop\n");
+    write("docs/old notes.md", "# Notes\n\nKeep the cart simple.\n");
+    write("logo.png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01");
+    write("gone.txt", "This file goes.\nIt has two lines.\n");
+    write("run.sh", "#!/bin/sh\necho run\n");
+    write("crlf.txt", "first line\r\nsecond line\r\nthird line\r\n");
+    write("wide.ts", `export const WORDS = [${Array.from({ length: 40 }, (_, i) => `"word${i}"`).join(", ")}];\n`);
+    write("long.txt", Array.from({ length: 3000 }, (_, i) => `line ${i + 1} of the long file`).join("\n") + "\n");
+    write("big.txt", "small for now\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "Start the shop");
+    write("src/cart.ts", cart("sum", "").replace('import { price } from "./price";', 'import { price } from "./price";\nimport { tax } from "./tax";\nimport { round } from "./round";'));
+    write("README.md", "# Shop\n\nA small shop.\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "Price the cart");
+    git("switch", "-q", "-c", "feature/coupons");
+    write("src/coupon.ts", "export const COUPON = \"SAVE10\";\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "Add a coupon");
+    git("switch", "-q", "main");
+    write("README.md", "# Shop\n\nA small shop, with coupons.\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "Mention coupons");
+    git("merge", "-q", "--no-ff", "--no-edit", "feature/coupons");
+    // Uncommitted.
+    write("src/cart.ts", cart("total", "  ").replace('import { price } from "./price";', 'import { price } from "./price";\nimport { tax } from "./tax";\nimport { round } from "./round";'));
+    git("mv", "docs/old notes.md", "docs/notes.md");
+    write("todo.md", "- Add a coupon field\n- Show the tax\n- Round the total\n");
+    write("logo.png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x02");
+    rmSync(path.join(dir, "gone.txt"));
+    chmodSync(path.join(dir, "run.sh"), 0o755);
+    write("crlf.txt", "first line\r\nsecond line\nthird line\r\n");
+    write("wide.ts", `export const WORDS = [${Array.from({ length: 40 }, (_, i) => `"word${i === 20 ? "twenty" : i}"`).join(", ")}];\n`);
+    write("long.txt", Array.from({ length: 3000 }, (_, i) => `line ${i + 1} of the long file, changed`).join("\n") + "\n");
+    write("big.txt", Array.from({ length: 100_010 }, (_, i) => `${i}`).join("\n") + "\n");
   },
   /** A repository without commits. */
   empty(git) {

@@ -119,7 +119,8 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   gone, after a confirmation naming them; if you moved a worktree's folder, run
   `git worktree repair <new path>` instead.
 - The **commit panel** (the Commit tab; ⌘K, or a worktree's change count) commits the files
-  you tick in the active worktree. Opened from another worktree's change count or menu, it
+  you tick in the active worktree. A file's **box** ticks it (Space from the keyboard); a click
+  anywhere else on its row, or Enter, shows its changes where the graph is (below). Opened from another worktree's change count or menu, it
   lists that worktree's files under a line naming it, with a button back to the active
   worktree's, and offers to make it active. **Commit & Push** sends the commit to the
   branch's upstream; when a merge
@@ -141,10 +142,10 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   copy); without one, the base the pull request form offers the branch (below). Each file shows its name, its folder, the lines added and removed (none
   for a binary file: "binary") and its status (M, A, D, R; a rename is one row, its old path beside it);
   the first 500, then how many more ("binary" for a binary file, as the details say it). A
-  file opens nothing (gg has no view of one file's changes yet); its menu (a right-click)
-  copies its path, or opens it in your editor or the file manager when it is in the active
-  worktree, as a file's menu does in the Commit tab, a commit's details and a pull request's
-  Files changed (there, Copy path only). There is no such section when HEAD is detached, on the default branch itself
+  file's row shows its changes over the branch's commits (below); its menu (a right-click)
+  shows them too, copies its path, or opens it in your editor or the file manager when it is
+  in the active worktree, as a file's menu does in the Commit tab, a commit's details and a
+  pull request's Files changed (there, Copy path only). There is no such section when HEAD is detached, on the default branch itself
   (unless you picked a base for it; the remote's `HEAD`, else gh's default branch as gh last
   said it for the form, else `main` or `master` on the remote: a repository pushed with
   `git push -u origin main`, never cloned, has no `HEAD` for its remote), when no base is
@@ -160,6 +161,36 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   `post-commit` hook, say), the staging area still holds the committed files as they were
   before the commit, so `git status` shows staged changes that would undo it; `git reset`
   puts the staging area back as HEAD has it (your files are not touched).
+- **A file's changes** (read-only) show where the graph is, in place of it, while the toolbar
+  and the side panel stay, so you can click through a list's files and the changes follow.
+  They open from the Commit tab (a file against the branch's last commit: what a commit of it
+  would record, an untracked file every line added), a commit's files in its details (against
+  its first parent, said quietly for a merge; a root commit against nothing; a stash, a commit
+  in the graph, too), Committed on branch (over the branch's own commits), a pull request's
+  Files changed (from the lines GitHub gives with the list, followed when it is read again;
+  GitHub omits the lines of large or binary files, and can omit a renamed file's, and the view
+  says when it did; a rename with no changed line says that instead), and a file row's menu (**Show changes**, first). The
+  file's row is marked as the current one. The header has its status letter, its path (cut in
+  the middle; a rename as old → new), the lines added and removed, the previous and next file
+  of its list (**[** and **]**), Copy path, Open in editor, **Wrap** (long lines wrap instead of
+  scrolling sideways; kept in the settings) and Close (Esc, which puts the focus back on the
+  list). Each line has its number before and after, a + or − (not only the colour), its text
+  in the monospace font, tabs at four columns; the part of a line that changed against the line
+  that replaced it is marked more strongly, trailing whitespace on a changed line is marked,
+  and where changed lines mix CR LF and LF the CR shows. Hunks are quiet separators with the
+  function git names; **N** and **P** go to the next and previous one. Text can be selected;
+  ⌘C copies the lines' own text, without numbers or markers (⌘A, every line). There is no
+  syntax colouring. A binary file, one too large to show at once (with its size, and **Show
+  anyway**), one with no line changed (a rename, a mode, an empty file), a file made a link (both
+  sides shown), a submodule moved, a
+  file with conflicts (the working tree's lines, with git's markers), and one with no changes
+  any more (committed, put back: in the Commit tab the next file takes its place) each say so
+  in a line. A Commit tab file is read again when it changes on disk or the repository moves,
+  the view staying where it was (a read that fails then says so over the lines, with Retry).
+  An untracked file is read only inside its worktree: a folder on its way that is a link is
+  refused, and a file that is a link shows its target. Closing returns to the graph as it was; each repository tab
+  keeps its own, while you are on another. gg runs git for it with none of the repository's
+  programs (no external diff, text conversion, filter or pager) and writes nothing into it.
 - The **Pull request** tab (⌘⇧P) needs `gh`, signed in. It is about one local branch: the
   active worktree's, as it changes, or the one whose menu's **Create pull request…** (a
   branch's or a worktree's) showed it; then a line at the top names that branch, with a
@@ -537,9 +568,13 @@ The same list is in the app: press **?** (⌘/ on macOS, F1 on Windows and Linux
 | ⌘Enter | Commit what is ticked (in the commit message) |
 | ⌘G, ⌘Z | Generate with AI; undo what it wrote (in the commit message, a pull request's title or description) |
 | Space, ⌘A | Tick or untick a file, tick all (in the commit panel's list) |
+| Enter | Show a file's changes (in a list of files) |
+| [ , ] | The previous, next file of the list (while a file's changes show) |
+| N, P | The next, previous hunk (while a file's changes show) |
+| ⌘C, ⌘A | Copy the lines selected, select every line (in a file's changes) |
 | ⌘B | Show or hide the side panel, on the tab last used (Commit, Pull request or Worktrees) |
 | ⌘⇧L | Show or hide the command log |
-| F6, Shift+F6 | Next region (graph, newest notice, side panel), the region before |
+| F6, Shift+F6 | Next region (graph or a file's changes, newest notice, side panel), the region before |
 | ⌘⌥1…⌘⌥9 (Ctrl+Shift+1…9) | Make a worktree active, by its place in the side panel |
 
 In the command log: ↑/↓, Home/End move between rows, Enter or Space opens one, C copies its

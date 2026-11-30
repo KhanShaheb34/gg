@@ -7,7 +7,9 @@
   columns; added and removed lines tinted, the part of a line that changed (against the line
   that replaced it) marked more strongly when the two are alike, trailing whitespace on a
   changed line marked, a CR shown where changed lines mix CR LF and LF. Hunks are quiet
-  separators with the function git names. No syntax colouring.
+  separators with the function git names. Code is coloured by its syntax (the core works the
+  colours out after the diff, and they are laid over its lines when they come: nothing moves),
+  unless the setting is off.
 
   Only the rows in view are drawn (and the two ends of a selection), so 50,000 lines scroll as
   30 do. Without wrapping each row is one line tall and the text scrolls sideways under the
@@ -30,11 +32,14 @@
     hunkFrom,
     noTextWords,
     pairsOf,
+    piecesOf,
     rowsOf,
     sizeWords,
     submoduleWords,
+    tokensOf,
     trailingSpaceAt,
     wrappedLines,
+    type Piece,
   } from "../diffView";
   import { groupDigits, visibleText } from "../format";
   import { isMac } from "../platform";
@@ -275,17 +280,18 @@
     };
   }
 
-  // --- A row's text: the changed part, trailing whitespace ---------------------------------
+  // --- A row's text: syntax colours, the changed part, trailing whitespace ------------------
 
-  type Seg = { text: string; mark?: "word" | "ws" };
+  /** Each line's syntax tokens, when they are this diff's and the setting is on (null: plain). */
+  const colours = $derived(app.settings.diffSyntax && ds.colours !== null && ds.colours.diff === diff ? ds.colours.lines : null);
 
-  /** Row `i`'s text in pieces: as it is, or with what changed against its pair and trailing whitespace marked. */
-  function segments(i: number): Seg[] {
+  /** Row `i`'s text in pieces: its syntax colours, what changed against its pair and trailing whitespace marked. */
+  function segments(i: number): Piece[] {
     const r = rows[i];
     if (r.kind !== "line") return [];
     const text = r.line.text;
-    if (r.line.kind !== "add" && r.line.kind !== "del") return [{ text }];
-    const cuts = new Set<number>([0, text.length]);
+    const tokens = colours !== null && r.line.kind !== "note" ? tokensOf(colours[r.li], text) : null;
+    if (r.line.kind !== "add" && r.line.kind !== "del") return tokens ? piecesOf(text, null, text.length, tokens) : [{ text }];
     let word: [number, number] | null = null;
     const partner = pairs.get(i);
     if (partner !== undefined) {
@@ -298,22 +304,50 @@
         }
       }
     }
-    const ws = trailingSpaceAt(text);
-    if (word) {
-      cuts.add(word[0]);
-      cuts.add(word[1]);
-    }
-    if (ws < text.length) cuts.add(ws);
-    const at = [...cuts].sort((a, b) => a - b);
-    const out: Seg[] = [];
-    for (let k = 0; k + 1 < at.length; k++) {
-      const [a, b] = [at[k], at[k + 1]];
-      if (b <= a) continue;
-      const mark = a >= ws ? "ws" : word && a >= word[0] && b <= word[1] ? "word" : undefined;
-      out.push(mark ? { text: text.slice(a, b), mark } : { text: text.slice(a, b) });
-    }
-    return out;
+    return piecesOf(text, word, trailingSpaceAt(text), tokens);
   }
+
+  /** The class of piece `s`: its mark and its syntax colour. */
+  const pieceClass = (s: Piece) => [s.mark, s.cut && `cut-${s.cut}`, s.syn && `syn-${s.syn}`].filter(Boolean).join(" ");
+
+  /** The point `offset` characters into row `rowEl`'s own text (a text node and an offset in it). */
+  function pointAt(rowEl: HTMLElement, offset: number): [Node, number] | null {
+    const cell = rowEl.querySelector<HTMLElement>(".text");
+    if (!cell) return null;
+    const walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    let left = offset;
+    let last: Text | null = null;
+    for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
+      if (left <= n.length) return [n, left];
+      left -= n.length;
+      last = n;
+    }
+    return last ? [last, last.length] : [cell, 0];
+  }
+
+  // Colours that come (or go) redraw a line's pieces: a selection in the lines stays where it
+  // was, by its rows and the offsets in their text.
+  $effect.pre(() => {
+    void colours;
+    untrack(() => {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || !scroller || !sel.anchorNode || !sel.focusNode) return;
+      const a = rowOf(sel.anchorNode);
+      const f = rowOf(sel.focusNode);
+      if (!a || !f || !scroller.contains(a) || !scroller.contains(f)) return;
+      const kept = {
+        anchor: [Number(a.dataset.row), textOffset(a, sel.anchorNode, sel.anchorOffset)],
+        focus: [Number(f.dataset.row), textOffset(f, sel.focusNode, sel.focusOffset)],
+      };
+      void tick().then(() => {
+        const at = (r: number) => scroller?.querySelector<HTMLElement>(`[data-row="${r}"]`) ?? null;
+        const [ar, fr] = [at(kept.anchor[0]), at(kept.focus[0])];
+        const p = ar && pointAt(ar, kept.anchor[1]);
+        const q = fr && pointAt(fr, kept.focus[1]);
+        if (p && q) window.getSelection()?.setBaseAndExtent(p[0], p[1], q[0], q[1]);
+      });
+    });
+  });
 
   // --- Selection and copy --------------------------------------------------------------------
 
@@ -599,7 +633,7 @@
                   ><span class="num" aria-hidden="true">{l.old ?? ""}</span><span class="num" aria-hidden="true">{l.new ?? ""}</span><span class="mark" aria-hidden="true"
                     >{l.kind === "add" ? "+" : l.kind === "del" ? "−" : l.kind === "note" ? "\\" : ""}</span
                   >{#if l.kind === "add" || l.kind === "del"}<span class="sr">{lineWords(l.kind, l.old, l.new)}:</span>{/if}</span
-                ><span class="text">{#each segments(i) as s, k (k)}{#if s.mark}<span class={s.mark}>{s.text}</span>{:else}{s.text}{/if}{/each}</span>
+                ><span class="text">{#each segments(i) as s, k (k)}{#if s.mark || s.syn}<span class={pieceClass(s)}>{s.text}</span>{:else}{s.text}{/if}{/each}</span>
               </div>
             {/if}
           {/each}
@@ -947,12 +981,68 @@
     border-radius: 2px;
   }
 
+  /* A changed part the syntax colours cut into pieces: one shape, rounded at its ends only. */
+  .text .word.cut-start {
+    border-radius: 2px 0 0 2px;
+  }
+
+  .text .word.cut-middle {
+    border-radius: 0;
+  }
+
+  .text .word.cut-end {
+    border-radius: 0 2px 2px 0;
+  }
+
   .add .text .word {
     background: var(--diff-add-word);
   }
 
   .del .text .word {
     background: var(--diff-del-word);
+  }
+
+  /* Syntax colours: a colour only, never a weight or a style (a row's size stays as it is
+     when they come). Fifteen classes in seven inks. */
+  .text .syn-comment {
+    color: var(--syn-comment);
+  }
+
+  /* On the changed part's stronger tint, a comment takes a stronger grey to stay legible. */
+  .text .word.syn-comment {
+    color: var(--syn-comment-changed);
+  }
+
+  .text .syn-keyword,
+  .text .syn-tag {
+    color: var(--syn-keyword);
+  }
+
+  .text .syn-string,
+  .text .syn-regex,
+  .text .syn-markup {
+    color: var(--syn-string);
+  }
+
+  .text .syn-number,
+  .text .syn-constant,
+  .text .syn-escape {
+    color: var(--syn-number);
+  }
+
+  .text .syn-type,
+  .text .syn-attr {
+    color: var(--syn-type);
+  }
+
+  .text .syn-function,
+  .text .syn-property,
+  .text .syn-heading {
+    color: var(--syn-function);
+  }
+
+  .text .syn-punct {
+    color: var(--syn-punct);
   }
 
   /* Trailing whitespace on a changed line: there, and seen. */

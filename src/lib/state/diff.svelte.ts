@@ -9,7 +9,7 @@
 // changed on disk), the old answer stays until the new one replaces it.
 
 import { api, CoreError } from "../ipc";
-import type { DiffSource, FileDiff } from "../types";
+import type { DiffLine, DiffSource, FileDiff } from "../types";
 import { app, reportError } from "./app.svelte";
 
 /** A file a diff can be shown for, as a list has it. */
@@ -54,6 +54,12 @@ export class DiffState {
   shown = $state(0);
   /** The number of the newest read; an older answer is dropped. */
   asked = 0;
+  /**
+   * The syntax colours of `diff`: each line's tokens (hunk by hunk, as `rowsOf` numbers them),
+   * for that diff only. `provisional`: carried over from the file's previous read (a line whose
+   * text is unchanged keeps its colours) until the core's answer for this read comes.
+   */
+  colours: Colours | null = $state.raw(null);
 
   /** `host`: the repository tab's id, or null for the Pull requests page. */
   constructor(readonly host: number | null) {}
@@ -62,6 +68,9 @@ export class DiffState {
     return this.file !== null;
   }
 }
+
+/** A diff's syntax colours. */
+export type Colours = { diff: FileDiff; lines: string[]; provisional?: boolean };
 
 const states = new Map<string, DiffState>();
 
@@ -129,6 +138,7 @@ export function openDiff(state: DiffState, origin: DiffOrigin, files: DiffFile[]
   }
   state.file = file;
   state.diff = null;
+  state.colours = null;
   state.error = null;
   state.anyway = false;
   state.shown++;
@@ -142,6 +152,7 @@ export function closeDiff(state: DiffState): void {
   state.file = null;
   state.files = [];
   state.diff = null;
+  state.colours = null;
   state.error = null;
   state.loading = false;
   state.anyway = false;
@@ -167,6 +178,7 @@ export function stepDiff(state: DiffState, delta: 1 | -1): boolean {
 export function showAnyway(state: DiffState): void {
   state.anyway = true;
   state.diff = null;
+  state.colours = null;
   void loadDiff(state);
 }
 
@@ -187,18 +199,70 @@ export async function loadDiff(state: DiffState, keep = false): Promise<void> {
     const source = sourceOf(origin, file);
     const got =
       source === null
-        ? await api.patchDiff(file.path, file.oldPath, file.status, file.patch ?? null, file.linesChanged ?? false)
+        ? await api.patchDiff(file.path, file.oldPath, file.status, file.patch ?? null, file.linesChanged ?? false, viewName(state.host))
         : await api.fileDiff(state.host ?? 0, viewName(state.host), source, file.path, file.oldPath, state.anyway);
     if (n !== state.asked) return;
+    const before = state.colours;
     state.diff = got;
     state.error = null;
+    // Read again: the colours of lines whose text did not change stay until the new ones come.
+    state.colours = before && before.diff.path === got.path && got.syntax !== undefined ? carried(before, got) : null;
+    if (got.syntax !== undefined) void loadColours(state, n, got, got.syntax);
   } catch (e) {
     if (n !== state.asked) return;
     if (e instanceof CoreError && e.message === STOPPED) return;
     state.error = e instanceof Error ? e.message : String(e);
-    if (!keep) state.diff = null;
+    if (!keep) {
+      state.diff = null;
+      state.colours = null;
+    }
   } finally {
     if (n === state.asked) state.loading = false;
+  }
+}
+
+/** The lines of a diff, hunk by hunk. */
+function linesOf(diff: FileDiff): DiffLine[] {
+  return diff.body.kind === "text" ? diff.body.hunks.flatMap((h) => h.lines) : [];
+}
+
+/** `before`'s colours of the lines `diff` still has (the same kind and text), for `diff`. */
+function carried(before: Colours, diff: FileDiff): Colours {
+  const kept = new Map<string, string>();
+  linesOf(before.diff).forEach((l, i) => {
+    const t = before.lines[i];
+    if (t) kept.set(`${l.kind}\n${l.text}`, t);
+  });
+  return { diff, lines: linesOf(diff).map((l) => kept.get(`${l.kind}\n${l.text}`) ?? ""), provisional: true };
+}
+
+/**
+ * Asks for `diff`'s syntax colours (they come after the diff, worked out by the core on its own
+ * threads) and lays them over it, for read `n` only; none (the file stays plain, a failure)
+ * takes away colours carried over from a previous read.
+ */
+async function loadColours(state: DiffState, n: number, diff: FileDiff, ticket: number): Promise<void> {
+  let lines: string[] | null = null;
+  try {
+    lines = await api.diffSyntax(ticket);
+  } catch {
+    // Plain, then.
+  }
+  if (n !== state.asked || state.diff !== diff) return;
+  state.colours = lines ? { diff, lines } : null;
+}
+
+/**
+ * "Syntax colours in diffs" was turned on or off (the settings): off, every view shows its
+ * lines plain at once; on, each view's file is read again, for its colours.
+ */
+export function diffSyntaxChanged(on: boolean): void {
+  for (const state of states.values()) {
+    if (!on) {
+      state.colours = null;
+      continue;
+    }
+    if (state.diff && state.diff.body.kind === "text") void loadDiff(state, true);
   }
 }
 

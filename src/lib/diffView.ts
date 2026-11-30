@@ -4,8 +4,8 @@
 
 import type { DiffHunk, DiffLine, FileDiff } from "./types";
 
-/** One row of the view: a hunk's header, or a line of it. */
-export type DiffRow = { kind: "hunk"; hunk: DiffHunk; at: number } | { kind: "line"; line: DiffLine };
+/** One row of the view: a hunk's header, or a line of it (`li`: its place among the diff's lines, hunk by hunk, as the syntax colours number them). */
+export type DiffRow = { kind: "hunk"; hunk: DiffHunk; at: number } | { kind: "line"; line: DiffLine; li: number };
 
 /** A file's rows, and what their layout needs to know of them. */
 export type DiffRows = {
@@ -33,6 +33,7 @@ export function rowsOf(diff: FileDiff | null): DiffRows {
   let maxCols = 0;
   let cr = false;
   let lf = false;
+  let li = 0;
   if (diff?.body.kind === "text") {
     diff.body.hunks.forEach((hunk, at) => {
       hunks.push(rows.length);
@@ -40,7 +41,7 @@ export function rowsOf(diff: FileDiff | null): DiffRows {
       maxOld = Math.max(maxOld, hunk.oldStart + hunk.oldLines);
       maxNew = Math.max(maxNew, hunk.newStart + hunk.newLines);
       for (const line of hunk.lines) {
-        rows.push({ kind: "line", line });
+        rows.push({ kind: "line", line, li: li++ });
         // Wide enough for every line: a line is counted only when it could be the widest (a
         // character takes at most TAB columns).
         if (line.text.length * TAB > maxCols) maxCols = Math.max(maxCols, columns(line.text));
@@ -238,4 +239,105 @@ export function submoduleWords(old: string | null, now: string | null): string {
 export function afterGone<T extends { path: string }>(files: T[], was: number): T | null {
   if (files.length === 0) return null;
   return files[Math.min(Math.max(0, was), files.length - 1)] ?? null;
+}
+
+/**
+ * The token classes of syntax colouring, by their letter on the wire (`a` the first): each a
+ * CSS class (`syn-<name>`) coloured in `app.css`, in both themes. "plain" has no class.
+ */
+export const SYNTAX_CLASSES = [
+  "plain",
+  "comment",
+  "string",
+  "keyword",
+  "number",
+  "type",
+  "function",
+  "constant",
+  "punct",
+  "tag",
+  "attr",
+  "property",
+  "escape",
+  "regex",
+  "heading",
+  "markup",
+] as const;
+
+/** A piece of a line coloured as one class (its length in UTF-16 code units, as the line's string counts). */
+export type Token = { len: number; cls: number };
+
+/**
+ * A line's tokens from the core (`c14a1d5`: each class's letter then its length), or null when
+ * they are not for `text` (they do not add up to its length: the line is shown plain then).
+ * The empty string (a plain line) is null too.
+ */
+export function tokensOf(encoded: string | undefined, text: string): Token[] | null {
+  if (!encoded) return null;
+  const out: Token[] = [];
+  let total = 0;
+  let i = 0;
+  while (i < encoded.length) {
+    const cls = encoded.charCodeAt(i) - 97;
+    if (cls < 0 || cls >= SYNTAX_CLASSES.length) return null;
+    i++;
+    let len = 0;
+    const start = i;
+    while (i < encoded.length && encoded.charCodeAt(i) >= 48 && encoded.charCodeAt(i) <= 57) len = len * 10 + encoded.charCodeAt(i++) - 48;
+    if (i === start || len === 0) return null;
+    out.push({ len, cls });
+    total += len;
+  }
+  return total === text.length ? out : null;
+}
+
+/** A piece of a line as drawn: its text, a mark (the changed part, trailing whitespace) and its syntax class. */
+export type Piece = {
+  text: string;
+  mark?: "word" | "ws";
+  syn?: (typeof SYNTAX_CLASSES)[number];
+  /** A changed part cut into several pieces (by tokens): which of them this is, so only its ends are rounded. */
+  cut?: "start" | "middle" | "end";
+};
+
+/**
+ * `text` in the pieces it is drawn in: cut where the changed part (`word`, from..to), the
+ * trailing whitespace (from `ws`; its length when none) and the syntax tokens (`tokens`, null
+ * when plain) start and end, so a changed range can cut through a token and each piece has
+ * its mark and its class. The pieces' texts are `text`, in order, whole.
+ */
+export function piecesOf(text: string, word: [number, number] | null, ws: number, tokens: Token[] | null): Piece[] {
+  const cuts = new Set<number>([0, text.length]);
+  if (word) {
+    cuts.add(word[0]);
+    cuts.add(word[1]);
+  }
+  if (ws < text.length) cuts.add(ws);
+  const classAt: number[] = [];
+  if (tokens) {
+    let at = 0;
+    for (const t of tokens) {
+      cuts.add(at);
+      classAt.push(at);
+      at += t.len;
+    }
+  }
+  const at = [...cuts].filter((c) => c >= 0 && c <= text.length).sort((a, b) => a - b);
+  const out: Piece[] = [];
+  let k = 0;
+  for (let n = 0; n + 1 < at.length; n++) {
+    const [a, b] = [at[n], at[n + 1]];
+    if (b <= a) continue;
+    const piece: Piece = { text: text.slice(a, b) };
+    const mark = a >= ws ? "ws" : word && a >= word[0] && b <= word[1] ? "word" : undefined;
+    if (mark) piece.mark = mark;
+    if (mark === "word" && word && (a > word[0] || b < word[1])) piece.cut = a === word[0] ? "start" : b === word[1] ? "end" : "middle";
+    if (tokens) {
+      while (k + 1 < classAt.length && classAt[k + 1] <= a) k++;
+      const cls = tokens[k]?.cls ?? 0;
+      if (cls > 0) piece.syn = SYNTAX_CLASSES[cls];
+    }
+    out.push(piece);
+  }
+  return out;
 }

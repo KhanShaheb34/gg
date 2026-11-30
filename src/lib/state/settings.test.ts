@@ -26,6 +26,7 @@ const DEFAULTS: Settings = {
   aiNoticeSeen: [],
   cloneDir: null,
   diffWrap: false,
+  diffSyntax: true,
 };
 
 describe("saving a setting", () => {

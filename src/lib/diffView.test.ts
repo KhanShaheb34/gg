@@ -7,9 +7,11 @@ import {
   hunkFrom,
   noTextWords,
   pairsOf,
+  piecesOf,
   rowsOf,
   sizeWords,
   submoduleWords,
+  tokensOf,
   trailingSpaceAt,
   wrappedLines,
 } from "./diffView";
@@ -187,5 +189,72 @@ describe("words", () => {
     expect(afterGone(files, 1)).toEqual({ path: "c" });
     expect(afterGone(files, 5)).toEqual({ path: "c" });
     expect(afterGone([], 0)).toBeNull();
+  });
+});
+
+describe("syntax colours", () => {
+  it("a line's tokens are read from the core's string, only when they cover the line exactly", () => {
+    expect(tokensOf("d3a1b8", "let x // note")).toBeNull(); // 12 of 13
+    expect(tokensOf("d3a1e1a3b5", "let 1 // note")).toEqual([
+      { len: 3, cls: 3 },
+      { len: 1, cls: 0 },
+      { len: 1, cls: 4 },
+      { len: 3, cls: 0 },
+      { len: 5, cls: 1 },
+    ]);
+    // Plain, garbled or for another text: none.
+    expect(tokensOf("", "x")).toBeNull();
+    expect(tokensOf(undefined, "x")).toBeNull();
+    expect(tokensOf("z1", "x")).toBeNull();
+    expect(tokensOf("d", "x")).toBeNull();
+    expect(tokensOf("d0a1", "x")).toBeNull();
+    // Lengths in UTF-16 units, as the line's string counts them: an emoji is two.
+    expect(tokensOf("c4", '"😀"')).toEqual([{ len: 4, cls: 2 }]);
+  });
+
+  it("pieces cut where tokens, the changed part and trailing whitespace start and end; their text is the line's", () => {
+    const text = 'let s = "old";  ';
+    const tokens = tokensOf("d3a3i1a1c5i1a2", text);
+    expect(tokens).not.toBeNull();
+    // The changed part cuts through the string token.
+    const p = piecesOf(text, [10, 12], 14, tokens);
+    expect(p.map((x) => x.text).join("")).toBe(text);
+    expect(p).toEqual([
+      { text: "let", syn: "keyword" },
+      { text: " s " },
+      { text: "=", syn: "punct" },
+      { text: " " },
+      { text: '"o', syn: "string" },
+      { text: "ld", mark: "word", syn: "string" },
+      { text: '"', syn: "string" },
+      { text: ";", syn: "punct" },
+      { text: "  ", mark: "ws" },
+    ]);
+    // Without tokens: as before, the marks alone.
+    expect(piecesOf(text, [10, 12], 14, null)).toEqual([
+      { text: 'let s = "o' },
+      { text: "ld", mark: "word" },
+      { text: '";' },
+      { text: "  ", mark: "ws" },
+    ]);
+    // A changed part cut by tokens: its pieces say which they are, so only its ends are rounded.
+    const cut = piecesOf(text, [8, 14], 14, tokens).filter((x) => x.mark === "word");
+    expect(cut.map((x) => [x.text, x.cut])).toEqual([
+      ['"old"', "start"],
+      [";", "end"],
+    ]);
+    expect(piecesOf(text, [8, 14], 14, null).find((x) => x.mark === "word")?.cut).toBeUndefined();
+    // A whole line, plain.
+    expect(piecesOf("abc", null, 3, null)).toEqual([{ text: "abc" }]);
+    // Tabs and a surrogate pair kept whole.
+    const t = "\tx = '😀';";
+    const pieces = piecesOf(t, null, t.length, tokensOf("a5c4i1", t));
+    expect(pieces.map((x) => x.text)).toEqual(["\tx = ", "'😀'", ";"]);
+  });
+
+  it("each line row carries its place among the diff's lines, as the colours number them", () => {
+    const d = diffOf([[line("context", "a", 1, 1), line("del", "b", 2, null)], [line("add", "c", null, 9)]]);
+    const lis = rowsOf(d).rows.map((r) => (r.kind === "line" ? r.li : -1));
+    expect(lis).toEqual([-1, 0, 1, -1, 2]);
   });
 });

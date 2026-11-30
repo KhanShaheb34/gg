@@ -99,7 +99,14 @@ PATH=/usr/bin:/bin
 export PATH
 d="$(cd "$(dirname "$0")/.." && pwd)/gh"
 i=1
-while ! mkdir "$d/calls/$i" 2>/dev/null; do i=$((i+1)); done
+# A number of its own: claimed with a file the shell creates only if none is there (not
+# mkdir's exit status, which uutils' mkdir has given as 0 to two calls at once).
+until (set -C; : > "$d/calls/$i.claim") 2>/dev/null; do
+  # Taken: the next. Not made for another reason (a full disk): no record can be kept.
+  [ -e "$d/calls/$i.claim" ] || exit 1
+  i=$((i+1))
+done
+mkdir "$d/calls/$i"
 for a in "$@"; do printf '%s\0' "$a"; done > "$d/calls/$i/argv"
 cat > "$d/calls/$i/stdin"
 key="$1-$2"

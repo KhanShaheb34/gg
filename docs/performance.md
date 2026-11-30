@@ -306,40 +306,53 @@ gg-devserver) at both sizes and in both themes.
 
 ## The diff view's syntax colours
 
-Measured on the M1 Pro above, often under load from other work (load averages 5 to 12).
+Measured on the M1 Pro above with `GG_PERF=1 pnpm e2e e2e/perf/diff` (a release build of the
+core; `GG_PERF_SYNTAX_OFF=1` runs the same tests with the colours off), load averages 3 to 6
+unless said. Times are from the click (or key) to the frame that shows the lines, or their
+colours; the first file of a language, which compiles its definitions, is given apart.
 
-- **The plain lines are not slowed.** The colours are registered with the diff and worked
-  out only once the UI asks, after it has painted the lines and stayed on the file 50 ms.
-  `GG_PERF=1 pnpm e2e e2e/perf/diff` (the 300-line diff; `GG_PERF_SYNTAX_OFF=1` for the same
-  run with the colours off), runs alternated: click to painted p50 63 and 78 ms with the
-  colours on, 63 and 78 ms off (the lines land on one frame or the next either way). Before
-  the deferral, a colouring started for a file stepped past cost the next file one frame.
-- **Colouring itself** (the core alone, release, `cargo test -p gg-core --release --lib
-  syntax::tests::timing -- --ignored --nocapture`), whole files, warm, one thread / four:
-  TypeScript 535 lines 148 / 105 ms, TypeScript 803 lines 164 / 72 ms, Svelte 1,061 lines
-  221 / 185 ms, Rust 1,248 lines 100 / 61 ms, CSS 646 lines 26 / 14 ms, Markdown 497 lines
-  45 / 26 ms. The first file of a language also compiles its regular expressions (about
-  0.4 s more for TypeScript). Reading the definitions the first time: 5 to 12 ms.
-- **A 300-line diff of a 1,000-line TypeScript file** (150 lines changed in each of twenty
-  different files, none coloured before, `e2e/perf/diff`): coloured p50 about 380 ms after the
-  click (load average 15 to 28 then), over the 150 ms aimed at: about 95 ms to the painted
-  lines, 50 ms on the file, the colouring (the new side on four threads, the old side from its
-  states between the 150 changes, the HEAD blob read meanwhile), 25 ms to draw them. With 60
-  lines changed, under less load, it was 250–300 ms. TypeScript is the slowest definition gg ships (fancy-regex
-  runs its look-arounds in a backtracking machine); a file of top-level functions splits
-  well over threads, one long class or object does not.
-- **Holding ]** over 15 files 33 ms apart starts no colouring; the last file's colours come
-  about 110 ms after the last key when its colours are kept, about 300 ms when they are not.
-- **Scrolling** a large coloured diff (a 3,000-line file, every line changed: 6,000 lines,
-  coloured 1.6 s after the click; the old side coloured on its own threads beside the new):
-  no frame over 25 ms, wrapped or not. A file whose colouring takes past the 1.5 s budget
-  (about 5,000 TypeScript lines all changed, under load) stays plain, as do files over 1 MB or
-  20,000 lines, so the 50,000-line diff scrolls as before.
-- **Start-up and idle memory** (`scripts/perf.sh`, five launches after one, idle): spawn to
-  first rows median 780 and 691 ms before, 761 and 772 ms after; the app process's
-  footprint median 31.4 and 38.2 MB before, 38.0 and 38.6 MB after (the same build varies
-  that much between runs); everything, WebKit included, 153.9 and 155.1 MB before, 158.5 and
-  161.6 MB after. Nothing of the colouring runs or is read at start-up.
+| | Before this round (deferred, 50 ms dwell) | Now |
+|---|---|---|
+| An ordinary diff (200-line file, 10 lines changed), coloured | p50 199 ms | p50 99 ms, p95 115 ms |
+| A 300-line diff of a 1,000-line TypeScript file, coloured | p50 315–380 ms | p50 99 ms, p95 99–116 ms |
+| The first TypeScript file, cold | 610–660 ms (335 ms for the small one) | 230–250 ms |
+| The first file, hovered 400 ms before its click | (as cold) | 109–127 ms |
+| ] after resting on a file | about 300 ms | 93–104 ms |
+| Holding ] (15 files 33 ms apart): frames over 25 ms; the last file coloured | 0; about 245–308 ms | 0; 65 ms |
+| A 3,000-line file, every line changed (6,000 lines), coloured | 1.6 s | 316 ms |
+
+- **The plain lines are not slowed.** Click to painted, p50 65 ms with the colours on and
+  65 ms off (the 300-line diff: 63 ms, as before this round); holding ] paints every frame
+  (none over 25 ms, the longest 16.8 ms). The colouring runs on threads of a low priority
+  (utility on macOS, nice 10 on Linux, below normal on Windows) and the UI lays the colours
+  over the lines only once those are painted, so it never takes the main thread's frame. Two
+  things kept the plain paint as it was: the diff's lines drawn as one HTML string each, not
+  a component per coloured piece (the next file's lines painted a frame late after a coloured
+  file, from the old pieces' teardown), and the colouring stopped when the view moves on.
+- **Why the colours come sooner.** The core starts colouring as it reads the diff instead of
+  waiting for the UI to ask after the paint and a 50 ms dwell; it answers the first 80 rows
+  first (they need the file only down to them: about 40 ms for the 1,000-line file, all of it
+  about 66 ms, against about 65 ms for the click to the painted lines), so the colours land on
+  the frame after the lines, or the one after. A file of 96 lines or more is cut into pieces
+  for up to four threads (240 before). The definitions' Unicode classes (`\p{L}`, `\w`, `\d`,
+  `\s` and the rest) are written as ASCII ranges in the dump: a TypeScript file's patterns
+  took 180 MB compiled, now about 70 MB, and the first file of a language compiles in about
+  half the time.
+- **Colouring ahead.** A file the pointer rests on in a list (100 ms) is read and coloured
+  into the cache, under a view of its own, so the click finds its colours (and its
+  language's definitions compiled); once the file shown is coloured and the view rests on it
+  (150 ms), the files before and after it are coloured too, so [ and ] land on colours kept.
+  Showing a file stops anything ahead not yet started.
+- **Scrolling** a large coloured diff (the 3,000-line file above): no frame over 25 ms,
+  wrapped or not. A file whose colouring takes past the 1.5 s budget stays plain, as do files
+  over 1 MB or 20,000 lines, so the 50,000-line diff scrolls as before.
+- **Start-up and idle memory** (`scripts/perf.sh`, five launches after one, idle), with the
+  colours added: spawn to first rows median 780 and 691 ms before, 761 and 772 ms after; the
+  app process's footprint median 31.4 and 38.2 MB before, 38.0 and 38.6 MB after (the same
+  build varies that much between runs); everything, WebKit included, 153.9 and 155.1 MB
+  before, 158.5 and 161.6 MB after. Nothing of the colouring runs or is read at start-up or
+  while idle (the definitions are read with the first file shown or hovered; no grammar is
+  warmed ahead of that), and the colouring ahead adds nothing until a list is used.
 
 ## Not measured
 

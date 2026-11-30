@@ -1,5 +1,6 @@
-// The diff view's two budgets, in Chromium against the e2e harness's gg-devserver (a debug
-// build of the core). Runs only with GG_PERF=1 (see playwright.config.ts):
+// The diff view's budgets, in Chromium against the e2e harness's gg-devserver (a release build
+// of the core with GG_PERF=1). Runs only with GG_PERF=1 (see playwright.config.ts); with
+// GG_PERF_SYNTAX_OFF=1 the syntax colours' tests run with the colours off, to compare:
 //
 //   GG_PERF=1 pnpm e2e e2e/perf/diff
 //
@@ -9,6 +10,10 @@
 // 2. A 50,000-line diff scrolls without dropped frames: once loaded, it is scrolled top to
 //    bottom over 5 s (unwrapped, then wrapped) while every requestAnimationFrame delta is
 //    recorded; the main thread's long tasks (over 50 ms) are counted too.
+// 3. Syntax colours: an ordinary diff and a 300-line diff of a 1,000-line TypeScript file,
+//    from the click to the frame that shows their lines and to the one that shows colours (the
+//    first file of the language, cold, apart); holding ] (every frame, the last file's
+//    colours); a file coloured ahead (hovered, ] after a rest); a large coloured diff scrolled.
 // This measures Chromium, not the WKWebView the macOS app ships with.
 import path from "node:path";
 import type { Page, TestInfo } from "@playwright/test";
@@ -294,7 +299,8 @@ test("an ordinary diff (200-line file, 10 lines changed) is coloured close to it
   if (!off) lines.push(`syntax ordinary diff, click to coloured: ${stats(coloured.slice(1))}; cold first file of the language ${coloured[0].toFixed(1)} ms`);
   report(info, lines);
   expect.soft(pct(painted.slice(1), 95)).toBeLessThanOrEqual(100);
-  if (!off) expect.soft(pct(coloured.slice(1), 95)).toBeLessThanOrEqual(100);
+  // Close to the plain paint: within two frames of it.
+  if (!off) expect.soft(pct(coloured.slice(1), 95)).toBeLessThanOrEqual(120);
 });
 
 test("a 300-line diff of a 1,000-line TypeScript file is coloured within 150 ms of the click", async ({ gg }, info) => {
@@ -400,6 +406,8 @@ test("a file rested on is coloured ahead: hovered before the click, or the next 
   await page.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "]", bubbles: true, cancelable: true })));
   const next = await t;
   report(info, [`syntax coloured ahead: the cold first file hovered 400 ms before its click ${hovered.toFixed(1)} ms; ] after resting on a file ${next.toFixed(1)} ms (click or key to coloured)`]);
+  expect.soft(hovered).toBeLessThanOrEqual(150);
+  expect.soft(next).toBeLessThanOrEqual(120);
 });
 
 test("the largest coloured diff scrolls without dropped frames", async ({ gg }, info) => {

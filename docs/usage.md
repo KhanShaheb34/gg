@@ -187,7 +187,9 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   is coloured whole from its first line, so a line inside a comment or a string that started
   above a hunk is coloured as one (a pull request's file only has GitHub's lines: each hunk is
   coloured from its own first line, which can be wrong at its top). The colours come a moment
-  after the lines, without moving anything; a file larger than 1 MB or 20,000 lines, one with
+  after the lines (the first rows' first), without moving anything; a file the pointer rests on
+  in a list, and the files before and after the one shown, are coloured ahead, so they open
+  coloured; a file larger than 1 MB or 20,000 lines, one with
   a line longer than 4,000 bytes (minified code), or one that takes more than 1.5 s to colour
   stays plain. They are a few calm inks, comments quieter than the code, each readable on the
   added and removed tints; colour is never the only sign of a change (the + and − stay).

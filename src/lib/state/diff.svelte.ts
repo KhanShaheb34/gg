@@ -267,7 +267,7 @@ function colourAhead(state: DiffState, origin: DiffOrigin, files: DiffFile[], de
       if (!source) continue;
       try {
         const d = await api.fileDiff(state.host ?? 0, aheadName(state.host), source, f.path, f.oldPath, false);
-        if (seq !== aheadSeq) return;
+        if (seq !== aheadSeq || !app.settings.diffSyntax) return;
         if (d.syntax !== undefined) await api.diffSyntax(d.syntax);
       } catch {
         // Only ahead: nothing to say.
@@ -342,6 +342,9 @@ async function loadColours(state: DiffState, n: number, diff: FileDiff, ticket: 
  * lines plain at once; on, each view's file is read again, for its colours.
  */
 export function diffSyntaxChanged(on: boolean): void {
+  // Nothing more is coloured ahead (on again, the file shown starts it anew).
+  aheadSeq++;
+  clearTimeout(aheadTimer);
   for (const state of states.values()) {
     if (!on) {
       state.colours = null;

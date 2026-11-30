@@ -178,13 +178,15 @@ test("off in the settings: no colours asked for or shown; on again, the file sho
   await openShop(page, gg.home);
   await show(page, "src/lib.rs");
   await expect(coloured(page).first()).toBeVisible();
-  const asked = hold.asked();
   await page.keyboard.press("ControlOrMeta+,");
   const toggle = page.getByTestId("settings-diff-syntax");
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
   await expect(coloured(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
+  // What was asked for before (the neighbours coloured ahead too) has come back by now.
+  await page.waitForTimeout(500);
+  const asked = hold.asked();
   await show(page, "src/cart.ts");
   await show(page, "src/lib.rs");
   await page.waitForTimeout(300);

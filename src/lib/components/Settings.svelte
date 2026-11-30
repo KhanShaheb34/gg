@@ -65,6 +65,7 @@
     pattern: new SettingField("worktreePattern", TEXT_DELAY_MS),
     cloneDir: new SettingField("cloneDir", TEXT_DELAY_MS),
     updates: new SettingField("checkForUpdates"),
+    count: new SettingField("countUsage"),
     prTab: new SettingField("openPrTabAfterPush"),
     aiTool: new SettingField("aiTool"),
     claudeModel: new SettingField("aiModels", TEXT_DELAY_MS),
@@ -907,7 +908,7 @@
         </div>
       </div>
       <div class="setting">
-        <div class="name"><span>Updates</span>{@render status(fields.updates)}</div>
+        <div class="name"><span>Updates</span>{@render status(fields.updates)}{@render status(fields.count)}</div>
         <div class="control">
           <label class="check-row update-auto">
             <input
@@ -923,10 +924,32 @@
             />
             <span>
               Check for updates automatically
-              <span class="check-note">Shortly after gg starts, then once a day, gg asks GitHub for a small file describing the latest release. It carries nothing about you or your repositories.</span>
+              <span class="check-note">Shortly after gg starts, then once a day, gg asks GitHub for a small file describing the latest release. Nothing about your repositories is sent.</span>
             </span>
           </label>
           {#if fields.updates.error}<p class="problem" role="alert">{fields.updates.error}</p>{/if}
+          <label class="check-row update-auto">
+            <input
+              class="checkbox"
+              type="checkbox"
+              checked={app.settings.countUsage}
+              data-testid="settings-count-usage"
+              onchange={(e) => {
+                const on = e.currentTarget.checked;
+                app.settings.countUsage = on;
+                fields.count.set(on);
+              }}
+            />
+            <span>
+              Count this copy in anonymous usage numbers
+              <span class="check-note" data-testid="settings-count-usage-note"
+                >Each check goes first to gg.shakirul.com with gg’s version, system and processor, and whether it is this copy’s first
+                check today and this month; those and the country are counted, nothing that identifies this copy is kept, and gg is
+                sent on to GitHub. Off, checks go straight to GitHub.</span
+              >
+            </span>
+          </label>
+          {#if fields.count.error}<p class="problem" role="alert">{fields.count.error}</p>{/if}
           <p class="state update-state" role="status" data-testid="settings-update-status" data-state={update.state}>
             <span class="dot {updateLine.tone}" aria-hidden="true"></span>{updateLine.text}
           </p>

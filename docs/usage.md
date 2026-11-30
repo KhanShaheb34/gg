@@ -667,8 +667,8 @@ command again (the command says so when it cannot find the app). On Windows the 
 gg looks for a newer version shortly after its first rows are on screen (so the check never
 slows its start), and then about once a day while it runs. It asks GitHub for a small file
 describing the latest release (`latest.json`; GitHub answers through a redirect to its file
-host). The request carries nothing about you, what is on your machine or your repositories
-beyond what any web request does: your IP address, and a user agent naming the updater. When a
+host). The request carries nothing about your repositories; like any web request it shows your
+IP address, and a user agent naming the updater. When a
 newer version is there it is downloaded in the background and its signature checked against
 the key built into gg; then a notice says **gg X.Y.Z is ready** with **Restart to update**.
 
@@ -686,6 +686,18 @@ the key built into gg; then a notice says **gg X.Y.Z is ready** with **Restart t
   pre-release.
 - **Settings → About → Check for updates automatically** turns the checks off (a download
   they started stops too); **Check now** looks at once, whatever the setting.
+- **Settings → About → Count this copy in anonymous usage numbers** (on by default): each
+  check, automatic or **Check now**, first asks
+  `gg.shakirul.com/update/<system>/<processor>/<version>?d=…&m=…`, which counts it and
+  redirects to the same `latest.json` on GitHub. `d=1` marks this copy's first counted check of
+  its local day, `m=1` its first of the calendar month; nothing else is sent, and no
+  identifier exists to send. The site records the version, system, processor, the two flags
+  and the country Cloudflare gives the request, never the IP address or user agent (Cloudflare,
+  as the host, sees those as any server does). gg keeps the date of its last counted check
+  (`lastCountedCheck` in its settings file) to know when a day or month is new. If
+  gg.shakirul.com does not answer within 10 seconds, or answers anything else than the
+  redirect, the check asks GitHub directly, so updates never depend on it. Turned off, the
+  next check (no restart needed) goes straight to GitHub and nothing reaches gg.shakirul.com.
 
 Where gg cannot replace itself, a notice says **gg X.Y.Z is available**, why, and links the
 download page (gg.shakirul.com):

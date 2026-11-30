@@ -40,6 +40,7 @@ const settings = (patch: Partial<Settings> = {}): Settings => ({
   worktreePattern: "../{repo}.worktrees/{branch}",
   dateFormat: "standard",
   checkForUpdates: true,
+  countUsage: true,
   openPrTabAfterPush: true,
   aiTool: "auto",
   aiModels: {},

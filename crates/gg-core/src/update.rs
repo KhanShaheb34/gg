@@ -10,6 +10,13 @@
 //! ([`blocker`]), and what the user is told, in plain words, in each state
 //! ([`UpdateStatus`], sent to the UI as `update-changed` events).
 //!
+//! Counting ([`Count`]): with the setting on (Settings → About, on by default), each check
+//! asks gg.shakirul.com first, which counts it and sends gg on to GitHub's file; the check
+//! says only gg's version, system and processor (in the path) and whether it is this copy's
+//! first counted check of the local day and of the month (`d=1`, `m=1`). gg keeps only the
+//! day of its last counted check ([`CountMemory`], the store), never an identifier. Off, the
+//! check goes to GitHub alone.
+//!
 //! A check that fails is quiet: the status says why, and the next one is tried an hour later.
 //! A download that is ready stays ready until the user restarts (or gg quits; it is looked for
 //! again at the next start). gg never restarts by itself.
@@ -44,6 +51,73 @@ pub struct Offer {
     pub version: String,
 }
 
+/// What a check returns: the offer, if any, and whether the counting source answered it
+/// (then its day is remembered; otherwise the next check carries the same flags again).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Checked {
+    pub offer: Option<Offer>,
+    pub counted: bool,
+}
+
+/// What a counted check says besides gg's version, system and processor: whether it is this
+/// copy's first counted check of the local day, and of the calendar month. Summed by day (or
+/// month), these are the copies that checked that day (or month), with nothing that tells
+/// one copy from another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Count {
+    pub day: bool,
+    pub month: bool,
+}
+
+impl Count {
+    /// The flags for a check on local day `today`, the last counted check having been on
+    /// `last` (`YYYY-MM-DD`; none, or not a day: never). A clock set back counts the day
+    /// again, as a new one.
+    pub fn since(last: Option<&str>, today: chrono::NaiveDate) -> Self {
+        use chrono::Datelike as _;
+        let last = last.and_then(parse_day);
+        Self {
+            day: last != Some(today),
+            month: last.map(|d| (d.year(), d.month())) != Some((today.year(), today.month())),
+        }
+    }
+
+    /// The query the counting source reads: `d=1&m=0`.
+    pub fn query(self) -> String {
+        format!("d={}&m={}", u8::from(self.day), u8::from(self.month))
+    }
+}
+
+/// A local day as gg writes it: `YYYY-MM-DD`.
+pub fn day_text(day: chrono::NaiveDate) -> String {
+    day.format("%Y-%m-%d").to_string()
+}
+
+fn parse_day(text: &str) -> Option<chrono::NaiveDate> {
+    chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d")
+        .ok()
+        .filter(|d| day_text(*d) == text)
+}
+
+/// Whether `text` is a day as gg writes it (`YYYY-MM-DD`, a real date).
+pub fn is_day(text: &str) -> bool {
+    parse_day(text).is_some()
+}
+
+/// Where the day of the last counted check is kept (the store; a fake in tests).
+pub trait CountMemory: Send + Sync + 'static {
+    fn last_counted(&self) -> Option<String>;
+    /// Remembers `day` (`YYYY-MM-DD`); a failure to save is not the check's.
+    fn set_last_counted(&self, day: &str);
+}
+
+/// Today, in local time.
+pub type Today = Arc<dyn Fn() -> chrono::NaiveDate + Send + Sync>;
+
+fn local_today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
 /// What does the work for [`Updates`]: the Tauri app's updater, or a fake in the devserver
 /// and the tests.
 pub trait UpdateBackend: Send + Sync + 'static {
@@ -51,8 +125,14 @@ pub trait UpdateBackend: Send + Sync + 'static {
     fn current_version(&self) -> String;
     /// Why this copy cannot replace itself, if it cannot.
     fn blocker(&self) -> Option<Blocker>;
-    /// Asks the update source for the newest version: `None` when it is not newer.
-    fn check(&self) -> BoxFuture<'_, std::result::Result<Option<Offer>, UpdateFailure>>;
+    /// Asks the update source for the newest version (an offer of `None` when it is not
+    /// newer). With `count`, the counting source is asked first, with these flags; whatever
+    /// goes wrong there, the update source is asked as without. Without, only the update
+    /// source is.
+    fn check(
+        &self,
+        count: Option<Count>,
+    ) -> BoxFuture<'_, std::result::Result<Checked, UpdateFailure>>;
     /// Downloads `version` (the last check's offer) and verifies its signature; keeps it for
     /// [`UpdateBackend::install_and_restart`].
     fn download<'a>(
@@ -367,11 +447,18 @@ struct State {
     cancel: Option<watch::Sender<bool>>,
     /// When the next automatic check is due (unix ms); `None` once started: at once.
     due_ms: Option<u64>,
+    /// The setting: checks are counted.
+    counting: bool,
+    /// The day of the last counted check, as remembered (kept here too, so that a store that
+    /// cannot save does not count each check of the day as the day's first).
+    last_counted: Option<String>,
+    today: Today,
 }
 
 /// Updating, for one app: its state and its schedule.
 pub struct Updates {
     backend: OnceLock<Arc<dyn UpdateBackend>>,
+    memory: OnceLock<Arc<dyn CountMemory>>,
     state: Mutex<State>,
     sink: Arc<dyn EventSink>,
     wake: Notify,
@@ -394,6 +481,7 @@ impl Updates {
     ) -> Arc<Self> {
         Arc::new(Self {
             backend: OnceLock::new(),
+            memory: OnceLock::new(),
             state: Mutex::new(State {
                 status: UpdateStatus::Unavailable,
                 ready: None,
@@ -403,6 +491,9 @@ impl Updates {
                 manual: false,
                 cancel: None,
                 due_ms: None,
+                counting: false,
+                last_counted: None,
+                today: Arc::new(local_today),
             }),
             sink,
             wake: Notify::new(),
@@ -420,6 +511,32 @@ impl Updates {
 
     pub fn status(&self) -> UpdateStatus {
         self.lock().status.clone()
+    }
+
+    /// Gives counting its memory (once; later ones are ignored), and reads the day of the
+    /// last counted check from it.
+    pub fn set_count_memory(&self, memory: Arc<dyn CountMemory>) {
+        let last = memory.last_counted();
+        if self.memory.set(memory).is_ok() {
+            self.lock().last_counted = last;
+        }
+    }
+
+    /// Turns counting on or off (the setting): from the next check on.
+    pub fn set_counting(&self, on: bool) {
+        self.lock().counting = on;
+    }
+
+    /// Whether checks are counted, as applied (tests).
+    #[cfg(any(test, feature = "testutil"))]
+    pub fn counting(&self) -> bool {
+        self.lock().counting
+    }
+
+    /// What "today" is (tests).
+    #[cfg(any(test, feature = "testutil"))]
+    pub fn set_today(&self, today: Today) {
+        self.lock().today = today;
     }
 
     /// Starts the schedule (once; later calls do nothing): the first check after
@@ -506,11 +623,16 @@ impl Updates {
         let Some(backend) = self.backend.get().cloned() else {
             return;
         };
-        let mut cancelled = {
+        let (mut cancelled, count) = {
             let mut state = self.lock();
             if state.busy || (!manual && !state.enabled) {
                 return;
             }
+            // The flags, and the day they are for (remembered once the check is counted).
+            let count = state.counting.then(|| {
+                let today = (state.today)();
+                (Count::since(state.last_counted.as_deref(), today), today)
+            });
             state.busy = true;
             state.manual = manual;
             let (tx, rx) = watch::channel(false);
@@ -520,9 +642,17 @@ impl Updates {
                 state.status = UpdateStatus::Checking;
             }
             self.publish(&state);
-            rx
+            (rx, count)
         };
-        let outcome = backend.check().await;
+        let outcome = backend.check(count.map(|(flags, _)| flags)).await;
+        if let (Ok(Checked { counted: true, .. }), Some((_, today))) = (&outcome, count) {
+            let day = day_text(today);
+            let new_day = self.lock().last_counted.replace(day.clone()).as_ref() != Some(&day);
+            // Saved when it changes, off the async workers (the store writes its file).
+            if new_day && let Some(memory) = self.memory.get().cloned() {
+                let _ = tokio::task::spawn_blocking(move || memory.set_last_counted(&day)).await;
+            }
+        }
         let now = (self.clock)();
         let current = backend.current_version();
         let offer = match outcome {
@@ -539,7 +669,7 @@ impl Updates {
                 self.publish(&state);
                 return;
             }
-            Ok(offer) => offer.filter(|o| is_newer(&current, &o.version)),
+            Ok(checked) => checked.offer.filter(|o| is_newer(&current, &o.version)),
         };
         // Whether this copy can install it: the file system is looked at, off the async
         // workers.
@@ -978,6 +1108,10 @@ mod tests {
         /// When set, a check (or download) waits for it before it answers.
         check_gate: Mutex<Option<Arc<Notify>>>,
         download_gate: Mutex<Option<Arc<Notify>>>,
+        /// The flags each check was given, oldest first.
+        counts: Mutex<Vec<Option<Count>>>,
+        /// Whether the counting source answers (a check given flags is then counted).
+        counted: Mutex<bool>,
     }
 
     impl Fake {
@@ -994,6 +1128,8 @@ mod tests {
                 installed: Mutex::new(Vec::new()),
                 check_gate: Mutex::new(None),
                 download_gate: Mutex::new(None),
+                counts: Mutex::new(Vec::new()),
+                counted: Mutex::new(true),
             })
         }
 
@@ -1011,15 +1147,20 @@ mod tests {
         fn blocker(&self) -> Option<Blocker> {
             self.blocker.lock().unwrap().clone()
         }
-        fn check(&self) -> BoxFuture<'_, std::result::Result<Option<Offer>, UpdateFailure>> {
+        fn check(
+            &self,
+            count: Option<Count>,
+        ) -> BoxFuture<'_, std::result::Result<Checked, UpdateFailure>> {
             self.checks.fetch_add(1, Ordering::SeqCst);
+            self.counts.lock().unwrap().push(count);
             let answer = self.check.lock().unwrap().clone();
+            let counted = count.is_some() && *self.counted.lock().unwrap();
             let gate = self.check_gate.lock().unwrap().clone();
             Box::pin(async move {
                 if let Some(gate) = gate {
                     gate.notified().await;
                 }
-                answer
+                answer.map(|offer| Checked { offer, counted })
             })
         }
         fn download<'a>(
@@ -1536,5 +1677,157 @@ mod tests {
         }
         let last = sink.events().last().unwrap().1.clone();
         assert_eq!(last, serde_json::to_value(updates.status()).unwrap());
+    }
+
+    fn day(y: i32, m: u32, d: u32) -> chrono::NaiveDate {
+        chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn the_flags_say_the_first_check_of_the_day_and_of_the_month() {
+        let count = |last: Option<&str>, today| {
+            let c = Count::since(last, today);
+            (c.day, c.month)
+        };
+        // Never counted (or a day that cannot be read): both.
+        assert_eq!(count(None, day(2026, 12, 1)), (true, true));
+        assert_eq!(count(Some("nonsense"), day(2026, 12, 1)), (true, true));
+        assert_eq!(count(Some("2026-12-1"), day(2026, 12, 1)), (true, true));
+        // The same day: neither.
+        assert_eq!(count(Some("2026-12-01"), day(2026, 12, 1)), (false, false));
+        // Another day of the same month: the day only.
+        assert_eq!(count(Some("2026-12-01"), day(2026, 12, 31)), (true, false));
+        // The next month, the same month a year on, the next year: both.
+        assert_eq!(count(Some("2026-11-30"), day(2026, 12, 1)), (true, true));
+        assert_eq!(count(Some("2025-12-01"), day(2026, 12, 1)), (true, true));
+        assert_eq!(count(Some("2026-12-31"), day(2027, 1, 1)), (true, true));
+        // A clock set back within the month: a new day, not a new month.
+        assert_eq!(count(Some("2026-12-20"), day(2026, 12, 3)), (true, false));
+        assert_eq!(
+            Count {
+                day: true,
+                month: false
+            }
+            .query(),
+            "d=1&m=0"
+        );
+        assert_eq!(
+            Count {
+                day: true,
+                month: true
+            }
+            .query(),
+            "d=1&m=1"
+        );
+        assert!(is_day("2026-02-28"));
+        for text in ["2026-02-30", "2026-2-28", "26-02-28", "2026-02-28 ", ""] {
+            assert!(!is_day(text), "{text:?}");
+        }
+        assert_eq!(day_text(day(2027, 1, 5)), "2027-01-05");
+    }
+
+    #[derive(Default)]
+    struct Memory(Mutex<Vec<String>>);
+
+    impl CountMemory for Memory {
+        fn last_counted(&self) -> Option<String> {
+            self.0.lock().unwrap().last().cloned()
+        }
+        fn set_last_counted(&self, day: &str) {
+            self.0.lock().unwrap().push(day.to_owned());
+        }
+    }
+
+    /// The flags each check carries follow the local day: the first of a day and of a month
+    /// say so, the others not; only a check the counting source answered is remembered.
+    #[tokio::test]
+    async fn checks_carry_the_day_s_and_the_month_s_flags_across_days() {
+        let fake = Fake::new("0.4.0");
+        let (updates, _, _) = updates(&fake, true);
+        let memory = Arc::new(Memory::default());
+        updates.set_count_memory(memory.clone());
+        updates.set_counting(true);
+        let today = Arc::new(Mutex::new(day(2026, 11, 30)));
+        updates.set_today({
+            let today = today.clone();
+            Arc::new(move || *today.lock().unwrap())
+        });
+        let flags = |d: bool, m: bool| Some(Count { day: d, month: m });
+        let mut expected = Vec::new();
+        let mut check = async |on: chrono::NaiveDate, want| {
+            *today.lock().unwrap() = on;
+            updates.check(true).await;
+            expected.push(want);
+            assert_eq!(*fake.counts.lock().unwrap(), expected, "{on}");
+        };
+        check(day(2026, 11, 30), flags(true, true)).await;
+        check(day(2026, 11, 30), flags(false, false)).await;
+        check(day(2026, 12, 1), flags(true, true)).await;
+        check(day(2026, 12, 2), flags(true, false)).await;
+        check(day(2026, 12, 2), flags(false, false)).await;
+        // The counting source does not answer: the day is not remembered, and the next
+        // check says the same.
+        *fake.counted.lock().unwrap() = false;
+        check(day(2026, 12, 3), flags(true, false)).await;
+        check(day(2026, 12, 3), flags(true, false)).await;
+        *fake.counted.lock().unwrap() = true;
+        check(day(2026, 12, 3), flags(true, false)).await;
+        check(day(2026, 12, 3), flags(false, false)).await;
+        // A check that fails is not counted either.
+        *fake.check.lock().unwrap() = Err(UpdateFailure::new(FailureKind::Offline, "down"));
+        check(day(2027, 1, 1), flags(true, true)).await;
+        *fake.check.lock().unwrap() = Ok(None);
+        check(day(2027, 1, 1), flags(true, true)).await;
+        check(day(2027, 1, 1), flags(false, false)).await;
+        assert_eq!(
+            *memory.0.lock().unwrap(),
+            [
+                "2026-11-30",
+                "2026-12-01",
+                "2026-12-02",
+                "2026-12-03",
+                "2027-01-01"
+            ]
+        );
+    }
+
+    /// Off, a check carries nothing and nothing is remembered; turned on again, it goes on
+    /// from the day remembered (here, by an earlier run).
+    #[tokio::test]
+    async fn counting_off_sends_no_flags_and_remembers_nothing() {
+        let fake = Fake::new("0.4.0");
+        let (updates, _, _) = updates(&fake, true);
+        let memory = Arc::new(Memory::default());
+        memory.set_last_counted("2026-12-01");
+        updates.set_count_memory(memory.clone());
+        updates.set_today(Arc::new(|| day(2026, 12, 1)));
+        // Off until the setting says otherwise.
+        assert!(!updates.counting());
+        updates.check(true).await;
+        updates.set_counting(true);
+        updates.check(true).await;
+        updates.set_counting(false);
+        updates.check(true).await;
+        updates.set_today(Arc::new(|| day(2026, 12, 2)));
+        updates.check(true).await;
+        updates.set_counting(true);
+        updates.check(true).await;
+        assert_eq!(
+            *fake.counts.lock().unwrap(),
+            [
+                None,
+                Some(Count {
+                    day: false,
+                    month: false
+                }),
+                None,
+                None,
+                Some(Count {
+                    day: true,
+                    month: false
+                }),
+            ]
+        );
+        assert_eq!(*memory.0.lock().unwrap(), ["2026-12-01", "2026-12-02"]);
     }
 }

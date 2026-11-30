@@ -12,6 +12,9 @@ testutil = ["dep:tempfile", "tool-path"]
 tool-path = []
 
 [dependencies]
+# The local day, for the update checks' first-of-the-day and first-of-the-month flags
+# (already in the app's build through Tauri).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 dunce = "1"
 notify = "8"
 serde = { version = "1", features = ["derive"] }

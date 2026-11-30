@@ -6,6 +6,9 @@
 //!   it is given a test source: `GG_UPDATE_ENDPOINT` (an `http://127.0.0.1:<port>/...` URL)
 //!   and `GG_UPDATE_PUBKEY` (the test key's public half). Without both, or under any other
 //!   identifier, it does not update at all, so performance runs never reach the network.
+//!   With a test source, its counted checks go first to `GG_UPDATE_COUNT_ENDPOINT` (also
+//!   `http://127.0.0.1:<port>/...`); without that, they go nowhere first (never to
+//!   gg.shakirul.com).
 //! - `--perf-env <file>` among the arguments sets the environment from `<file>` (lines of
 //!   `NAME=value`, only the names below) before anything reads it: a restart to update goes
 //!   through LaunchServices, which starts the app with the arguments it had but none of the
@@ -28,6 +31,7 @@ const ENV_NAMES: &[&str] = &[
     "GG_PERF_WINDOW",
     "GG_UPDATE_ENDPOINT",
     "GG_UPDATE_PUBKEY",
+    "GG_UPDATE_COUNT_ENDPOINT",
     "GIT_CONFIG_GLOBAL",
     "GIT_CONFIG_NOSYSTEM",
     "SHELL",
@@ -82,6 +86,35 @@ fn test_source(identifier: &str, endpoint: Option<&str>, pubkey: Option<&str>) -
         "dangerousInsecureTransportProtocol": true,
         "requireSignedVersion": true,
     }))
+}
+
+/// `endpoint` as a local counting source: plain HTTP on 127.0.0.1, under the perf build's
+/// identifier, and only with a test source (`with_source`).
+fn test_count_source(
+    identifier: &str,
+    endpoint: Option<&str>,
+    with_source: bool,
+) -> Option<tauri::Url> {
+    let url = tauri::Url::parse(endpoint?).ok()?;
+    (with_source
+        && identifier == PERF_IDENTIFIER
+        && url.scheme() == "http"
+        && url.host_str() == Some("127.0.0.1"))
+    .then_some(url)
+}
+
+/// The local counting source given in the environment (`GG_UPDATE_COUNT_ENDPOINT`), if the
+/// perf build has a test source (`with_source`, what [`apply`] said); else none.
+pub fn count_endpoint<R: tauri::Runtime>(
+    context: &tauri::Context<R>,
+    with_source: bool,
+) -> Option<tauri::Url> {
+    let endpoint = std::env::var("GG_UPDATE_COUNT_ENDPOINT").ok();
+    test_count_source(
+        &context.config().identifier,
+        endpoint.as_deref(),
+        with_source,
+    )
 }
 
 /// Points the updater at the test source given in the environment; whether there is one
@@ -155,6 +188,34 @@ mod tests {
                 test_source(id, endpoint, key),
                 None,
                 "{id} {endpoint:?} {key:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_local_counting_source_only_with_a_test_source_on_127_0_0_1() {
+        let url = "http://127.0.0.1:8124/update/{{target}}/{{arch}}/{{current_version}}";
+        assert_eq!(
+            test_count_source(PERF_IDENTIFIER, Some(url), true)
+                .map(|u| u.host_str().map(str::to_owned)),
+            Some(Some("127.0.0.1".to_owned()))
+        );
+        for (id, endpoint, with) in [
+            (PERF_IDENTIFIER, Some(url), false),
+            ("com.shakirul.gg", Some(url), true),
+            (PERF_IDENTIFIER, None, true),
+            (
+                PERF_IDENTIFIER,
+                Some("https://gg.shakirul.com/update/x"),
+                true,
+            ),
+            (PERF_IDENTIFIER, Some("http://localhost:8124/u"), true),
+            (PERF_IDENTIFIER, Some("not a url"), true),
+        ] {
+            assert_eq!(
+                test_count_source(id, endpoint, with),
+                None,
+                "{id} {endpoint:?} {with}"
             );
         }
     }

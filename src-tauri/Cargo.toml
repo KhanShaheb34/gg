@@ -32,5 +32,7 @@ tokio = { version = "1", features = ["sync"] }
 tauri-plugin-updater = "~2.14.1"
 
 [dev-dependencies]
+# A mock app for update.rs's tests, which run the updater plugin against servers on 127.0.0.1.
+tauri = { version = "2", features = ["test"] }
 # A minisign error for the updater's error mapping test (the plugin verifies with it).
 minisign-verify = "0.3"

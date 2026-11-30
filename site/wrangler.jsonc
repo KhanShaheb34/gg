@@ -1,12 +1,22 @@
-// gg.shakirul.com: a static site served from Workers static assets (no Worker script).
+// gg.shakirul.com: a static site served from Workers static assets, and one small Worker
+// script (worker/index.ts) that counts gg's update checks under /update/ and redirects each
+// to GitHub's latest.json. The script runs first for /update/* only; every other request is
+// served from public/ as before (and a path no file matches is handed back to the files,
+// for the 404 page).
 // Docs: https://developers.cloudflare.com/workers/static-assets/
 {
   "name": "gg-site",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
   "assets": {
     "directory": "./public",
+    "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
-    "not_found_handling": "404-page"
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/update/*"]
   },
+  // Workers Analytics Engine: one data point per counted check (see worker/index.ts for what
+  // it holds). The dataset is made by the first write.
+  "analytics_engine_datasets": [{ "binding": "CHECKS", "dataset": "gg_update_checks" }],
   "routes": [{ "pattern": "gg.shakirul.com", "custom_domain": true }]
 }

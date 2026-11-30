@@ -36,7 +36,8 @@ gg runs git on repositories that may come from anyone, so these matter most:
   or the allowed origins.
 - **Updates.** Any way to make gg install something that is not a release signed with gg's
   key, an older release, or to make it fetch updates from anywhere but the release on
-  GitHub (see below).
+  GitHub (see below; the counting source on gg.shakirul.com only redirects there), or to
+  make a counted check send or the site record more than is listed below.
 - **Cloning.** The link typed or pasted in the Clone dialog is untrusted: gg refuses one that
   starts with `-`, names a `transport::` (`ext::` runs a command), a local path or `file://`,
   or carries a password, hands the rest to git after `--` with only the https, http, ssh and
@@ -154,9 +155,19 @@ access to it):
 - **Never older.** Only a strictly newer version is offered: never the same one, an older
   one or a pre-release.
 - **Private.** The check asks GitHub for a small file describing the latest release (GitHub
-  answers through a redirect to its file host). It carries nothing about the user, what is on
-  their machine or their repositories beyond what any web request does (the IP address, and a
-  user agent naming the updater), and can be turned off in Settings → About.
+  answers through a redirect to its file host). It carries nothing about the user's
+  repositories; like any web request it shows the IP address and a user agent naming the
+  updater. It can be turned off in Settings → About.
+- **Counted, anonymously.** With "Count this copy in anonymous usage numbers" on (the
+  default), a check first asks `https://gg.shakirul.com/update/<system>/<processor>/<version>`
+  with `d=` and `m=` (0 or 1: the copy's first counted check of its local day, and of the
+  month), a constant URL compiled into the app (`COUNT_ENDPOINT`). The site's Worker
+  (`site/worker/`) answers every such request with a redirect to the `latest.json` above, so
+  the file and its signature check are the same either way; it records a request only when
+  every part is on its allowlist, and then only those values and the country Cloudflare gives
+  it, never the IP address, the user agent or another header. No identifier exists. gg keeps
+  only the date of its last counted check. If the site fails or does not answer within 10
+  seconds, the check asks GitHub directly. Off, nothing is sent to gg.shakirul.com.
 
 ## Out of scope
 

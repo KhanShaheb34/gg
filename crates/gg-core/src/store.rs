@@ -51,6 +51,7 @@ pub struct SettingsPatch {
     pub worktree_pattern: Option<String>,
     pub date_format: Option<DateFormat>,
     pub check_for_updates: Option<bool>,
+    pub count_usage: Option<bool>,
     pub open_pr_tab_after_push: Option<bool>,
     pub ai_tool: Option<AiToolChoice>,
     /// Each tool's model to set (tool id → model; `""` runs the tool's own default); `null`
@@ -100,6 +101,10 @@ struct StoreData {
     settings: Settings,
     /// By the repository's main worktree path, as recents store it.
     repo_prefs: BTreeMap<String, RepoPrefs>,
+    /// The local day (`YYYY-MM-DD`) of the last update check gg.shakirul.com counted: all
+    /// gg keeps for its usage numbers (see [`crate::update::Count`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_counted_check: Option<String>,
 }
 
 /// Recents, session and settings, persisted in `<config_dir>/state.json`.
@@ -241,6 +246,26 @@ impl Store {
     /// The settings file, `<config_dir>/state.json` (it may not exist yet).
     pub fn file(&self) -> PathBuf {
         self.dir.join(FILE_NAME)
+    }
+
+    /// The local day (`YYYY-MM-DD`) of the last update check that was counted, if any.
+    pub fn last_counted_check(&self) -> Option<String> {
+        self.lock().last_counted_check.clone()
+    }
+
+    /// Remembers `day` (`YYYY-MM-DD`, local) as the day of the last counted update check.
+    /// `BadRequest` for anything that is not such a day.
+    pub fn set_last_counted_check(&self, day: &str) -> Result<()> {
+        if !crate::update::is_day(day) {
+            return Err(CoreError::new(
+                ErrorCode::BadRequest,
+                format!("Not a day: {day}"),
+            ));
+        }
+        self.change(|data| {
+            data.last_counted_check = Some(day.to_owned());
+            Ok(())
+        })
     }
 
     /// Puts every setting back to its default ("Reset to defaults"); returns them. Recents,
@@ -439,6 +464,9 @@ impl Store {
             if let Some(check) = patch.check_for_updates {
                 data.settings.check_for_updates = check;
             }
+            if let Some(count) = patch.count_usage {
+                data.settings.count_usage = count;
+            }
             if let Some(open) = patch.open_pr_tab_after_push {
                 data.settings.open_pr_tab_after_push = open;
             }
@@ -629,6 +657,7 @@ impl StoreData {
                 date_format: field(settings, "dateFormat").unwrap_or(defaults.date_format),
                 check_for_updates: field(settings, "checkForUpdates")
                     .unwrap_or(defaults.check_for_updates),
+                count_usage: field(settings, "countUsage").unwrap_or(defaults.count_usage),
                 open_pr_tab_after_push: field(settings, "openPrTabAfterPush")
                     .unwrap_or(defaults.open_pr_tab_after_push),
                 ai_tool: field(settings, "aiTool").unwrap_or(defaults.ai_tool),
@@ -640,6 +669,8 @@ impl StoreData {
                 diff_wrap: field(settings, "diffWrap").unwrap_or(defaults.diff_wrap),
             },
             repo_prefs,
+            last_counted_check: field::<String>(&top, "lastCountedCheck")
+                .filter(|day| crate::update::is_day(day)),
         })
     }
 
@@ -687,6 +718,7 @@ impl StoreData {
                     "worktreePattern",
                     "dateFormat",
                     "checkForUpdates",
+                    "countUsage",
                     "openPrTabAfterPush",
                     "aiTool",
                     "aiModels",
@@ -698,6 +730,7 @@ impl StoreData {
                 ],
             )
             || lost_prefs
+            || differs(top, &known, "lastCountedCheck")
     }
 
     /// `top` with this data's fields written over it: keys this version does not know, at
@@ -1627,6 +1660,66 @@ mod tests {
             .update_settings(patch(serde_json::json!({ "checkForUpdates": false })))
             .unwrap();
         assert!(store.restore_default_settings().unwrap().check_for_updates);
+    }
+
+    /// Counting the update checks: on by default (a settings file from before the setting
+    /// reads as on), off kept across a reload, a value that is not a boolean read as on, and
+    /// reset to defaults turns it on. The day of the last counted check is kept apart from
+    /// the settings: a reset leaves it, and a value that is not a day is not read.
+    #[test]
+    fn counting_is_on_by_default_and_the_last_counted_day_is_kept() {
+        let config = tempfile::tempdir().unwrap();
+        let store = Store::load(config.path());
+        assert!(store.settings().count_usage);
+        assert_eq!(store.last_counted_check(), None);
+        let s = store
+            .update_settings(patch(serde_json::json!({ "countUsage": false })))
+            .unwrap();
+        assert!(!s.count_usage);
+        assert!(
+            s.check_for_updates,
+            "the update checks are their own setting"
+        );
+        assert!(!Store::load(config.path()).settings().count_usage);
+        assert!(
+            serde_json::from_value::<SettingsPatch>(serde_json::json!({"countUsage": 1})).is_err()
+        );
+
+        store.set_last_counted_check("2026-12-01").unwrap();
+        assert_eq!(store.last_counted_check().as_deref(), Some("2026-12-01"));
+        assert_eq!(
+            store.set_last_counted_check("2026-13-01").unwrap_err().code,
+            ErrorCode::BadRequest
+        );
+        let file: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(config.path().join("state.json")).unwrap())
+                .unwrap();
+        assert_eq!(file["lastCountedCheck"], "2026-12-01");
+        assert_eq!(file["settings"]["countUsage"], false);
+        let reloaded = Store::load(config.path());
+        assert_eq!(reloaded.last_counted_check().as_deref(), Some("2026-12-01"));
+        // Reset to defaults: counting on again, the day kept.
+        assert!(reloaded.restore_default_settings().unwrap().count_usage);
+        assert_eq!(reloaded.last_counted_check().as_deref(), Some("2026-12-01"));
+
+        // A file from before the setting; then values that cannot be read.
+        fs::write(
+            config.path().join("state.json"),
+            r#"{"settings": {"checkForUpdates": false}}"#,
+        )
+        .unwrap();
+        let old = Store::load(config.path());
+        assert!(old.settings().count_usage);
+        assert!(!old.settings().check_for_updates);
+        assert_eq!(old.last_counted_check(), None);
+        fs::write(
+            config.path().join("state.json"),
+            r#"{"settings": {"countUsage": "no"}, "lastCountedCheck": "yesterday"}"#,
+        )
+        .unwrap();
+        let edited = Store::load(config.path());
+        assert!(edited.settings().count_usage);
+        assert_eq!(edited.last_counted_check(), None);
     }
 
     /// "Generate with AI": the tool, each tool's model, the two prompt templates and the

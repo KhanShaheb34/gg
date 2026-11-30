@@ -9,7 +9,7 @@ use std::time::Duration;
 use gg_core::error::ErrorCode;
 use gg_core::testutil::{RecordingSink, TestRepo};
 use gg_core::update::{
-    Blocker, BoxFuture, Offer, Progress, UpdateBackend, UpdateFailure, is_newer,
+    Blocker, BoxFuture, Checked, Count, Offer, Progress, UpdateBackend, UpdateFailure, is_newer,
 };
 use gg_core::{Core, CoreError};
 use serde_json::{Value, json};
@@ -27,6 +27,10 @@ struct Fake {
     installs: AtomicUsize,
     /// When set, an install waits for a message, then answers with it (`true`: it worked).
     install_gate: Mutex<Option<std::sync::mpsc::Receiver<bool>>>,
+    /// The flags each check was given, oldest first.
+    counts: Mutex<Vec<Option<Count>>>,
+    /// The counting source does not answer (each check falls back, uncounted).
+    count_down: std::sync::atomic::AtomicBool,
 }
 
 impl UpdateBackend for Fake {
@@ -36,15 +40,17 @@ impl UpdateBackend for Fake {
     fn blocker(&self) -> Option<Blocker> {
         self.blocker.lock().unwrap().clone()
     }
-    fn check(&self) -> BoxFuture<'_, Result<Option<Offer>, UpdateFailure>> {
+    fn check(&self, count: Option<Count>) -> BoxFuture<'_, Result<Checked, UpdateFailure>> {
         self.checks.fetch_add(1, Ordering::SeqCst);
+        self.counts.lock().unwrap().push(count);
         let offer = self
             .offer
             .lock()
             .unwrap()
             .clone()
             .map(|version| Offer { version });
-        Box::pin(async move { Ok(offer) })
+        let counted = count.is_some() && !self.count_down.load(Ordering::SeqCst);
+        Box::pin(async move { Ok(Checked { offer, counted }) })
     }
     fn download<'a>(
         &'a self,
@@ -197,6 +203,128 @@ async fn automatic_checks_follow_the_setting() {
     // Back to the defaults: on.
     let settings = h.call("restore_default_settings", json!({})).await;
     assert_eq!(settings["checkForUpdates"], true);
+}
+
+/// Waits until `fake` has been asked `n` checks and the last one has ended.
+async fn checked(h: &H, fake: &Fake, n: usize) {
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while fake.checks.load(Ordering::SeqCst) < n
+        || h.call("update_status", json!({})).await["state"] == "checking"
+    {
+        assert!(tokio::time::Instant::now() < deadline, "no check {n}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Counting the checks: on by default, with the first-of-the-day and first-of-the-month
+/// flags; turned off in Settings, the next check (no restart) carries none, and the setting
+/// and the day of the last counted check are kept for the next start, which goes on from
+/// that day. Nothing else is written.
+#[tokio::test]
+async fn counting_follows_its_setting_at_once_and_is_kept() {
+    let config = tempfile::tempdir().unwrap();
+    let start = |fake: Arc<Fake>| {
+        let dir = config.path().to_path_buf();
+        async move {
+            let sink = Arc::new(RecordingSink::default());
+            let core = Core::new(dir, None, sink.clone()).await.unwrap();
+            core.set_update_today(Arc::new(|| {
+                chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()
+            }));
+            core.set_update_backend(fake);
+            H {
+                core,
+                sink,
+                _config: tempfile::tempdir().unwrap(),
+            }
+        }
+    };
+    let flags = |day, month| Some(Count { day, month });
+    let stored = || -> Value {
+        serde_json::from_str(&std::fs::read_to_string(config.path().join("state.json")).unwrap())
+            .unwrap()
+    };
+
+    let fake = Arc::new(Fake::default());
+    let h = start(fake.clone()).await;
+    assert!(h.core.update_checks_counted());
+    assert_eq!(
+        h.call("get_app_state", json!({})).await["settings"]["countUsage"],
+        true
+    );
+    h.call("check_for_updates", json!({})).await;
+    checked(&h, &fake, 1).await;
+    assert_eq!(stored()["lastCountedCheck"], "2026-12-01");
+    h.call("check_for_updates", json!({})).await;
+    checked(&h, &fake, 2).await;
+    let settings = h
+        .call("update_settings", json!({"patch": {"countUsage": false}}))
+        .await;
+    assert_eq!(settings["countUsage"], false);
+    assert!(!h.core.update_checks_counted());
+    h.call("check_for_updates", json!({})).await;
+    checked(&h, &fake, 3).await;
+    assert_eq!(
+        *fake.counts.lock().unwrap(),
+        [flags(true, true), flags(false, false), None]
+    );
+    assert_eq!(stored()["settings"]["countUsage"], false);
+    drop(h);
+
+    // The next start: still off; turned on, the day remembered goes on.
+    let fake = Arc::new(Fake::default());
+    let h = start(fake.clone()).await;
+    assert!(!h.core.update_checks_counted());
+    h.call("check_for_updates", json!({})).await;
+    checked(&h, &fake, 1).await;
+    h.call("update_settings", json!({"patch": {"countUsage": true}}))
+        .await;
+    h.call("check_for_updates", json!({})).await;
+    checked(&h, &fake, 2).await;
+    assert_eq!(*fake.counts.lock().unwrap(), [None, flags(false, false)]);
+    // Back to the defaults: on.
+    h.call("update_settings", json!({"patch": {"countUsage": false}}))
+        .await;
+    let settings = h.call("restore_default_settings", json!({})).await;
+    assert_eq!(settings["countUsage"], true);
+    assert!(h.core.update_checks_counted());
+    // What the file holds for it: the setting and the day, nothing that names this copy.
+    let file = stored();
+    let keys: Vec<&String> = file.as_object().unwrap().keys().collect();
+    assert!(
+        keys.iter().all(|k| [
+            "recents",
+            "session",
+            "settings",
+            "repoPrefs",
+            "lastCountedCheck"
+        ]
+        .contains(&k.as_str())),
+        "{keys:?}"
+    );
+    assert_eq!(file["lastCountedCheck"], "2026-12-01");
+}
+
+/// The counting source not answering leaves the day unremembered: the next check says it
+/// is the day's first again.
+#[tokio::test]
+async fn a_check_the_counting_source_did_not_answer_is_not_remembered() {
+    let fake = Arc::new(Fake::default());
+    fake.count_down.store(true, Ordering::SeqCst);
+    let h = harness(Some(fake.clone())).await;
+    h.call("check_for_updates", json!({})).await;
+    checked(&h, &fake, 1).await;
+    fake.count_down.store(false, Ordering::SeqCst);
+    h.call("check_for_updates", json!({})).await;
+    checked(&h, &fake, 2).await;
+    h.call("check_for_updates", json!({})).await;
+    checked(&h, &fake, 3).await;
+    let counts = fake.counts.lock().unwrap().clone();
+    assert!(
+        counts[0].unwrap().day && counts[1].unwrap().day,
+        "{counts:?}"
+    );
+    assert!(!counts[2].unwrap().day, "{counts:?}");
 }
 
 /// Restarting to update waits for git: refused, with the repository named, while an

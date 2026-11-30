@@ -13,7 +13,9 @@
 //! - `version`: the running version; missing: gg-core's.
 //!
 //! Every restart asked for is appended to `<dir>/restarts` (one line: the version), and
-//! nothing restarts.
+//! nothing restarts. Every check is appended to `<dir>/checks`, one line each: the counting
+//! flags it was given (`d=1&m=0`), or `none` when it was not counted (the setting is off);
+//! a check given flags counts as counted.
 
 use std::fs;
 use std::io::Write as _;
@@ -21,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gg_core::update::{
-    Blocker, BoxFuture, FailureKind, Offer, Progress, UpdateBackend, UpdateFailure,
+    Blocker, BoxFuture, Checked, Count, FailureKind, Offer, Progress, UpdateBackend, UpdateFailure,
 };
 use serde::Deserialize;
 
@@ -96,16 +98,29 @@ impl UpdateBackend for FakeUpdates {
         parse_blocker(&fs::read_to_string(self.dir.join("blocker")).ok()?)
     }
 
-    fn check(&self) -> BoxFuture<'_, Result<Option<Offer>, UpdateFailure>> {
+    fn check(&self, count: Option<Count>) -> BoxFuture<'_, Result<Checked, UpdateFailure>> {
+        let line = count.map_or_else(|| "none".to_owned(), Count::query);
+        let recorded = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.join("checks"))
+            .and_then(|mut file| writeln!(file, "{line}"));
         let answer = self.answer("check.json");
+        let counted = count.is_some() && recorded.is_ok();
         Box::pin(async move {
             let Some(answer) = answer else {
-                return Ok(None);
+                return Ok(Checked {
+                    offer: None,
+                    counted,
+                });
             };
             if let Some(failure) = Self::failure(&answer) {
                 return Err(failure);
             }
-            Ok(answer.offer.map(|version| Offer { version }))
+            Ok(Checked {
+                offer: answer.offer.map(|version| Offer { version }),
+                counted,
+            })
         })
     }
 
@@ -159,13 +174,24 @@ mod tests {
     async fn it_answers_from_its_files() {
         let dir = tempfile::tempdir().unwrap();
         let fake = FakeUpdates::new(dir.path().to_path_buf());
-        assert_eq!(fake.check().await, Ok(None));
+        assert_eq!(fake.check(None).await, Ok(Checked::default()));
         fs::write(dir.path().join("check.json"), r#"{"offer": "9.0.0"}"#).unwrap();
+        let count = Count {
+            day: true,
+            month: false,
+        };
         assert_eq!(
-            fake.check().await,
-            Ok(Some(Offer {
-                version: "9.0.0".into()
-            }))
+            fake.check(Some(count)).await,
+            Ok(Checked {
+                offer: Some(Offer {
+                    version: "9.0.0".into()
+                }),
+                counted: true
+            })
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("checks")).unwrap(),
+            "none\nd=1&m=0\n"
         );
         fs::write(
             dir.path().join("check.json"),
@@ -173,7 +199,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            fake.check().await,
+            fake.check(None).await,
             Err(UpdateFailure::new(FailureKind::Offline, "no route"))
         );
         let mut seen = Vec::new();

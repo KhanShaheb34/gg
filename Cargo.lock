@@ -1374,6 +1374,7 @@ dependencies = [
 name = "gg-core"
 version = "0.6.0"
 dependencies = [
+ "chrono",
  "dunce",
  "gg-core",
  "libc",

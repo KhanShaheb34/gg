@@ -1,0 +1,378 @@
+//! One diff's colours: its language, each side's content (only when it is not coloured
+//! already), each side coloured whole from its first line, then each of the diff's lines given
+//! its side's tokens: an added or context line the new file's, a removed line the old file's.
+//! A line whose text is not the file's line by its number (the file changed since the diff was
+//! read) stays plain. A pull request's file has no content: each hunk is coloured on its own,
+//! from its first line.
+
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
+
+use syntect::parsing::SyntaxReference;
+
+use super::cache::{self, Content};
+use super::engine::{Align, Run, colour_file, colour_old};
+use super::{Budget, Stopped, detect, lines_of};
+use crate::dto::{DiffHunk, DiffLineKind};
+
+/// Reads a side's content (`None`: it could not be read, or it is past the caps).
+pub(crate) type Read = Box<dyn FnOnce() -> Option<Vec<u8>> + Send>;
+
+/// One side of a diff: its blob's id when it is one (then a side coloured before is not read
+/// again), and how to read it.
+pub(crate) struct Side {
+    pub blob: Option<String>,
+    pub read: Read,
+}
+
+/// What to colour.
+pub(crate) struct Job {
+    /// The file's path (its language by its name).
+    pub path: String,
+    pub hunks: Vec<DiffHunk>,
+    /// Its sides: none for a pull request's file (its hunks are coloured alone).
+    pub old: Option<Side>,
+    pub new: Option<Side>,
+    /// A pull request's file.
+    pub alone: bool,
+}
+
+/// Each of the diff's lines' tokens, hunk by hunk ("" for a plain one, a note).
+pub type Colours = Vec<String>;
+
+/// A side as read: its lines (`None` past the caps), and what it is in the cache.
+struct Text {
+    content: Content,
+    lines: Option<Vec<String>>,
+}
+
+/// A side not read yet, or read already.
+enum Either {
+    Side(Side),
+    Read(Option<Text>),
+}
+
+impl Either {
+    /// Its blob's id, when it is one.
+    fn blob(&self) -> Option<Content> {
+        match self {
+            Either::Side(s) => s.blob.clone().map(Content::Blob),
+            Either::Read(_) => None,
+        }
+    }
+
+    /// Read now if it was not.
+    fn read(self) -> Option<Text> {
+        match self {
+            Either::Side(side) => {
+                let bytes = (side.read)()?;
+                let content = match side.blob {
+                    Some(id) => Content::Blob(id),
+                    None => Content::of_bytes(&bytes),
+                };
+                Some(Text {
+                    content,
+                    lines: lines_of(&bytes),
+                })
+            }
+            Either::Read(t) => t,
+        }
+    }
+}
+
+/// The colours of `job` (see the module comment), within `budget`, on up to `threads`.
+pub(crate) fn colour(job: Job, threads: usize, budget: Budget<'_>) -> Result<Colours, Stopped> {
+    if job.alone {
+        return colour_alone(&job.path, &job.hunks, budget);
+    }
+    let Job {
+        path,
+        hunks,
+        old,
+        new,
+        ..
+    } = job;
+    let (old, new) = (old.map(Either::Side), new.map(Either::Side));
+    if let Some(syntax) = detect(&path, None) {
+        return colour_known(syntax, &hunks, old, new, threads, budget);
+    }
+    // A script without an extension: its first line (#!) may say. The new side is read for
+    // it, else the old.
+    let name = path.rsplit('/').next().unwrap_or(&path);
+    if name.trim_start_matches('.').contains('.') {
+        return Err(Stopped::Plain);
+    }
+    let (old, new) = match new {
+        Some(n) => (old, Some(Either::Read(n.read()))),
+        None => (old.map(|o| Either::Read(o.read())), None),
+    };
+    let first = match (&new, &old) {
+        (Some(Either::Read(Some(t))), _) | (None, Some(Either::Read(Some(t)))) => {
+            t.lines.as_ref().and_then(|l| l.first().cloned())
+        }
+        _ => None,
+    };
+    let syntax = first
+        .and_then(|f| detect(&path, Some(&f)))
+        .ok_or(Stopped::Plain)?;
+    colour_known(syntax, &hunks, old, new, threads, budget)
+}
+
+/// Lines by number (from 1) of `lines` that are of `kind`, on `side`'s numbers.
+fn needed(hunks: &[DiffHunk], old: bool) -> BTreeSet<usize> {
+    hunks
+        .iter()
+        .flat_map(|h| &h.lines)
+        .filter_map(|l| match (l.kind, old) {
+            (DiffLineKind::Del, true) => l.old,
+            (DiffLineKind::Add | DiffLineKind::Context, false) => l.new,
+            _ => None,
+        })
+        .map(|n| n as usize)
+        .collect()
+}
+
+/// What each old line up to `upto` is to the new file, from the hunks (lines between them
+/// are the same lines, moved by what the hunks before added and removed).
+pub(crate) fn align_of(hunks: &[DiffHunk], upto: usize) -> Vec<Align> {
+    let mut out: Vec<Align> = Vec::with_capacity(upto);
+    let mut delta: isize = 0;
+    let fill = |out: &mut Vec<Align>, to: usize, delta: isize| {
+        while out.len() + 1 < to && out.len() < upto {
+            let l = out.len() + 1;
+            let m = l as isize + delta;
+            out.push(if m >= 1 {
+                Align::Same(m as usize)
+            } else {
+                Align::Removed
+            });
+        }
+    };
+    for line in hunks.iter().flat_map(|h| &h.lines) {
+        match (line.kind, line.old, line.new) {
+            (DiffLineKind::Context, Some(o), Some(n)) => {
+                let o = o as usize;
+                fill(&mut out, o, delta);
+                if out.len() + 1 == o && out.len() < upto {
+                    out.push(Align::Same(n as usize));
+                }
+                delta = n as isize - o as isize;
+            }
+            (DiffLineKind::Del, Some(o), _) => {
+                let o = o as usize;
+                fill(&mut out, o, delta);
+                if out.len() + 1 == o && out.len() < upto {
+                    out.push(Align::Removed);
+                }
+                delta -= 1;
+            }
+            (DiffLineKind::Add, _, Some(_)) => delta += 1,
+            _ => {}
+        }
+        if out.len() >= upto {
+            break;
+        }
+    }
+    fill(&mut out, upto + 1, delta);
+    out
+}
+
+/// The new line each old line of `align` up to the last needed is the same as, at most: how
+/// far the new side must be coloured for the old one to use it.
+fn new_reach(align: &[Align]) -> usize {
+    align
+        .iter()
+        .filter_map(|a| match a {
+            Align::Same(m) => Some(*m),
+            Align::Removed => None,
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Whether `hit` has every line of `need` coloured.
+fn has_all(hit: &cache::Lines, need: &BTreeSet<usize>) -> bool {
+    need.iter()
+        .all(|&n| hit.get(n - 1).is_some_and(Option::is_some))
+}
+
+/// The cached lines of `side` (a blob) when they hold every line of `need`.
+fn cached(
+    side: &Option<Either>,
+    name: &'static str,
+    need: &BTreeSet<usize>,
+) -> Option<Arc<cache::Lines>> {
+    let content = side.as_ref()?.blob()?;
+    cache::with(|c| c.get(&content, name)).filter(|hit| has_all(hit, need))
+}
+
+fn colour_known(
+    syntax: &'static SyntaxReference,
+    hunks: &[DiffHunk],
+    old: Option<Either>,
+    new: Option<Either>,
+    threads: usize,
+    budget: Budget<'_>,
+) -> Result<Colours, Stopped> {
+    let name: &'static str = &syntax.name;
+    let need_new = needed(hunks, false);
+    let need_old = needed(hunks, true);
+    let last_old = need_old.last().copied().unwrap_or(0);
+    let align = align_of(hunks, last_old);
+
+    // Each side from the cache when it has every line needed.
+    let mut new_tokens = cached(&new, name, &need_new);
+    let old_tokens = if need_old.is_empty() {
+        None
+    } else {
+        cached(&old, name, &need_old)
+    };
+    let old_wanted = !need_old.is_empty() && old_tokens.is_none() && old.is_some();
+
+    // The new side is coloured when it is not in the cache, or when the old side leans on it.
+    let mut new_lines: Option<Vec<String>> = None;
+    let mut new_run: Option<Run> = None;
+    if (new_tokens.is_none() || old_wanted)
+        && let Some(text) = new.and_then(Either::read)
+        && let Some(lines) = text.lines
+    {
+        let upto = need_new
+            .last()
+            .copied()
+            .unwrap_or(0)
+            .max(new_reach(&align))
+            .min(lines.len());
+        let run = colour_file(syntax, &lines, upto, threads, budget)?;
+        let kept: cache::Lines = run.tokens.iter().cloned().map(Some).collect();
+        cache::with(|c| c.put(text.content, name, kept.clone()));
+        new_tokens = Some(Arc::new(kept));
+        new_run = Some(run);
+        new_lines = Some(lines);
+    }
+
+    // The old side: its removed lines, leaning on the new side's work.
+    let mut old_lines: Option<Vec<String>> = None;
+    let mut old_found: Option<HashMap<usize, Box<str>>> = None;
+    if old_wanted
+        && let Some(text) = old.and_then(Either::read)
+        && let Some(lines) = text.lines
+    {
+        let found = match &new_run {
+            Some(run) => colour_old(syntax, &lines, &align, run, &need_old, budget)?,
+            None => {
+                // No new side to lean on (a deleted file): the old side on its own.
+                let run = colour_file(syntax, &lines, last_old, threads, budget)?;
+                need_old
+                    .iter()
+                    .filter_map(|&n| run.tokens.get(n - 1).map(|t| (n, t.clone())))
+                    .collect()
+            }
+        };
+        let mut kept: cache::Lines = vec![None; last_old.min(lines.len())];
+        for (&n, t) in &found {
+            if let Some(slot) = kept.get_mut(n - 1) {
+                *slot = Some(t.clone());
+            }
+        }
+        cache::with(|c| c.put(text.content, name, kept));
+        old_found = Some(found);
+        old_lines = Some(lines);
+    }
+
+    // Each diff line its side's tokens, when its text is the file's line.
+    let token_of = |tokens: &Option<Arc<cache::Lines>>, n: usize| -> Option<String> {
+        tokens
+            .as_ref()
+            .and_then(|t| t.get(n - 1).cloned().flatten())
+            .map(String::from)
+    };
+    let mut out = Vec::new();
+    for line in hunks.iter().flat_map(|h| &h.lines) {
+        let tokens = match (line.kind, line.old, line.new) {
+            (DiffLineKind::Add | DiffLineKind::Context, _, Some(n)) => {
+                let n = n as usize;
+                let same = new_lines
+                    .as_ref()
+                    .is_none_or(|l| l.get(n - 1).is_some_and(|t| *t == line.text));
+                if same { token_of(&new_tokens, n) } else { None }
+            }
+            (DiffLineKind::Del, Some(o), _) => {
+                let o = o as usize;
+                let same = old_lines
+                    .as_ref()
+                    .is_none_or(|l| l.get(o - 1).is_some_and(|t| *t == line.text));
+                if !same {
+                    None
+                } else if let Some(found) = &old_found {
+                    found.get(&o).map(|t| String::from(&**t))
+                } else {
+                    token_of(&old_tokens, o)
+                }
+            }
+            _ => None,
+        };
+        out.push(tokens.unwrap_or_default());
+    }
+    Ok(out)
+}
+
+/// A pull request's file: each hunk coloured on its own from its first line (its old lines,
+/// the context and removed ones, and its new lines, the context and added ones), as if it
+/// were a file of its own. A hunk that starts inside a comment or a string is coloured wrong
+/// at its top: GitHub gives nothing above it.
+fn colour_alone(path: &str, hunks: &[DiffHunk], budget: Budget<'_>) -> Result<Colours, Stopped> {
+    let syntax = detect(path, None).ok_or(Stopped::Plain)?;
+    let mut out = Vec::new();
+    for h in hunks {
+        // The hunk with its own numbers, from 1 on each side.
+        let mut local = h.clone();
+        let (mut o, mut n) = (0u32, 0u32);
+        let mut old_lines = Vec::new();
+        let mut new_lines = Vec::new();
+        for l in &mut local.lines {
+            match l.kind {
+                DiffLineKind::Context => {
+                    o += 1;
+                    n += 1;
+                    l.old = Some(o);
+                    l.new = Some(n);
+                    old_lines.push(l.text.clone());
+                    new_lines.push(l.text.clone());
+                }
+                DiffLineKind::Del => {
+                    o += 1;
+                    l.old = Some(o);
+                    l.new = None;
+                    old_lines.push(l.text.clone());
+                }
+                DiffLineKind::Add => {
+                    n += 1;
+                    l.old = None;
+                    l.new = Some(n);
+                    new_lines.push(l.text.clone());
+                }
+                DiffLineKind::Note => {}
+            }
+        }
+        local.old_start = 1;
+        local.new_start = 1;
+        let hunks = [local];
+        let need_old = needed(&hunks, true);
+        let align = align_of(&hunks, need_old.last().copied().unwrap_or(0));
+        let run = colour_file(syntax, &new_lines, new_lines.len(), 1, budget)?;
+        let old = colour_old(syntax, &old_lines, &align, &run, &need_old, budget)?;
+        for l in &hunks[0].lines {
+            let t = match (l.kind, l.old, l.new) {
+                (DiffLineKind::Add | DiffLineKind::Context, _, Some(n)) => {
+                    run.tokens.get(n as usize - 1).map(|t| String::from(&**t))
+                }
+                (DiffLineKind::Del, Some(o), _) => {
+                    old.get(&(o as usize)).map(|t| String::from(&**t))
+                }
+                _ => None,
+            };
+            out.push(t.unwrap_or_default());
+        }
+    }
+    Ok(out)
+}

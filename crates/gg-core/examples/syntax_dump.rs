@@ -1,0 +1,254 @@
+//! Writes `assets/syntaxes.bin`, the syntax definitions the diff view colours code with: the
+//! languages gg covers (and what they embed), taken from two-face (the definitions the bat
+//! project curates), with every other language dropped so the app stays small. Run it again
+//! after moving to another two-face or syntect release:
+//!
+//!   cargo run -p gg-core --example syntax_dump --features syntax-dump
+//!
+//! `--list` prints every syntax of two-face's set (name, scope, extensions) and the licence
+//! files of those kept, and writes nothing.
+//!
+//! two-face's set is already linked: each reference between contexts is a (syntax, context)
+//! pair of numbers. A subset is made by keeping some syntaxes, numbering them afresh and
+//! renumbering every reference; one to a syntax that is dropped (a Markdown fence in a language
+//! gg does not cover, say) leads to Plain Text instead, as syntect does itself for an `embed`
+//! of a syntax it does not have. Every regular expression kept is compiled once here with
+//! fancy-regex (the app's engine), so one it cannot take is found now, not in the app.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use syntect::parsing::syntax_definition::{Context, Pattern};
+use syntect::parsing::{Regex, SyntaxSet};
+
+/// The syntaxes kept, by name: the languages gg covers. What they embed or include is kept
+/// too only when listed here (a language a Markdown fence names, say, otherwise reads as
+/// plain text).
+const KEEP: &[&str] = &[
+    "Plain Text",
+    "Rust",
+    "TypeScript",
+    "TypeScriptReact",
+    "JavaScript",
+    "Regular Expressions (Javascript)",
+    "Svelte",
+    "Vue Component",
+    "JSON",
+    "YAML",
+    "TOML",
+    "Markdown",
+    "HTML",
+    "CSS",
+    "SCSS",
+    "Sass",
+    "Python",
+    "Regular Expressions (Python)",
+    "Go",
+    "Java",
+    "Kotlin",
+    "Swift",
+    "C",
+    "C++",
+    "C#",
+    "Ruby",
+    "PHP",
+    "PHP Source",
+    "Bourne Again Shell (bash)",
+    "Shell-Unix-Generic",
+    "commands-builtin-shell-bash",
+    "SQL",
+    "Dockerfile",
+    "Makefile",
+];
+
+/// syntect's `LazyContexts` (crate-private), field for field: what each syntax's
+/// `serialized_lazy_contexts` holds. The names in order, so the dump is the same each time.
+#[derive(Serialize, Deserialize)]
+struct Lazy {
+    context_ids: BTreeMap<String, Id>,
+    contexts: Vec<Context>,
+}
+
+/// syntect's `ContextId` (its fields are crate-private), field for field.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct Id {
+    syntax_index: usize,
+    context_index: usize,
+}
+
+fn main() {
+    let list = std::env::args().any(|a| a == "--list");
+    let full = two_face::syntax::extra_newlines();
+    let mut set = serde_json::to_value(&full).expect("the set serializes");
+    let syntaxes = set["syntaxes"].as_array().expect("syntaxes").clone();
+    let name_of = |s: &Value| s["name"].as_str().unwrap_or_default().to_owned();
+
+    if list {
+        for s in &syntaxes {
+            println!(
+                "{:40} {:28} {}",
+                name_of(s),
+                format!("{}", s["scope"]),
+                s["file_extensions"]
+            );
+        }
+    }
+
+    // Which syntaxes stay, and their new numbers.
+    let mut kept: Vec<usize> = Vec::new();
+    for want in KEEP {
+        let at = syntaxes
+            .iter()
+            .position(|s| name_of(s) == *want)
+            .unwrap_or_else(|| panic!("no syntax named {want:?} in two-face's set"));
+        kept.push(at);
+    }
+    kept.sort_unstable();
+    let new_index: BTreeMap<usize, usize> = kept.iter().enumerate().map(|(n, &o)| (o, n)).collect();
+
+    let lazies: Vec<Lazy> = syntaxes
+        .iter()
+        .map(|s| {
+            let bytes: Vec<u8> =
+                serde_json::from_value(s["serialized_lazy_contexts"].clone()).expect("bytes");
+            syntect::dumps::from_binary(&bytes)
+        })
+        .collect();
+    let plain_old = syntaxes
+        .iter()
+        .position(|s| name_of(s) == "Plain Text")
+        .expect("Plain Text");
+    let plain = Id {
+        syntax_index: new_index[&plain_old],
+        context_index: lazies[plain_old].context_ids["main"].context_index,
+    };
+
+    let mut dropped_refs: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut new_syntaxes = Vec::new();
+    for &old in &kept {
+        let mut syntax = syntaxes[old].clone();
+        let lazy = &lazies[old];
+        let mut contexts = Vec::with_capacity(lazy.contexts.len());
+        for context in &lazy.contexts {
+            let mut v = serde_json::to_value(context).expect("a context serializes");
+            renumber(&mut v, &new_index, plain, &mut |to| {
+                dropped_refs
+                    .entry(name_of(&syntaxes[old]))
+                    .or_default()
+                    .insert(name_of(&syntaxes[to]));
+            });
+            let context: Context = serde_json::from_value(v).expect("a context reads back");
+            check_regexes(&name_of(&syntaxes[old]), &context);
+            contexts.push(context);
+        }
+        let context_ids = lazy
+            .context_ids
+            .iter()
+            .map(|(name, id)| {
+                (
+                    name.clone(),
+                    Id {
+                        syntax_index: new_index[&id.syntax_index],
+                        context_index: id.context_index,
+                    },
+                )
+            })
+            .collect();
+        let bytes = syntect::dumps::dump_binary(&Lazy {
+            context_ids,
+            contexts,
+        });
+        syntax["serialized_lazy_contexts"] = serde_json::to_value(bytes).expect("bytes");
+        new_syntaxes.push(syntax);
+    }
+    set["syntaxes"] = Value::Array(new_syntaxes);
+    let paths: Vec<(String, usize)> =
+        serde_json::from_value(set["path_syntaxes"].clone()).expect("paths");
+    let paths: Vec<(String, usize)> = paths
+        .into_iter()
+        .filter_map(|(p, i)| new_index.get(&i).map(|&n| (p, n)))
+        .collect();
+    set["path_syntaxes"] = serde_json::to_value(paths).expect("paths");
+
+    let subset: SyntaxSet = serde_json::from_value(set).expect("the subset reads back");
+    for s in subset.syntaxes() {
+        println!("kept: {} ({:?})", s.name, s.file_extensions);
+    }
+    for (from, to) in &dropped_refs {
+        println!(
+            "{from}: references to dropped syntaxes lead to Plain Text: {}",
+            to.iter().cloned().collect::<Vec<_>>().join(", ")
+        );
+    }
+    if list {
+        for l in two_face::acknowledgement::listing().for_syntaxes() {
+            println!("licence: {} ({:?})", l.rel_path.display(), l.ty);
+        }
+        return;
+    }
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/syntaxes.bin");
+    std::fs::create_dir_all(out.parent().expect("a folder")).expect("assets/");
+    let bytes = syntect::dumps::dump_binary(&subset);
+    std::fs::write(&out, &bytes).expect("written");
+    println!("wrote {} ({} bytes)", out.display(), bytes.len());
+}
+
+/// Renumbers every context id in `v` (a context as JSON: its prototype, and each reference
+/// of its patterns): to the kept syntax's new number, or to Plain Text when its syntax is
+/// dropped (`dropped` is told which).
+fn renumber(
+    v: &mut Value,
+    new_index: &BTreeMap<usize, usize>,
+    plain: Id,
+    dropped: &mut impl FnMut(usize),
+) {
+    match v {
+        Value::Object(map) => {
+            if map.len() == 2
+                && map.contains_key("syntax_index")
+                && map.contains_key("context_index")
+            {
+                let id: Id = serde_json::from_value(Value::Object(map.clone())).expect("an id");
+                let to = match new_index.get(&id.syntax_index) {
+                    Some(&n) => Id {
+                        syntax_index: n,
+                        context_index: id.context_index,
+                    },
+                    None => {
+                        dropped(id.syntax_index);
+                        plain
+                    }
+                };
+                *v = serde_json::to_value(to).expect("an id");
+                return;
+            }
+            for (_, inner) in map.iter_mut() {
+                renumber(inner, new_index, plain, dropped);
+            }
+        }
+        Value::Array(items) => {
+            for inner in items {
+                renumber(inner, new_index, plain, dropped);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Compiles each regular expression of `context` with fancy-regex, as the app will: one that
+/// does not compile would panic there (syntect compiles them lazily and expects them to).
+/// Those that take a match's captures (`\1` filled in when pushed) are compiled once filled.
+fn check_regexes(syntax: &str, context: &Context) {
+    for p in &context.patterns {
+        if let Pattern::Match(m) = p {
+            if m.has_captures {
+                continue;
+            }
+            if let Some(e) = Regex::try_compile(m.regex.regex_str()) {
+                panic!("{syntax}: {:?} does not compile: {e}", m.regex.regex_str());
+            }
+        }
+    }
+}

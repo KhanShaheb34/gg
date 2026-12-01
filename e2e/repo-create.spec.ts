@@ -5,7 +5,7 @@
 // Where it is offered (the Pull request tab, the toolbar's Publish to GitHub, ⌘⇧↑, the
 // Repository menu's call), the dialog's keys and checks, what it does, how each failure reads,
 // Stop, an unborn branch, a repository with an origin already, and the 800×500 window.
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, type GG, openFolder, test } from "./fixtures";
@@ -269,7 +269,7 @@ test("the accounts: signed out or no gh says so, with Try again; Create waits fo
   expect(creates(gg)).toEqual([]);
 });
 
-test("made, but the push failed: it says the repository exists, keeps origin, and Retry push finishes it", async ({ gg }) => {
+test("made, but the push failed: it says the repository exists, keeps origin; Retry push can be stopped, and finishes it", async ({ gg }) => {
   const { page } = gg;
   makes(gg, "octo", "my-shop");
   // Where github.com/octo/my-shop leads is gone: the push fails.
@@ -287,6 +287,16 @@ test("made, but the push failed: it says the repository exists, keeps origin, an
   expect(remotes(gg)).toBe("origin");
 
   gg.gitAt(path.dirname(bare), "init", "-q", "--bare", "-b", "main", bare);
+  // Stop holds for the push too: a hook that takes its time, stopped part way.
+  const hook = path.join(gg.repoPath(SHOP), ".git", "hooks", "pre-push");
+  writeFileSync(hook, "#!/bin/sh\nsleep 30\n", { mode: 0o755 });
+  await primary(page).click();
+  await expect(primary(page)).toHaveText("Pushing…");
+  await dialog(page).getByRole("button", { name: "Stop" }).click();
+  await expect(failure).toContainText("Stopped");
+  await expect(primary(page)).toHaveText("Retry push");
+  expect(remotes(gg)).toBe("origin");
+  rmSync(hook);
   await primary(page).click();
   await expect(dialog(page)).toHaveCount(0);
   await expect(notice(page, "Created octo/my-shop on GitHub")).toContainText("Pushed main to origin");
@@ -305,6 +315,8 @@ test("Stop while gh works: it says GitHub may have made it, with its page to loo
   expect(await progress.locator(".spin").evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
   await expect(primary(page)).toHaveText("Creating…");
   await expect(field(page, "name")).toHaveAttribute("readonly", "");
+  // gh is at work (asked, not answered).
+  await expect.poll(() => creates(gg).length).toBe(1);
   await dialog(page).getByRole("button", { name: "Stop" }).click();
 
   const failure = field(page, "failure");

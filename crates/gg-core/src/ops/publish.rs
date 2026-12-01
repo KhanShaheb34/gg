@@ -20,11 +20,11 @@ use crate::git::refs::read_remotes;
 use crate::git::runner::{CmdKind, StdinPolicy};
 use crate::hosts::{RemoteRepo, is_plain_host};
 use crate::notice::{as_sentence, name as set_off, said};
-use crate::ops::network::{push, ref_commit, remotes};
+use crate::ops::network::{push, ref_commit, remotes, upstream};
 use crate::ops::{OpCtx, Step};
 use crate::publish::{
-    REMOTE, check_description, check_name, create_args, create_failure, is_owner, page_of,
-    remote_not_added,
+    REMOTE, check_description, check_name, create_args, create_failure, is_owner, may_have_made,
+    page_of, remote_not_added,
 };
 
 /// A `repo_create` request (see [`crate::dto::OpRequest::RepoCreate`]).
@@ -198,12 +198,31 @@ pub(crate) async fn create(ctx: &OpCtx<'_>, request: Request<'_>) -> Result<Step
                     hints: vec![open(page)],
                 });
             }
+            // gh added origin before it failed (it gave up waiting after making it): made, and
+            // only the push is left.
+            if linked(ctx).await {
+                ctx.keep_outcome_when_stopped();
+                ctx.manager.reload_prs_for_new_remote(ctx.repo).await;
+                let mut hints: Vec<OpHint> = branch.map(retry).into_iter().collect();
+                hints.push(open(page));
+                return Ok(Step::Failed {
+                    message: said(
+                        format!("Created {repo} on GitHub, but gh did not finish"),
+                        format!(
+                            "It is this repository's {} now; nothing was pushed.",
+                            set_off(REMOTE)
+                        ),
+                    ),
+                    detail: failure.detail(),
+                    hints,
+                });
+            }
             let (message, field) = create_failure(&failure, host, owner, name);
             if let Some(field) = field {
                 *ctx.about.lock().unwrap_or_else(|e| e.into_inner()) = Some(field);
             }
-            // A time-out may have made it all the same: its page, to look.
-            let hints = if failure_line(&failure).starts_with("gh did not answer within") {
+            // It may have been made all the same: its page, to look.
+            let hints = if may_have_made(&failure) {
                 vec![OpHint::OpenUrl {
                     url: page,
                     label: "Look on GitHub".to_owned(),
@@ -283,18 +302,27 @@ pub(crate) async fn create(ctx: &OpCtx<'_>, request: Request<'_>) -> Result<Step
         hints: vec![retry(branch), open(url.clone())],
     };
     Ok(match pushed {
-        Ok(Step::Done(_) | Step::DoneWith { .. }) => Step::DoneWith {
-            message: said(
-                created,
-                format!(
+        Ok(Step::Done(_) | Step::DoneWith { .. }) => {
+            // The push sets the upstream only for a branch that had none: one that tracked
+            // another remote's branch is moved to origin's, as the dialog said.
+            let note = match set_upstream(ctx, branch).await? {
+                None => format!(
                     "Pushed {} to {}, its upstream now.",
                     set_off(branch),
                     set_off(REMOTE)
                 ),
-            ),
-            detail: None,
-            hints: vec![open(url.clone())],
-        },
+                Some(why) => format!(
+                    "Pushed {} to {}; its upstream could not be set: {why}",
+                    set_off(branch),
+                    set_off(REMOTE)
+                ),
+            };
+            Step::DoneWith {
+                message: said(created, note),
+                detail: None,
+                hints: vec![open(url.clone())],
+            }
+        }
         Ok(
             Step::Failed {
                 message, detail, ..
@@ -306,6 +334,29 @@ pub(crate) async fn create(ctx: &OpCtx<'_>, request: Request<'_>) -> Result<Step
             e.detail.unwrap_or_default(),
         ),
     })
+}
+
+/// Makes `origin/<branch>` the upstream of `branch` when it is not already (a branch that
+/// tracked another remote's); why not, when git refused.
+async fn set_upstream(ctx: &OpCtx<'_>, branch: &str) -> Result<Option<String>> {
+    let target = format!("refs/heads/{branch}");
+    if upstream(ctx, branch)
+        .await?
+        .is_some_and(|u| u.remote == REMOTE && u.remote_ref == target)
+    {
+        return Ok(None);
+    }
+    let out = ctx
+        .git(&[
+            "branch",
+            &format!("--set-upstream-to={REMOTE}/{branch}"),
+            branch,
+        ])
+        .await?;
+    Ok((out.code != 0).then(|| {
+        crate::notice::telling_line(&out.stderr)
+            .unwrap_or_else(|| format!("git exited with code {}.", out.code))
+    }))
 }
 
 /// The plain line of a failure of `gh`.

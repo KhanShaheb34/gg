@@ -242,7 +242,8 @@ pub fn page_of(host: &str, owner: &str, name: &str) -> String {
 /// What `gh repo create` failing with `failure` says (a headline and the line under it, see
 /// [`said`]), and the field of the form it is about: the name when GitHub has a repository of
 /// that name already, the owner when the account may not create repositories there. Nothing
-/// was made in any of these cases but a time-out, which says so.
+/// was made in any of these cases but those [`may_have_made`] tells (gh gave up waiting, or the
+/// connection broke after the request went out), which say so.
 pub(crate) fn create_failure(
     failure: &GhFailure,
     host: &str,
@@ -307,6 +308,23 @@ pub(crate) fn create_failure(
                     Some(InputField::Owner),
                 );
             }
+            if may_have_made(failure) {
+                let headline = if message.starts_with("gh did not answer within") {
+                    "gh did not answer in time".to_owned()
+                } else {
+                    format!("{host} stopped answering")
+                };
+                return (
+                    said(
+                        headline,
+                        format!(
+                            "GitHub may have created {repo} all the same: look there before \
+                             trying again."
+                        ),
+                    ),
+                    None,
+                );
+            }
             match problem_of_text(&text) {
                 Some(InboxProblem::Offline) => {
                     return (
@@ -328,18 +346,6 @@ pub(crate) fn create_failure(
                 }
                 _ => {}
             }
-            if message.starts_with("gh did not answer within") {
-                return (
-                    said(
-                        "gh did not answer in time",
-                        format!(
-                            "GitHub may have created {repo} all the same: look there before \
-                             trying again."
-                        ),
-                    ),
-                    None,
-                );
-            }
             (
                 said(
                     "gh could not create the repository",
@@ -349,6 +355,31 @@ pub(crate) fn create_failure(
             )
         }
     }
+}
+
+/// Whether `gh repo create` failing with `failure` may have made the repository all the same:
+/// gh gave up waiting for GitHub, or the connection broke once the request could have reached
+/// it (reset, a read that timed out, the answer cut short). A connection never made (no such
+/// host, refused, no route: git's and Go's `dial tcp` errors) made nothing.
+pub(crate) fn may_have_made(failure: &GhFailure) -> bool {
+    let GhFailure::Failed { message, detail } = failure else {
+        return false;
+    };
+    if message.starts_with("gh did not answer within") {
+        return true;
+    }
+    let lower = format!("{message}\n{detail}").to_lowercase();
+    if lower.contains("dial tcp") {
+        return false;
+    }
+    [
+        "connection reset",
+        "i/o timeout",
+        "unexpected eof",
+        "broken pipe",
+    ]
+    .iter()
+    .any(|w| lower.contains(w))
 }
 
 /// Whether `gh repo create`'s output says it made the repository but could not add it as a
@@ -554,6 +585,23 @@ mod tests {
         assert!(m.starts_with("github.com's rate limit was reached."), "{m}");
         let (m, _) = say(&failed("gh did not answer within 60 s."));
         assert!(m.contains("may have created acme/cat"), "{m}");
+        // The connection broke after the request went out: maybe made.
+        let reset = failed(
+            "Post \"https://api.github.com/graphql\": read tcp 10.0.0.2:5->1.2.3.4:443: read: connection reset by peer",
+        );
+        assert!(may_have_made(&reset));
+        let (m, _) = say(&reset);
+        assert_eq!(
+            m,
+            "github.com stopped answering. GitHub may have created acme/cat all the same: look there before trying again."
+        );
+        // Never connected: nothing made.
+        let refused = failed(
+            "Post \"https://api.github.com/graphql\": dial tcp: lookup api.github.com: no such host",
+        );
+        assert!(!may_have_made(&refused));
+        assert!(say(&refused).0.contains("Nothing was created"));
+        assert!(!may_have_made(&GhFailure::NoGh));
         let (m, field) = say(&failed(
             "HTTP 404: Not Found (https://api.github.com/users/acme)",
         ));

@@ -57,12 +57,15 @@
   const ownerList = $derived(ownersOf(host));
   let owner = $state("");
   // The signed-in account to begin with (and again when the host changes, or the accounts come).
+  // Never while it works, nor once made: what was sent stays shown; reconciled after.
   $effect(() => {
     const list = ownerList;
+    if (running || created !== null) return;
     if (!untrack(() => list.includes(owner))) owner = list[0] ?? "";
   });
   $effect(() => {
     const first = signedIn[0]?.host;
+    if (running || created !== null) return;
     if (first && !untrack(() => signedIn.some((h) => h.host === hostName))) hostName = first;
   });
 
@@ -86,6 +89,21 @@
   /** The running operation's id (to stop it), once known; a Stop asked before then waits for it. */
   let opId: number | null = null;
   let stopWanted = false;
+  /** The title the running operation has in the snapshot (its id is taken from there too). */
+  let expectedTitle: string | null = null;
+
+  /** Takes `id` as the running operation's, and sends a Stop asked for before it was known. */
+  function bind(id: number) {
+    if (opId !== null) return;
+    opId = id;
+    if (stopWanted) void api.stopOp(repoId, id).catch(() => {});
+  }
+
+  // The operation as the snapshot publishes it (a retried push says no step of its own).
+  $effect(() => {
+    const op = snap.op;
+    if (running && op !== null && op.title === expectedTitle) bind(op.id);
+  });
   /** The core's answer about one field: shown beside it until it is edited. */
   let fieldProblem = $state<{ field: InputField; title: Notice["title"]; note: Notice["note"] } | null>(null);
   /** A failure that is about no one field: what happened, what to do, gh's or git's words. */
@@ -132,10 +150,7 @@
 
   const stopEvents = onEvent<OpProgress>("op-progress", (p) => {
     if (p.repoId !== repoId || !running) return;
-    if (p.line.startsWith(`Creating ${repo} on `)) {
-      opId = p.opId;
-      if (stopWanted) void api.stopOp(repoId, p.opId).catch(() => {});
-    }
+    if (p.line.startsWith(`Creating ${repo} on `)) bind(p.opId);
     if (opId !== null && p.opId !== opId) return;
     if (p.line.endsWith("…") && (p.line.startsWith("Creating ") || p.line.startsWith("Pushing "))) {
       step = p.line;
@@ -179,7 +194,8 @@
   }
 
   /** Runs `request` with the dialog open, its steps and progress shown, until its outcome. */
-  async function run(request: OpRequest): Promise<OpOutcome | null> {
+  async function run(request: OpRequest, title: string): Promise<OpOutcome | null> {
+    expectedTitle = title;
     running = true;
     failure = null;
     fieldProblem = null;
@@ -214,7 +230,7 @@
       private: isPrivate,
       description: description.trim(),
       push: sent.branch,
-    });
+    }, sent.branch ? `Create ${sent.owner}/${sent.name} on GitHub and push ${sent.branch}` : `Create ${sent.owner}/${sent.name} on GitHub`);
     if (!outcome) return;
     const link = urlOf(outcome);
     const url = link?.url ?? pageOf(sent.host, sent.owner, sent.name);
@@ -229,9 +245,11 @@
       void focusField(outcome.field);
       return;
     }
+    // Stopped before gh was asked anything: said plainly.
+    const early = !created && link === null && outcome.notice.note.length === 0 && outcome.message.startsWith("Stopped");
     failure = {
       title: outcome.notice.title,
-      note: outcome.notice.note,
+      note: early ? [{ text: "Nothing was created: gh had not started." }] : outcome.notice.note,
       detail: outcome.detail,
       // Made: the page is in the box at the top.
       link: created ? null : link,
@@ -243,7 +261,10 @@
     const made = created;
     if (!made) return;
     step = `Pushing ${made.branch} to ${REMOTE}…`;
-    const outcome = await run({ op: "push", branch: made.branch, remote: REMOTE, to: null, force: false });
+    const outcome = await run(
+      { op: "push", branch: made.branch, remote: REMOTE, to: null, force: false },
+      `Push ${made.branch} to ${REMOTE}/${made.branch}`,
+    );
     if (!outcome) return;
     if (outcome.status === "done") {
       done(`Created ${made.repo} on GitHub`, outcome.notice.title, made.url, outcome.opId);

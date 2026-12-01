@@ -313,7 +313,7 @@ async fn an_organisation_and_a_description_that_looks_like_options() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn on_another_github_host() {
     let s = setup(1).await;
-    s.gh.reply("auth-token", 0, "gho_secret\n", "");
+    s.gh.reply("auth-token", 0, "stored-credential-text\n", "");
     s.gh.run_on(
         "repo-create",
         "git remote add origin https://ghe.example.com/team/cat.git",
@@ -342,7 +342,7 @@ async fn on_another_github_host() {
         the_one(&s.gh, &["auth", "token"]).argv,
         ["auth", "token", "--hostname", "ghe.example.com"]
     );
-    assert!(!out.message.contains("gho_secret"));
+    assert!(!out.message.contains("stored-credential-text"));
     assert_eq!(open_url(&out), Some("https://ghe.example.com/team/cat"));
 }
 
@@ -750,4 +750,67 @@ async fn the_accounts_offered() {
         "no_gh"
     );
     assert!(remotes(&s.repo).is_empty());
+}
+
+/// gh added `origin` and then failed (the connection broke as GitHub answered): made, said so,
+/// the push offered. Without `origin`, a broken connection says GitHub may have made it, with
+/// its page to look at; never "nothing was created".
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_broken_connection_after_the_request_may_have_made_it() {
+    let s = setup(1).await;
+    let reset = "Post \"https://api.github.com/graphql\": read tcp 10.0.0.2:50000->10.0.0.9:443: read: connection reset by peer\n";
+    s.gh.reply("repo-create", 1, "", reset);
+    let out =
+        s.h.run(s.id, create("octo", "cat", true, "", Some("main")))
+            .await;
+    assert_eq!(out.status, OpStatus::Failed);
+    assert_eq!(
+        out.message,
+        "github.com stopped answering. GitHub may have created octo/cat all the same: look there before trying again."
+    );
+    assert_eq!(open_url(&out), Some("https://github.com/octo/cat"));
+    assert_eq!(retry(&out), None);
+    assert!(remotes(&s.repo).is_empty());
+
+    adds_origin(&s.gh, "octo", "cat");
+    let out =
+        s.h.run(s.id, create("octo", "cat", true, "", Some("main")))
+            .await;
+    assert_eq!(out.status, OpStatus::Failed, "{out:#?}");
+    assert_eq!(
+        out.message,
+        "Created octo/cat on GitHub, but gh did not finish. It is this repository's origin now; nothing was pushed."
+    );
+    assert_eq!(retry(&out), Some(("main", "origin")));
+    assert_eq!(out.snapshot.remotes, ["origin"]);
+}
+
+/// A branch that tracked another remote's branch (no `origin`): once pushed, its upstream is
+/// `origin`'s, as the dialog says.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_upstream_becomes_origins_even_when_it_had_another() {
+    let s = setup(1).await;
+    let other = Bare::new();
+    s.repo.git(&[
+        "remote",
+        "add",
+        "upstream",
+        &other.path().display().to_string(),
+    ]);
+    s.repo.git(&["push", "-q", "-u", "upstream", "main"]);
+    adds_origin(&s.gh, "octo", "cat");
+    s.gh.reply("repo-create", 0, "https://github.com/octo/cat\n", "");
+    let out =
+        s.h.run(s.id, create("octo", "cat", true, "", Some("main")))
+            .await;
+    assert_eq!(out.status, OpStatus::Done, "{out:#?}");
+    assert_eq!(
+        out.message,
+        "Created octo/cat on GitHub. Pushed main to origin, its upstream now."
+    );
+    assert_eq!(
+        s.repo
+            .git(&["rev-parse", "--abbrev-ref", "main@{upstream}"]),
+        "origin/main"
+    );
 }

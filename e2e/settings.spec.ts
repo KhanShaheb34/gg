@@ -112,6 +112,7 @@ test("settings open from the keys and the gear, save each field as it changes, a
     aiNoticeSeen: [],
     cloneDir: null,
     diffWrap: false,
+    diffSyntax: true,
   });
   await expect(page.getByRole("tab", { name: "small" })).toBeVisible();
 });

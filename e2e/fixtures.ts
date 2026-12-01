@@ -12,7 +12,9 @@ import { test as base, type Locator, type Page } from "@playwright/test";
 import type { OpOutcome, OpRequest } from "../src/lib/types";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const DEVSERVER = path.join(ROOT, "target", "debug", "gg-devserver");
+// Performance runs (GG_PERF=1) measure a release build of the core; the others a debug one.
+const PROFILE = process.env.GG_PERF === "1" ? "release" : "debug";
+const DEVSERVER = path.join(ROOT, "target", PROFILE, "gg-devserver");
 /** The vite dev server the page is loaded from (playwright.config.ts `baseURL`). */
 const VITE_ORIGIN = `http://127.0.0.1:${process.env.GG_E2E_PORT ?? 1420}`;
 
@@ -946,7 +948,7 @@ function fakeUpdates(home: string): FakeUpdates {
 }
 
 /** The stand-in for the AI tools, built with the devserver (`crates/gg-devserver/src/bin/gg-fake-ai.rs`). */
-const FAKE_AI = path.join(ROOT, "target", "debug", "gg-fake-ai");
+const FAKE_AI = path.join(ROOT, "target", PROFILE, "gg-fake-ai");
 
 /**
  * The stand-in for the command-line AI tools (`claude`, `codex`) of a test: none is installed
@@ -1314,7 +1316,7 @@ export type GG = {
  * before any worker starts.
  */
 export async function buildDevserver(): Promise<void> {
-  execFileSync("cargo", ["build", "-q", "-p", "gg-devserver"], {
+  execFileSync("cargo", ["build", "-q", "-p", "gg-devserver", ...(PROFILE === "release" ? ["--release"] : [])], {
     cwd: ROOT,
     stdio: ["ignore", "ignore", "inherit"],
     env: { ...process.env, CARGO_INCREMENTAL: "0" },

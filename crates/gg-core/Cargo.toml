@@ -10,6 +10,9 @@ license.workspace = true
 testutil = ["dep:tempfile", "tool-path"]
 # Lets the devserver and tests say where `gh` and `ssh` are (a fake of each). Never in the app.
 tool-path = []
+# Builds `examples/syntax_dump.rs`, which writes the syntax colouring definitions (assets/syntaxes.bin)
+# from two-face (bat's set). Never in the app: the app reads the file that tool wrote.
+syntax-dump = ["dep:two-face", "syntect/dump-create"]
 
 [dependencies]
 # The local day, for the update checks' first-of-the-day and first-of-the-month flags
@@ -24,6 +27,10 @@ thiserror = "2"
 semver = "1"
 url = "2"
 tokio = { version = "1", features = ["process", "io-util", "rt", "rt-multi-thread", "macros", "time", "sync"] }
+# Syntax colouring in the diff view: pure-Rust regexes (fancy-regex), no Oniguruma, no themes;
+# the definitions are gg's own dump (assets/syntaxes.bin, see examples/syntax_dump.rs).
+syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-fancy", "dump-load"] }
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # killpg for a fetch that timed out (already in the build through tokio).
@@ -47,3 +54,7 @@ gg-core = { path = ".", features = ["testutil"] }
 tempfile = "3"
 # Paused clock for debounce unit tests.
 tokio = { version = "1", features = ["test-util"] }
+
+[[example]]
+name = "syntax_dump"
+required-features = ["syntax-dump"]

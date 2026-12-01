@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 // Read as files: vitest hands a stylesheet imported in a test over empty.
 const css = readFileSync(new URL("../app.css", import.meta.url), "utf8");
 const labels = readFileSync(new URL("./graph/RefLabels.svelte", import.meta.url), "utf8");
+const diffView = readFileSync(new URL("./components/DiffView.svelte", import.meta.url), "utf8");
 
 type Rgba = [number, number, number, number];
 
@@ -158,6 +159,44 @@ describe.each(THEMES)("the %s theme", (_name, t) => {
     expect(ratio(color(t, "--diff-del-mark"), del), "− on a removed line").toBeGreaterThanOrEqual(4.5);
   });
 
+  it("every syntax colour reads at 4.5:1 on the page, on the added and removed tints and on the changed part's", () => {
+    const inks = Object.keys(t).filter((k) => k.startsWith("--syn-"));
+    expect(inks.sort()).toEqual([
+      "--syn-comment",
+      "--syn-comment-changed",
+      "--syn-function",
+      "--syn-keyword",
+      "--syn-number",
+      "--syn-punct",
+      "--syn-string",
+      "--syn-type",
+    ]);
+    // DiffView: a row's tint over the page; the changed part's (and trailing whitespace's) tint over the row's.
+    const add = over(color(t, "--diff-add-bg"), s.bg);
+    const del = over(color(t, "--diff-del-bg"), s.bg);
+    const lines: [string, Rgba][] = [
+      ["the page (a context line)", s.bg],
+      ["an added line", add],
+      ["a removed line", del],
+    ];
+    const changed: [string, Rgba][] = [
+      ["an added line's changed part", over(color(t, "--diff-add-word"), add)],
+      ["a removed line's changed part", over(color(t, "--diff-del-word"), del)],
+    ];
+    for (const ink of inks) {
+      const c = color(t, ink);
+      expect(c[3], `${ink} is opaque`).toBe(1);
+      // A comment in a changed part is drawn in its own stronger grey (DiffView's `.word.syn-comment`).
+      const under = ink === "--syn-comment" ? lines : ink === "--syn-comment-changed" ? changed : [...lines, ...changed];
+      for (const [where, bg] of under) expect(ratio(c, bg), `${ink} on ${where}`).toBeGreaterThanOrEqual(4.5);
+    }
+    // Comments are quieter than the code: nearer the page than the text and every other ink.
+    const quiet = ratio(color(t, "--syn-comment"), s.bg);
+    for (const ink of ["--text", "--syn-keyword", "--syn-string", "--syn-number", "--syn-type", "--syn-function", "--syn-punct"]) {
+      expect(quiet, `comments quieter than ${ink}`).toBeLessThan(ratio(color(t, ink), s.bg));
+    }
+  });
+
   it("a branch label's name and its remote suffix read at 4.5:1 on the label's tint, in every lane colour", () => {
     const text = color(t, "--text");
     for (let lane = 0; lane <= 9; lane++) {
@@ -175,5 +214,25 @@ describe("the remote suffix on a branch label", () => {
   it("is drawn at full strength (no opacity that would take it under 4.5:1)", () => {
     const rule = /\.remotes \{([^}]*)\}/.exec(labels)?.[1] ?? "";
     expect(rule).not.toMatch(/opacity/);
+  });
+});
+
+describe("the diff view's syntax colours", () => {
+  const rules = [...diffView.matchAll(/((?:\s*\.text :global\(\.[\w.-]*syn-[\w-]+\),?)+)\s*\{([^}]*)\}/g)];
+
+  it("are a colour only (a row's size never changes when they come), each class drawn in one of the inks", () => {
+    expect(rules.length).toBeGreaterThan(0);
+    const drawn = new Set<string>();
+    for (const [, selectors, body] of rules) {
+      expect(body.trim(), selectors).toMatch(/^color: var\(--syn-[\w-]+\);$/);
+      for (const m of selectors.matchAll(/syn-([\w-]+)/g)) drawn.add(m[1]);
+    }
+    for (const cls of ["comment", "keyword", "string", "number", "type", "function", "constant", "punct", "tag", "attr", "property", "escape", "regex", "heading", "markup"]) {
+      expect(drawn.has(cls), cls).toBe(true);
+    }
+  });
+
+  it("a comment in a changed part takes the stronger grey the contrast is checked with", () => {
+    expect(diffView).toMatch(/\.text :global\(\.word\.syn-comment\) \{\s*color: var\(--syn-comment-changed\);/);
   });
 });

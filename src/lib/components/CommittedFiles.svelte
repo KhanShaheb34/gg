@@ -22,7 +22,7 @@
   import { branchFilesKey, branchFilesOf, loadBranchFiles } from "../state/branchFiles.svelte";
   import type { RepoView } from "../state/repo.svelte";
   import { panelState } from "../state/worktrees.svelte";
-  import { currentIn, diffOf, openDiff, type DiffOrigin } from "../state/diff.svelte";
+  import { currentIn, diffOf, hoverDiffFile, openDiff, type DiffOrigin } from "../state/diff.svelte";
   import type { FileChange } from "../types";
   import FileChangeList from "./FileChangeList.svelte";
 
@@ -78,6 +78,10 @@
     const asFile = (f: FileChange) => ({ path: f.path, oldPath: f.oldPath, status: f.status });
     openDiff(diff, origin, all.map(asFile), asFile(file));
   }
+  /** The pointer rests on a file: its changes are worked out ahead. */
+  function hover(file: FileChange) {
+    if (origin) hoverDiffFile(diff, origin, { path: file.path, oldPath: file.oldPath, status: file.status });
+  }
 
   const headerTitle = $derived(
     data
@@ -122,6 +126,7 @@
         repoId={view.repoId}
         notHere={path === snap.activeWorktree ? undefined : "Make this worktree active to open its files"}
         onopen={showChanges}
+        onhover={hover}
         {current}
         diffList="branch"
       />

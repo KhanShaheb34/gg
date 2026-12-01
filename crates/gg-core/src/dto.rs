@@ -865,6 +865,10 @@ pub struct FileDiff {
     pub deletions: u32,
     pub conflicted: bool,
     pub body: DiffBody,
+    /// The ticket its syntax colours wait under (`diff_syntax`), when they are being worked
+    /// out: none when the setting is off, or the diff has no lines to colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub syntax: Option<u64>,
 }
 
 /// Kind of a ref. Serialized lowercase (`"branch"`).
@@ -1225,6 +1229,8 @@ pub struct Settings {
     pub clone_dir: Option<String>,
     /// Whether the diff view wraps long lines (off: they scroll sideways).
     pub diff_wrap: bool,
+    /// Whether the diff view colours code by its syntax (off: no colouring work at all).
+    pub diff_syntax: bool,
 }
 
 /// A command-line AI tool gg can run for "Generate with AI" (see [`crate::ai`]). Serialized
@@ -1399,6 +1405,7 @@ impl Default for Settings {
             ai_notice_seen: Vec::new(),
             clone_dir: None,
             diff_wrap: false,
+            diff_syntax: true,
         }
     }
 }
@@ -2354,7 +2361,7 @@ mod tests {
                              "terminalCommand": null, "worktreePattern": "../{repo}.worktrees/{branch}",
                              "dateFormat": "standard", "checkForUpdates": true, "countUsage": true,
                              "openPrTabAfterPush": true, "aiTool": "auto", "aiModels": {}, "aiCommitPrompt": null, "aiPrPrompt": null, "aiNoticeSeen": [],
-                             "cloneDir": null, "diffWrap": false},
+                             "cloneDir": null, "diffWrap": false, "diffSyntax": true},
                 "launchPath": "/l",
                 "homeDir": "/h",
                 "cloneDirDefault": "/h/Developer",
@@ -2821,6 +2828,7 @@ mod tests {
                 }],
                 truncated: false,
             },
+            syntax: None,
         };
         let v = serde_json::to_value(&d).unwrap();
         assert_eq!(
@@ -2834,6 +2842,12 @@ mod tests {
                                   {"kind": "add", "old": null, "new": 2, "text": "b", "cr": true}]}]}})
         );
         assert_eq!(serde_json::from_value::<FileDiff>(v).unwrap(), d);
+        // Its colours' ticket, when they are being worked out.
+        let ticketed = FileDiff {
+            syntax: Some(7),
+            ..d.clone()
+        };
+        assert_eq!(serde_json::to_value(&ticketed).unwrap()["syntax"], json!(7));
         for (body, json) in [
             (DiffBody::Binary, json!({"kind": "binary"})),
             (

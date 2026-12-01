@@ -282,6 +282,38 @@ pub(crate) fn spawn(
     }
 }
 
+/// Lowers the calling thread's priority, for work that must yield to the UI and to the
+/// commands the user waits on (the diff view's syntax colours): on macOS its quality of service
+/// is "utility", on Linux its nice value 10, on Windows "below normal". What fails is let be.
+pub(crate) fn lower_this_thread() {
+    #[cfg(target_os = "macos")]
+    {
+        // In libSystem (pthread/qos.h). QOS_CLASS_UTILITY is 0x11.
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+        }
+        // SAFETY: sets only the calling thread's own quality of service.
+        unsafe {
+            pthread_set_qos_class_self_np(0x11, 0);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    // SAFETY: on Linux, `who` 0 with PRIO_PROCESS is the calling thread alone.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+        };
+        // SAFETY: the pseudo handle of the calling thread, its own priority.
+        unsafe {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        }
+    }
+}
+
 /// Called before every child the app forks (on Unix every child, as [`child_flags`] runs
 /// `setsid` between `fork` and `exec`, which only a fork can). On macOS it makes sure first,
 /// once, that libSystem's libnotify has set itself up in this process. Its first use (by

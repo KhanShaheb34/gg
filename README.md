@@ -173,8 +173,9 @@ details, Committed on branch or a pull request's Files changed, and its diff tak
 graph's place: line numbers before and after, + and − lines tinted, the changed part of a line
 marked, hunks with the function they are in. Click the next file in the list and the diff
 follows (or **[** and **]**; **N** and **P** for the next and previous hunk; Esc closes it and
-the graph is as it was). It is read-only, has no syntax colouring, scrolls 50,000 lines
-smoothly, wraps long lines if you like, and copies just the lines' text. A file in the Commit
+the graph is as it was). It is read-only, colours code by its language (Rust, TypeScript,
+Svelte, Python, Go and some twenty more; off in Settings), scrolls 50,000 lines smoothly,
+wraps long lines if you like, and copies just the lines' text. A file in the Commit
 tab is read again as it changes on disk.
 
 **Generate with AI.** The sparkle beside the message (or ⌘G in it) writes a commit message
@@ -489,7 +490,7 @@ Method, all numbers, the misses, and how to reproduce them:
 
 ## Status
 
-gg is at version 0.6.0. It is used every day on macOS. The Windows and Linux builds are built
+gg is at version 0.7.0. It is used every day on macOS. The Windows and Linux builds are built
 and tested on CI on every change, but have not been used for real yet.
 
 ## Contributing

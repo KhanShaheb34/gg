@@ -49,6 +49,7 @@ const settings = (patch: Partial<Settings> = {}): Settings => ({
   aiNoticeSeen: [],
   cloneDir: null,
   diffWrap: false,
+  diffSyntax: true,
   ...patch,
 });
 

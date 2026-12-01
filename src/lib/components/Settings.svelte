@@ -941,11 +941,9 @@
               }}
             />
             <span>
-              Count this copy in anonymous usage numbers
+              Share anonymous usage
               <span class="check-note" data-testid="settings-count-usage-note"
-                >When gg looks for updates it also sends one small request to gg.shakirul.com: gg’s version, system and processor, and
-                whether it is this copy’s first check today and this month. Those and the country are counted; nothing that
-                identifies this copy is kept. Updates still come from GitHub alone. Off, no request is made.</span
+                >Counts gg’s version, system and country when it checks for updates. Nothing about you or your repositories.</span
               >
             </span>
           </label>

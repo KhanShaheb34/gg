@@ -686,7 +686,7 @@ the key built into gg; then a notice says **gg X.Y.Z is ready** with **Restart t
   pre-release.
 - **Settings → About → Check for updates automatically** turns the checks off (a download
   they started stops too); **Check now** looks at once, whatever the setting.
-- **Settings → About → Count this copy in anonymous usage numbers** (on by default): each
+- **Settings → About → Share anonymous usage** (on by default): each
   time gg looks for updates (automatically or with **Check now**) it also sends one small
   request, `gg.shakirul.com/update/<system>/<processor>/<version>?d=…&m=…`. `d=1` marks this
   copy's first counted check of its local day, `m=1` its first of the calendar month; nothing

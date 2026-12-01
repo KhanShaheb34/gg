@@ -383,7 +383,7 @@ On Windows and Linux, Ctrl stands for ⌘. Press **?** in the app for the full l
   network is git talking to your own remotes (and cloning the ones you ask for), and `gh` when
   you use pull requests or list your repositories to clone.
 - Those update checks are counted, anonymously, so that we know roughly how many people use
-  gg, where, and on what. With **Count this copy in anonymous usage numbers** on (Settings →
+  gg, where, and on what. With **Share anonymous usage** on (Settings →
   About, on by default), each time gg looks for updates it also sends one small request to
   gg.shakirul.com. It says gg's version, the system (macOS, Windows, Linux) and processor, and
   two yes-or-no flags: whether it is this copy's first check of the day, and of the month. The

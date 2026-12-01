@@ -195,10 +195,9 @@ test("counting the checks: a request beside each, on by default; off at once fro
   const s = await about(page);
   const count = s.getByTestId("settings-count-usage");
   await expect(count).toBeChecked();
-  await expect(s.getByText("Count this copy in anonymous usage numbers")).toBeVisible();
+  await expect(s.getByText("Share anonymous usage")).toBeVisible();
   const note = s.getByTestId("settings-count-usage-note");
-  await expect(note).toContainText("one small request to gg.shakirul.com");
-  await expect(note).toContainText("Updates still come from GitHub alone. Off, no request is made.");
+  await expect(note).toContainText("version, system and country when it checks for updates");
   const day = () => {
     const file = path.join(gg.home, "config", "state.json");
     return (JSON.parse(readFileSync(file, "utf8")) as { lastCountedCheck?: string }).lastCountedCheck;

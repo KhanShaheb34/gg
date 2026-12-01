@@ -2,7 +2,7 @@
 // public/ (wrangler.jsonc runs this script first for /update/* only); this counts gg's update
 // checks.
 //
-// gg (with "Count this copy in anonymous usage numbers" on, the default) sends, beside each
+// gg (with "Share anonymous usage" on, the default) sends, beside each
 // update check and apart from it,
 //
 //   /update/<system>/<processor>/<version>?d=<0|1>&m=<0|1>

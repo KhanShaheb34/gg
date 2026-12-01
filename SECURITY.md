@@ -158,7 +158,7 @@ access to it):
   answers through a redirect to its file host). It carries nothing about the user's
   repositories; like any web request it shows the IP address and a user agent naming the
   updater. It can be turned off in Settings → About.
-- **Counted, anonymously, and apart.** With "Count this copy in anonymous usage numbers" on
+- **Counted, anonymously, and apart.** With "Share anonymous usage" on
   (the default), each check is accompanied by one GET to
   `https://gg.shakirul.com/update/<system>/<processor>/<version>` with `d=` and `m=` (0 or 1:
   the copy's first counted check of its local day, and of the month), a constant URL compiled

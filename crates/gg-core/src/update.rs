@@ -1889,6 +1889,14 @@ mod tests {
             "checked and downloaded while the count waits"
         );
         updates.check(true).await;
+        // The requests run on tasks of their own: wait until both have started (they then
+        // wait at the gate), however the runtime orders them.
+        for _ in 0..2000 {
+            if fake.counts.lock().unwrap().len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         let counts = fake.counts.lock().unwrap().clone();
         assert_eq!(
             counts,

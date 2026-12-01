@@ -6,12 +6,12 @@
 //! from its first line.
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use syntect::parsing::SyntaxReference;
 
 use super::cache::{self, Content};
-use super::engine::{Align, Run, colour_file, colour_old};
+use super::engine::{self, Align, Run, colour_file, colour_old};
 use super::{Budget, MAX_FILE_LINES, Stopped, detect, lines_of, within_caps};
 use crate::dto::{DiffHunk, DiffLineKind};
 
@@ -337,34 +337,28 @@ fn colour_known(
         None
     };
 
+    // Coloured apart: on its own threads, beside the new side. Held where the thread takes it
+    // from, so that without a thread to be had it is coloured here instead.
+    let (old_apart, old_read) = if apart {
+        (old_read, None)
+    } else {
+        (None, old_read)
+    };
+    let apart_slot = Mutex::new(old_apart);
+
     std::thread::scope(|scope| -> Result<Colours, Stopped> {
-        // Coloured apart: on its own threads, beside the new side.
-        let (old_apart, old_read) = if apart {
-            (old_read, None)
-        } else {
-            (None, old_read)
+        let need_old = &need_old;
+        let slot = &apart_slot;
+        let apart_alone = move || -> Result<Option<OldDone>, Stopped> {
+            let reading = slot.lock().ok().and_then(|mut s| s.take());
+            colour_apart(reading, syntax, need_old, last_old, threads, budget)
         };
-        let old_apart = old_apart.map(|reading| {
-            let need_old = &need_old;
-            scope.spawn(move || -> Result<Option<OldDone>, Stopped> {
-                let Some(text) = reading.finish() else {
-                    return Ok(None);
-                };
-                let Some(lines) = text.lines else {
-                    return Ok(None);
-                };
-                let run = colour_file(syntax, &lines, last_old, threads, budget)?;
-                let found = need_old
-                    .iter()
-                    .filter_map(|&n| run.tokens.get(n - 1).map(|t| (n, t.clone())))
-                    .collect();
-                Ok(Some(OldDone {
-                    content: text.content,
-                    lines,
-                    found,
-                }))
-            })
-        });
+        // With no thread to be had, it is coloured here, after the new side.
+        let old_apart = if slot.lock().is_ok_and(|s| s.is_some()) {
+            engine::spawn_scoped(scope, "gg-syntax-old", apart_alone).ok()
+        } else {
+            None
+        };
 
         // The new side is coloured when it is not in the cache, or when the old side leans on it.
         let mut new_run: Option<Run> = None;
@@ -389,14 +383,14 @@ fn colour_known(
         // The old side: its removed lines, leaning on the new side's work, or coloured apart.
         let mut done: Option<OldDone> = match old_apart {
             Some(h) => h.join().unwrap_or(Err(Stopped::Plain))?,
-            None => None,
+            None => apart_alone()?,
         };
         if let Some(text) = old_read.and_then(OldRead::finish)
             && let Some(lines) = text.lines
         {
             let found = match (&new_run, &new_lines) {
                 (Some(run), Some(new)) => {
-                    colour_old(syntax, &lines, &align, new, run, &need_old, budget)?
+                    colour_old(syntax, &lines, &align, new, run, need_old, budget)?
                 }
                 _ => {
                     // No new side to lean on (a deleted file): the old side on its own.
@@ -435,6 +429,34 @@ fn colour_known(
             old_found.as_ref(),
         ))
     })
+}
+
+/// The old side coloured apart (whole, in pieces, not leaning on the new side): its lines
+/// `need_old` once `reading` is read.
+fn colour_apart(
+    reading: Option<OldRead>,
+    syntax: &SyntaxReference,
+    need_old: &BTreeSet<usize>,
+    last_old: usize,
+    threads: usize,
+    budget: Budget<'_>,
+) -> Result<Option<OldDone>, Stopped> {
+    let Some(text) = reading.and_then(OldRead::finish) else {
+        return Ok(None);
+    };
+    let Some(lines) = text.lines else {
+        return Ok(None);
+    };
+    let run = colour_file(syntax, &lines, last_old, threads, budget)?;
+    let found = need_old
+        .iter()
+        .filter_map(|&n| run.tokens.get(n - 1).map(|t| (n, t.clone())))
+        .collect();
+    Ok(Some(OldDone {
+        content: text.content,
+        lines,
+        found,
+    }))
 }
 
 /// The old side, coloured: its content, its lines, the tokens of the lines needed.
@@ -560,6 +582,9 @@ enum OldRead {
 
 impl OldRead {
     fn start(side: Either) -> Self {
+        if !engine::threads_to_be_had() {
+            return Self::Later(Box::new(side));
+        }
         let theirs = side.clone();
         match std::thread::Builder::new()
             .name("gg-syntax-read".into())

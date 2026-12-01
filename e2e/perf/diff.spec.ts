@@ -346,11 +346,13 @@ test("holding ] loses no frame, and the last file is coloured as fast as one", a
     };
     requestAnimationFrame(tick);
     const press = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "]", bubbles: true, cancelable: true }));
+    let t0 = 0;
     for (let k = 0; k < 15; k++) {
+      // From the last key itself.
+      if (k === 14) t0 = performance.now();
       press();
       await new Promise((res) => setTimeout(res, 33));
     }
-    const t0 = performance.now();
     const frame = () => new Promise((res) => requestAnimationFrame(() => res(null)));
     for (;;) {
       const v = document.querySelector('[data-testid="diff-view"]');

@@ -224,3 +224,21 @@ async fn a_newer_request_for_the_view_takes_the_older_ones_place() {
     assert!(!coloured(&newer).await.is_empty());
     assert!(!coloured(&other).await.is_empty());
 }
+
+#[tokio::test]
+async fn a_closed_repositorys_colours_are_dropped() {
+    let repo = TestRepo::new();
+    repo.write("a.rs", "fn a() {}\n");
+    repo.commit_all("base");
+    repo.write("a.rs", "fn a() { 1 }\n");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let wt = worktree(repo.path());
+    // Its view and the one colouring ahead, neither asked for since.
+    let shown = diff_of(&h.m, id, "diff-1", &wt, "a.rs").await;
+    let ahead = diff_of(&h.m, id, "diff-1-ahead", &wt, "a.rs").await;
+    h.m.close(id).await.unwrap();
+    for d in [shown, ahead] {
+        assert!(worker::colours(d.syntax.unwrap(), false).await.is_none());
+    }
+}

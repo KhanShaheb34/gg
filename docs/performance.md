@@ -318,12 +318,13 @@ colours; the first file of a language, which compiles its definitions, is given 
 | The first TypeScript file, cold | 610–660 ms (335 ms for the small one) | 230–250 ms |
 | The first file, hovered 400 ms before its click | (as cold) | 109–127 ms |
 | ] after resting on a file | about 300 ms | 93–104 ms |
-| Holding ] (15 files 33 ms apart): frames over 25 ms; the last file coloured | 0; about 245–308 ms | 0; 65 ms |
+| Holding ] (15 files 33 ms apart): frames over 25 ms; the last file coloured, from the last key | 0; about 280–340 ms | 0; about 98 ms at load averages 3 to 6 (113–580 ms at 16 to 20) |
 | A 3,000-line file, every line changed (6,000 lines), coloured | 1.6 s | 316 ms |
 
 - **The plain lines are not slowed.** Click to painted, p50 65 ms with the colours on and
   65 ms off (the 300-line diff: 63 ms, as before this round); holding ] paints every frame
-  (none over 25 ms, the longest 16.8 ms). The colouring runs on threads of a low priority
+  (none over 25 ms, the longest 16.8 ms; one run in six under load averages of 8 to 16 had
+  one of 33 ms). The colouring runs on threads of a low priority
   (utility on macOS, nice 10 on Linux, below normal on Windows) and the UI lays the colours
   over the lines only once those are painted, so it never takes the main thread's frame. Two
   things kept the plain paint as it was: the diff's lines drawn as one HTML string each, not
@@ -350,7 +351,9 @@ colours; the first file of a language, which compiles its definitions, is given 
   colours added: spawn to first rows median 780 and 691 ms before, 761 and 772 ms after; the
   app process's footprint median 31.4 and 38.2 MB before, 38.0 and 38.6 MB after (the same
   build varies that much between runs); everything, WebKit included, 153.9 and 155.1 MB
-  before, 158.5 and 161.6 MB after. Nothing of the colouring runs or is read at start-up or
+  before, 158.5 and 161.6 MB after. With this round's faster colours (load averages 8 to 24):
+  first rows median 628 ms, the app process 36.0 MB, everything 152.8 MB; idle CPU median
+  1.4 % (0 to 2.1 %; 0 to 0.1 % in the earlier runs, under less load). Nothing of the colouring runs or is read at start-up or
   while idle (the definitions are read with the first file shown or hovered; no grammar is
   warmed ahead of that), and the colouring ahead adds nothing until a list is used.
 

@@ -116,6 +116,7 @@ impl RepoManager {
                     && let Some(job) = job.take()
                 {
                     diff.syntax = Some(worker::register(view, job, Some(colours_stop)));
+                    lock(&repo.syntax_views).insert(view.to_owned());
                 }
             }
         }

@@ -8,6 +8,7 @@ import {
   noTextWords,
   pairsOf,
   pieceClass,
+  drawnAsHtml,
   piecesHtml,
   piecesOf,
   rowsOf,
@@ -272,5 +273,24 @@ describe("a line's HTML", () => {
     expect(html).toContain('<span class="word cut-start syn-punct">(</span>');
     expect(piecesHtml([{ text: "a & b" }])).toBe("a &amp; b");
     expect(pieceClass({ text: " ", mark: "ws" })).toBe("ws");
+  });
+
+  it("keeps a carriage return within a line a carriage return (the parser would make it a line feed)", () => {
+    const text = "a\rb = \"c\r\"; \r";
+    const html = piecesHtml(piecesOf(text, null, text.length, tokensOf("a6c4a3", text)));
+    expect(html).not.toContain("\r");
+    expect(html.match(/&#13;/g)).toHaveLength(3);
+    expect(html).toContain('<span class="syn-string">&quot;c&#13;&quot;</span>');
+  });
+
+  it("leaves every other control character as it is: tab, form feed, line and paragraph separators, bidi controls, C1", () => {
+    const text = "\t\f\v\u2028\u2029\u202e\u2066\u200f\u0085\u001b\ufeff";
+    expect(piecesHtml([{ text }])).toBe(text);
+    expect(drawnAsHtml([{ text }])).toBe(true);
+  });
+
+  it("is not used for a line with a NUL, which the parser drops", () => {
+    expect(drawnAsHtml([{ text: "a" }, { text: "b\0c", syn: "string" }])).toBe(false);
+    expect(drawnAsHtml([{ text: "a" }, { text: "b" }])).toBe(true);
   });
 });

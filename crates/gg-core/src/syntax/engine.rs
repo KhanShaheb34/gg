@@ -26,6 +26,40 @@ use super::{Budget, MAX_LINE_BYTES, Stopped, set, within_caps};
 
 /// Lines below this many are coloured on one thread.
 const PARALLEL_MIN_LINES: usize = 96;
+
+#[cfg(test)]
+thread_local! {
+    /// In a test: no thread is to be had for the colouring started on this thread.
+    pub(super) static NO_THREADS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a thread may be asked of the system (always, but in a test that refuses them).
+pub(super) fn threads_to_be_had() -> bool {
+    #[cfg(test)]
+    if NO_THREADS.with(std::cell::Cell::get) {
+        return false;
+    }
+    true
+}
+
+/// Starts `f` on a scoped thread named `name`, at a low priority; an error, never a panic,
+/// when the system has no thread to give (the release build aborts on a panic), so the caller
+/// can do the work itself.
+pub(super) fn spawn_scoped<'scope, 'env, T: Send + 'scope>(
+    scope: &'scope std::thread::Scope<'scope, 'env>,
+    name: &str,
+    f: impl FnOnce() -> T + Send + 'scope,
+) -> std::io::Result<std::thread::ScopedJoinHandle<'scope, T>> {
+    if !threads_to_be_had() {
+        return Err(std::io::Error::other("no thread to be had"));
+    }
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn_scoped(scope, move || {
+            crate::platform::lower_this_thread();
+            f()
+        })
+}
 /// The fewest lines a piece is given.
 const PIECE_MIN_LINES: usize = 48;
 
@@ -181,12 +215,9 @@ pub(crate) fn colour_file(
             .skip(1)
             .map(|(&from, &to)| {
                 let top = top.clone();
-                std::thread::Builder::new()
-                    .name("gg-syntax".into())
-                    .spawn_scoped(scope, move || {
-                        crate::platform::lower_this_thread();
-                        run(lines, from, to, top, budget)
-                    })
+                spawn_scoped(scope, "gg-syntax", move || {
+                    run(lines, from, to, top, budget)
+                })
             })
             .collect();
         let first = run(lines, 0, ends[0], State::fresh(syntax), budget);

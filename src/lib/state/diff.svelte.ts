@@ -151,6 +151,9 @@ export function openDiff(state: DiffState, origin: DiffOrigin, files: DiffFile[]
 /** Closes the view. */
 export function closeDiff(state: DiffState): void {
   state.asked++;
+  // Nothing more is coloured ahead for it.
+  aheadSeq++;
+  clearTimeout(aheadTimer);
   state.origin = null;
   state.file = null;
   state.files = [];

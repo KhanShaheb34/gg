@@ -1149,3 +1149,32 @@ fn the_first_rows_come_first() {
     .unwrap();
     assert_eq!(none, 0);
 }
+
+/// Without a thread to be had (the system refuses one), the colouring does the work on its own
+/// thread and gives the same colours: the pieces of a long file, the old side read meanwhile,
+/// the old side coloured apart. Never a panic (the release build would abort on one).
+#[test]
+fn without_threads_the_colours_are_the_same() {
+    // Changed through and through (the old side apart), and here and there (leaning on the
+    // new); content no other test colours, so nothing of it is in the cache.
+    for through in [true, false] {
+        let old: String = (0..600)
+            .map(|i| format!("export const w{through}{i} = \"{i}\"; // {i}\n"))
+            .collect();
+        let new: String = old
+            .lines()
+            .enumerate()
+            .map(|(i, l)| match (through, i % 50) {
+                (true, _) => format!("  {l}\n"),
+                (false, 7) => format!("{l} // changed\n"),
+                _ => format!("{l}\n"),
+            })
+            .collect();
+        let hunks = hunks_of("t.ts", &old, &new);
+        super::engine::NO_THREADS.with(|c| c.set(true));
+        let without = colours_of("t.ts", Some(&old), Some(&new), &hunks);
+        super::engine::NO_THREADS.with(|c| c.set(false));
+        assert_eq!(without, reference("t.ts", &old, &new, &hunks));
+        assert!(without.iter().all(|t| !t.is_empty()));
+    }
+}

@@ -308,6 +308,9 @@ pub(crate) struct Repo {
     /// The Stop of each diff view's read running, by the UI's name for the view: a newer
     /// request for the same view stops the older one's git (see `repo/diff.rs`).
     pub(super) diff_views: Mutex<HashMap<String, Arc<crate::git::runner::Stop>>>,
+    /// The views whose syntax colours were registered for a diff of this repository: when it
+    /// closes, their colourings stop and the answers kept for them go.
+    pub(super) syntax_views: Mutex<std::collections::HashSet<String>>,
 }
 
 /// Whether a status read is running and whether another was asked for meanwhile.
@@ -1015,6 +1018,7 @@ impl RepoManager {
             branch_bases: Mutex::new(HashMap::new()),
             gh_defaults: Mutex::new(HashMap::new()),
             diff_views: Mutex::new(HashMap::new()),
+            syntax_views: Mutex::new(std::collections::HashSet::new()),
         });
         repo.stashes_read(self.sink.as_ref(), stash_error);
 
@@ -1877,6 +1881,13 @@ impl RepoManager {
         lock(&self.repos)
             .remove(&repo_id)
             .ok_or_else(|| unknown_repo(repo_id))?;
+        // Its diff views' reads stop, and their colourings with the answers kept for them.
+        for (_, stop) in lock(&repo.diff_views).drain() {
+            stop.stop();
+        }
+        for view in lock(&repo.syntax_views).drain() {
+            crate::syntax::worker::cancel(&view);
+        }
         drop(lock(&repo.watcher).take());
         repo.tree_watch_seq.fetch_add(1, Ordering::SeqCst);
         drop(lock(&repo.tree_watcher).take());

@@ -29,9 +29,11 @@
   import {
     changedPart,
     copiedText,
+    drawnAsHtml,
     hunkFrom,
     noTextWords,
     pairsOf,
+    pieceClass,
     piecesHtml,
     piecesOf,
     rowsOf,
@@ -627,12 +629,16 @@
               </div>
             {:else}
               {@const l = r.line}
+              {@const segs = segments(i)}
               <div class="row {l.kind}" class:cr={l.cr && data.crMixed} data-row={i} style:top="{layout.tops[i]}px">
                 <span class="gutter"
                   ><span class="num" aria-hidden="true">{l.old ?? ""}</span><span class="num" aria-hidden="true">{l.new ?? ""}</span><span class="mark" aria-hidden="true"
                     >{l.kind === "add" ? "+" : l.kind === "del" ? "−" : l.kind === "note" ? "\\" : ""}</span
                   >{#if l.kind === "add" || l.kind === "del"}<span class="sr">{lineWords(l.kind, l.old, l.new)}:</span>{/if}</span
-                ><span class="text">{@html piecesHtml(segments(i))}</span>
+                ><span class="text"
+                  >{#if drawnAsHtml(segs)}{@html piecesHtml(segs)}{:else}{#each segs as s, k (k)}{#if s.mark || s.syn}<span class={pieceClass(s)}>{s.text}</span
+                      >{:else}{s.text}{/if}{/each}{/if}</span
+                >
               </div>
             {/if}
           {/each}

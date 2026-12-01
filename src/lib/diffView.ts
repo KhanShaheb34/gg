@@ -342,10 +342,20 @@ export function piecesOf(text: string, word: [number, number] | null, ws: number
   return out;
 }
 
-const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+// What the HTML parser would change in a line's text if it came as itself: the markup
+// characters, and a carriage return (the parser makes CR, and CR LF, a line feed, which breaks
+// the row). As a character reference a CR stays a CR, as it is in a text node.
+const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "\r": "&#13;" };
 
-/** `text` safe as HTML text. */
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => ESCAPES[c]);
+/** `text` safe as HTML text, every character kept as it is. */
+const escapeHtml = (text: string) => text.replace(/[&<>"'\r]/g, (c) => ESCAPES[c]);
+
+/**
+ * Whether a line's pieces can be drawn as HTML (`piecesHtml`) with exactly their text: not
+ * when one holds a NUL, which the HTML parser drops and no character reference gives back
+ * (`&#0;` is U+FFFD). Such a line (a file git is told is text) is drawn piece by piece.
+ */
+export const drawnAsHtml = (pieces: Piece[]): boolean => pieces.every((p) => !p.text.includes("\0"));
 
 /** The class of piece `p`: its mark, where a changed part cut in pieces is, and its syntax colour. */
 export function pieceClass(p: Piece): string {

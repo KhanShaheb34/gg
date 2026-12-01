@@ -62,7 +62,8 @@ gg updates itself. Shortly after it starts, and about once a day while it runs, 
 newer release; when there is one it downloads it in the background, checks its signature,
 and says **gg X.Y.Z is ready** with a **Restart to update** button. It never restarts by
 itself, and waits while git is working. Settings → About shows where this stands, has
-**Check now**, and turns the automatic checks off.
+**Check now**, and turns the automatic checks off, and the counting of them (see
+[How it works, and privacy](#how-it-works-and-privacy)).
 
 Where gg cannot replace itself it says so, and links the download page instead: when it runs
 from the disk image or from where it was downloaded (move it to Applications first), from a
@@ -388,15 +389,26 @@ On Windows and Linux, Ctrl stands for ⌘. Press **?** in the app for the full l
   ask on a terminal fails at once instead: commit signing with a loopback pinentry, an SSH
   key whose passphrase is not in an agent, hooks that read `/dev/tty`. Use an agent
   (ssh-agent, gpg-agent, 1Password) or a graphical pinentry such as pinentry-mac.
-- No telemetry and no account. gg itself uses the network only to look for updates: shortly
-  after it starts and about once a day it asks GitHub, over HTTPS, for a small file describing
-  the latest release (`latest.json`; GitHub answers through a redirect to its file host), and
-  when there is a new version it downloads it from the same release. These requests carry
-  nothing about you, what is on your machine or your repositories beyond what any web request
-  does: your IP address, and a user agent naming the updater. Turn the checks off in
-  Settings → About. Otherwise the network is git talking to your own remotes (and cloning the
-  ones you ask for), and `gh` when you use pull requests, list your repositories to clone, or
-  create a repository on GitHub for one that has no remote.
+- No account, no tracking of what you do in gg. gg itself uses the network only to look for
+  updates: shortly after it starts and about once a day it asks for a small file describing
+  the latest release (`latest.json`, on GitHub; GitHub answers through a redirect to its file
+  host), and when there is a new version it downloads it from the same release. Otherwise the
+  network is git talking to your own remotes (and cloning the ones you ask for), and `gh` when
+  you use pull requests, list your repositories to clone, or create a repository on GitHub
+  for one that has no remote.
+- Those update checks are counted, anonymously, so that we know roughly how many people use
+  gg, where, and on what. With **Share anonymous usage** on (Settings →
+  About, on by default), each time gg looks for updates it also sends one small request to
+  gg.shakirul.com. It says gg's version, the system (macOS, Windows, Linux) and processor, and
+  two yes-or-no flags: whether it is this copy's first check of the day, and of the month. The
+  site records those with the country Cloudflare places the request in, and nothing else: not
+  your IP address, a user agent, a cookie or any identifier; gg has none to send. On your
+  machine gg keeps only the date of its last counted check, in its settings file. Cloudflare,
+  which hosts the site, necessarily sees the connection as any web server does (your IP
+  address, for one). The request has no say in updates: they still come from GitHub alone, its
+  answer is not read, and it can neither delay nor stop a check. Turn it off and no request is
+  made; turning off the automatic checks stops both. Neither request carries anything about
+  your repositories.
 - **Generate with AI** sends something off your machine only when you click it, and gg does
   not send it: it runs the Claude Code or Codex you installed, which sends the prompt to its
   provider (Anthropic or OpenAI) under your account, as it does in your terminal. The prompt

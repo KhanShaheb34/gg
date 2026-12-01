@@ -1394,6 +1394,7 @@ dependencies = [
 name = "gg-core"
 version = "0.7.0"
 dependencies = [
+ "chrono",
  "dunce",
  "gg-core",
  "libc",
@@ -1416,6 +1417,8 @@ version = "0.7.0"
 dependencies = [
  "gg-core",
  "minisign-verify",
+ "reqwest",
+ "rustls",
  "serde_json",
  "tauri",
  "tauri-build",

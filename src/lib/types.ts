@@ -421,6 +421,8 @@ export type Settings = {
   dateFormat: "standard" | "relative" | "iso" | "locale";
   /** gg looks for a new version of itself shortly after it starts and about once a day. */
   checkForUpdates: boolean;
+  /** Each update check also sends one small request to gg.shakirul.com, which counts it anonymously (off: none). */
+  countUsage: boolean;
   /** A push the user asks for shows the side panel's Pull request tab when the branch has no pull request. */
   openPrTabAfterPush: boolean;
   /** The command-line AI tool "Generate with AI" runs: the first installed, or the one named. */

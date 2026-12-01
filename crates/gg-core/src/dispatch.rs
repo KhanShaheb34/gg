@@ -1074,18 +1074,38 @@ impl Core {
         }
     }
 
-    /// Puts settings just saved into effect: the fetch interval, the automatic update checks.
+    /// Puts settings just saved into effect: the fetch interval, the automatic update checks
+    /// and whether they are counted (from the next check on).
     fn apply_settings(&self, settings: &crate::dto::Settings) {
         if let Ok(repos) = self.repos() {
             repos.set_fetch_interval(settings.fetch_interval_secs);
         }
         self.updates.set_enabled(settings.check_for_updates);
+        self.updates.set_counting(settings.count_usage);
     }
 
     /// Whether automatic update checks are on, as applied (tests).
     #[cfg(any(test, feature = "testutil"))]
     pub fn update_checks_on(&self) -> bool {
         self.updates.automatic()
+    }
+
+    /// Whether update checks are counted, as applied (tests).
+    #[cfg(any(test, feature = "testutil"))]
+    pub fn update_checks_counted(&self) -> bool {
+        self.updates.counting()
+    }
+
+    /// Waits until no counting request is under way (tests).
+    #[cfg(any(test, feature = "testutil"))]
+    pub async fn update_counts_settled(&self) {
+        self.updates.counts_settled().await;
+    }
+
+    /// What "today" is for the update checks' flags (tests).
+    #[cfg(any(test, feature = "testutil"))]
+    pub fn set_update_today(&self, today: crate::update::Today) {
+        self.updates.set_today(today);
     }
 
     /// Runs `f`, which does file I/O (the store writes and syncs `state.json` under its

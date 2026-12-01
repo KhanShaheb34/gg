@@ -47,10 +47,18 @@ a web UI that only renders what the core gives it.
   (translocated, on a disk image, a read-only folder, a Linux package, a development build),
   and keeps the status the UI shows (`update-changed` events; commands `update_status`,
   `start_update_checks`, `check_for_updates`, `restart_to_update`, the last refused while git
-  works in an open repository). It does the work through an `UpdateBackend`:
+  works in an open repository). It also decides whether a check is counted (the
+  `countUsage` setting) and with which flags (`Count`: first of the local day, first of the
+  month, from the day of the last counted check, `lastCountedCheck` in `state.json`), and
+  sends the counting request on a task of its own beside the check, never in its way. It does
+  the work through an `UpdateBackend`:
   `src-tauri/src/update.rs` drives Tauri's updater plugin (check, download and verify,
   install, restart), whose one endpoint and public key are in `tauri.conf.json` and nowhere
-  else; the web view is granted none of the plugin's commands. `gg-devserver
+  else, and sends the counting request (`count`: a plain GET to `COUNT_ENDPOINT` in `lib.rs`,
+  gg.shakirul.com, no redirects, 10 s at most, only its status looked at); the web view is
+  granted none of the plugin's commands. The counting source is the site's Worker,
+  `site/worker/` (it checks the path against a strict list, writes one Workers Analytics
+  Engine data point, and answers 204); `site/scripts/usage.mjs` reads the numbers. `gg-devserver
   --fake-updates <dir>` stands in for it in the UI's tests. A performance build can be given
   a local test source (`src-tauri/src/update_hook.rs`, compiled only with `--features perf`),
   which `scripts/update-proof.sh` uses to update a real app end to end.

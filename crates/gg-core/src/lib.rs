@@ -139,6 +139,8 @@ impl Core {
         });
         let login_path = repos.as_ref().ok().and_then(|r| r.login_path());
         let updates = update::Updates::new(sink.clone(), store.settings().check_for_updates);
+        updates.set_counting(store.settings().count_usage);
+        updates.set_count_memory(Arc::new(StoreMemory(store.clone())));
         Arc::new(Self {
             repos,
             log,
@@ -343,6 +345,17 @@ impl Core {
 
 /// Each repository's active worktree, kept in the store's repository preferences.
 struct StoreMemory(Arc<Store>);
+
+impl update::CountMemory for StoreMemory {
+    fn last_counted(&self) -> Option<String> {
+        self.0.last_counted_check()
+    }
+
+    fn set_last_counted(&self, day: &str) {
+        // Not saved: this run remembers it, and only the next start may count the day again.
+        let _ = self.0.set_last_counted_check(day);
+    }
+}
 
 impl repo::WorktreeMemory for StoreMemory {
     fn remembered(&self, root: &std::path::Path) -> Option<PathBuf> {

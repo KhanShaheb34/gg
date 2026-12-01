@@ -55,18 +55,25 @@ struct CoreSlot {
     core: OnceCell<Result<Arc<Core>, CoreError>>,
     /// gg updates itself (always, but in a performance build given no test source).
     updates: bool,
+    /// Where the counting request beside each update check goes ([`COUNT_ENDPOINT`]; in a
+    /// performance build only a local test one, or none).
+    count_endpoint: Option<tauri::Url>,
 }
 
 impl CoreSlot {
     async fn get(&self) -> Result<Arc<Core>, CoreError> {
         self.core
-            .get_or_init(|| start_core(self.app.clone(), self.updates))
+            .get_or_init(|| start_core(self.app.clone(), self.updates, self.count_endpoint.clone()))
             .await
             .clone()
     }
 }
 
-async fn start_core(app: AppHandle, updates: bool) -> Result<Arc<Core>, CoreError> {
+async fn start_core(
+    app: AppHandle,
+    updates: bool,
+    count_endpoint: Option<tauri::Url>,
+) -> Result<Arc<Core>, CoreError> {
     // Before the store loads: the settings saved under the app's old name are copied over.
     let config_dir = gg_core::store::config_dir(|| {
         app.path().app_config_dir().map_err(|e| {
@@ -79,10 +86,10 @@ async fn start_core(app: AppHandle, updates: bool) -> Result<Arc<Core>, CoreErro
     // Checks start once the UI has shown its first rows (`start_update_checks`).
     #[cfg(desktop)]
     if updates {
-        core.set_update_backend(Arc::new(update::TauriUpdates::new(app)));
+        core.set_update_backend(Arc::new(update::TauriUpdates::new(app, count_endpoint)));
     }
     #[cfg(not(desktop))]
-    let _ = (app, updates);
+    let _ = (app, updates, count_endpoint);
     // The `gg` command: the login shell is asked (in the background) whether it has a `gg`
     // of its own.
     core.start_cli(gg_core::cli::CliSetup {
@@ -486,6 +493,8 @@ pub fn run() {
     // build is given a local test one, and without it does not update at all.
     #[cfg(feature = "perf")]
     let updates = update_hook::apply(&mut context);
+    #[cfg(feature = "perf")]
+    let count_endpoint = update_hook::count_endpoint(&context, updates);
     // Performance runs: the version this build is (the updater's), in the perf log.
     #[cfg(feature = "perf")]
     gg_core::native_mark(Box::leak(
@@ -493,6 +502,10 @@ pub fn run() {
     ));
     #[cfg(not(feature = "perf"))]
     let updates = true;
+    // The counting request beside each check goes there (when the setting is on; see
+    // update.rs). It is never asked for updates.
+    #[cfg(not(feature = "perf"))]
+    let count_endpoint = tauri::Url::parse(COUNT_ENDPOINT).ok();
     // First of all: a second launch (`gg <path>` starts a new instance) hands its folders to
     // the running app and exits here, during plugin set-up, before the app's own set-up, so
     // it never reads or writes the config folder or migrates anything. The running app opens
@@ -596,6 +609,7 @@ pub fn run() {
                 app: app.handle().clone(),
                 core: OnceCell::new(),
                 updates,
+                count_endpoint,
             });
             app.manage(slot.clone());
             tauri::async_runtime::spawn(async move {
@@ -627,9 +641,13 @@ pub fn run() {
         });
 }
 
-/// The one place the app looks for updates (tauri.conf.json's `plugins.updater`).
+/// The one place the app gets updates from (tauri.conf.json's `plugins.updater`).
 pub const UPDATE_ENDPOINT: &str =
     "https://github.com/KhanShaheb34/gg/releases/latest/download/latest.json";
+/// Where the counting request beside each update check goes (the setting on), with
+/// `/<system>/<processor>/<version>?d=…&m=…` added: gg.shakirul.com counts it and answers 204.
+/// Never asked for updates: those come from [`UPDATE_ENDPOINT`] alone.
+pub const COUNT_ENDPOINT: &str = "https://gg.shakirul.com/update";
 /// The public key updates must be signed with (minisign, base64, as the config has it).
 pub const UPDATE_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg2REVFQTcxNUUzQjRGOTUKUldTVlR6dGVjZXJlaG5HSnhwNWVIQUNFdkswUW9aZXZ1dUovQnJHNzVlNnZVdXdiRUxXTmtsMWcK";
 

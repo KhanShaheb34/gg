@@ -13,7 +13,8 @@
 //! - `version`: the running version; missing: gg-core's.
 //!
 //! Every restart asked for is appended to `<dir>/restarts` (one line: the version), and
-//! nothing restarts.
+//! nothing restarts. Every check appends a line (`check`) to `<dir>/checks`, and every
+//! counting request its flags (`d=1&m=0`) to `<dir>/counts`; the counting requests are taken.
 
 use std::fs;
 use std::io::Write as _;
@@ -21,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gg_core::update::{
-    Blocker, BoxFuture, FailureKind, Offer, Progress, UpdateBackend, UpdateFailure,
+    Blocker, BoxFuture, Count, FailureKind, Offer, Progress, UpdateBackend, UpdateFailure,
 };
 use serde::Deserialize;
 
@@ -63,6 +64,15 @@ impl FakeUpdates {
         Some(UpdateFailure::new(kind, answer.detail.clone()))
     }
 
+    /// Appends `line` to `<dir>/<name>`.
+    fn append(&self, name: &str, line: &str) -> std::io::Result<()> {
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.join(name))?;
+        writeln!(file, "{line}")
+    }
+
     fn outcome(&self, name: &str) -> Result<(), UpdateFailure> {
         match self.answer(name).as_ref().and_then(Self::failure) {
             Some(failure) => Err(failure),
@@ -97,6 +107,7 @@ impl UpdateBackend for FakeUpdates {
     }
 
     fn check(&self) -> BoxFuture<'_, Result<Option<Offer>, UpdateFailure>> {
+        let _ = self.append("checks", "check");
         let answer = self.answer("check.json");
         Box::pin(async move {
             let Some(answer) = answer else {
@@ -107,6 +118,11 @@ impl UpdateBackend for FakeUpdates {
             }
             Ok(answer.offer.map(|version| Offer { version }))
         })
+    }
+
+    fn count(&self, count: Count) -> BoxFuture<'_, bool> {
+        let taken = self.append("counts", &count.query()).is_ok();
+        Box::pin(async move { taken })
     }
 
     fn download<'a>(
@@ -166,6 +182,21 @@ mod tests {
             Ok(Some(Offer {
                 version: "9.0.0".into()
             }))
+        );
+        assert!(
+            fake.count(Count {
+                day: true,
+                month: false
+            })
+            .await
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("checks")).unwrap(),
+            "check\ncheck\n"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("counts")).unwrap(),
+            "d=1&m=0\n"
         );
         fs::write(
             dir.path().join("check.json"),

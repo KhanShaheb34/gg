@@ -17,6 +17,20 @@ as the rest of the site does. Anything else stops the script with the line it is
 the newest entry here is not the version in public/latest.json.
 -->
 
+## 0.7.0 (2026-12-01)
+
+See what changed in a file without leaving gg: a diff view, with syntax colours. Also: create a GitHub repository from gg.
+
+### What changed
+
+- **A diff view.** Click a file's name to see its changes in the graph's place: in the Commit tab, in a commit's or a stash's details, in Committed on branch, and in a pull request's files. "Show changes" is in a file's right-click menu too. It is read-only.
+- **Syntax colours in diffs.** 27 languages, among them TypeScript and TSX, JavaScript, Rust, Python, Go, Swift, Kotlin, Svelte, Vue, CSS and SCSS, HTML, JSON, TOML, YAML, Markdown and shell. The plain lines show first and the colours follow about a frame or two later, without anything moving. "Syntax colours in diffs" in Settings → Appearance turns them off.
+- **Keys in the diff view.** `[` and `]` step to the previous and next file, `P` and `N` to the previous and next change, Esc closes it, ⌘A and ⌘C select and copy. In the Commit tab, Enter opens the file and Space ticks it.
+- **Long lines.** A Wrap button in the diff's header wraps them; gg remembers the choice.
+- **Large and unusual files.** Very large diffs show a notice with "Show anyway", binary files say so, and very large or minified files stay uncoloured so the view stays quick.
+- **Create a repository on GitHub.** When the open repository has no remote, gg offers to create one on GitHub through the GitHub CLI you already use: pick a name and private or public, and gg can push the current branch straight away. It is in the Pull request tab, the push control and the Repository menu.
+- **Anonymous usage count.** When gg looks for updates it now also sends one small request to gg.shakirul.com with gg's version, system and processor, so we can see roughly how many people use gg and on what. The country is counted; your IP address is not stored, there is no identifier, and nothing about you or your repositories is sent. Updates still come from GitHub alone. "Share anonymous usage" in Settings → About turns it off.
+
 ## 0.6.0 (2026-11-29)
 
 Clone a repository from inside gg, and a long round of polish from two full reviews of the interface.

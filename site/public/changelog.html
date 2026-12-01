@@ -60,11 +60,30 @@
     <p class="lede">What changed in each release of gg, newest first. Each version links to its release on GitHub, with the downloads for every system and their checksums.</p>
   </section>
 
+  <article class="block release" id="v0.7.0" aria-labelledby="v0.7.0-title">
+    <span class="node" aria-hidden="true"></span>
+    <header class="release-head">
+      <h2 class="release-version" id="v0.7.0-title"><a class="ref ref-tag" href="#v0.7.0"><span class="sr-only">gg </span>v0.7.0</a></h2>
+      <span class="ref ref-latest">latest</span>
+      <p class="release-meta"><time datetime="2026-12-01">1 December 2026</time><a href="/github/releases/tag/v0.7.0">Downloads on GitHub</a></p>
+    </header>
+    <p class="release-lede">See what changed in a file without leaving gg: a diff view, with syntax colours. Also: create a GitHub repository from gg.</p>
+    <h3>What changed</h3>
+    <ul class="changes">
+      <li><b>A diff view.</b> Click a file's name to see its changes in the graph's place: in the Commit tab, in a commit's or a stash's details, in Committed on branch, and in a pull request's files. "Show changes" is in a file's right-click menu too. It is read-only.</li>
+      <li><b>Syntax colours in diffs.</b> 27 languages, among them TypeScript and TSX, JavaScript, Rust, Python, Go, Swift, Kotlin, Svelte, Vue, CSS and SCSS, HTML, JSON, TOML, YAML, Markdown and shell. The plain lines show first and the colours follow about a frame or two later, without anything moving. "Syntax colours in diffs" in Settings → Appearance turns them off.</li>
+      <li><b>Keys in the diff view.</b> <code>[</code> and <code>]</code> step to the previous and next file, <code>P</code> and <code>N</code> to the previous and next change, Esc closes it, ⌘A and ⌘C select and copy. In the Commit tab, Enter opens the file and Space ticks it.</li>
+      <li><b>Long lines.</b> A Wrap button in the diff's header wraps them; gg remembers the choice.</li>
+      <li><b>Large and unusual files.</b> Very large diffs show a notice with "Show anyway", binary files say so, and very large or minified files stay uncoloured so the view stays quick.</li>
+      <li><b>Create a repository on GitHub.</b> When the open repository has no remote, gg offers to create one on GitHub through the GitHub CLI you already use: pick a name and private or public, and gg can push the current branch straight away. It is in the Pull request tab, the push control and the Repository menu.</li>
+      <li><b>Anonymous usage count.</b> When gg looks for updates it now also sends one small request to gg.shakirul.com with gg's version, system and processor, so we can see roughly how many people use gg and on what. The country is counted; your IP address is not stored, there is no identifier, and nothing about you or your repositories is sent. Updates still come from GitHub alone. "Share anonymous usage" in Settings → About turns it off.</li>
+    </ul>
+  </article>
+
   <article class="block release" id="v0.6.0" aria-labelledby="v0.6.0-title">
     <span class="node" aria-hidden="true"></span>
     <header class="release-head">
       <h2 class="release-version" id="v0.6.0-title"><a class="ref ref-tag" href="#v0.6.0"><span class="sr-only">gg </span>v0.6.0</a></h2>
-      <span class="ref ref-latest">latest</span>
       <p class="release-meta"><time datetime="2026-11-29">29 November 2026</time><a href="/github/releases/tag/v0.6.0">Downloads on GitHub</a></p>
     </header>
     <p class="release-lede">Clone a repository from inside gg, and a long round of polish from two full reviews of the interface.</p>

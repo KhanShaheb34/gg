@@ -18,6 +18,7 @@ import type {
   DiffSource,
   FileDiff,
   CoreErrorDto,
+  HostOwners,
   DestCheck,
   InboxGroupBy,
   InboxRepoMatch,
@@ -62,7 +63,8 @@ export type EventName =
   | "menu-clone"
   | "menu-new-tab"
   | "menu-push"
-  | "menu-pull";
+  | "menu-pull"
+  | "menu-create-repo";
 
 /** The folder picker's title, and the folder it starts in. */
 export type PickFolder = { title?: string; defaultPath?: string };
@@ -413,6 +415,8 @@ export const api = {
   cloneDest: (parent: string, folder: string) => call<DestCheck>("clone_dest", { parent, folder }),
   /** The user's repositories on github.com through gh, or why not. */
   cloneRepos: () => call<RepoList>("clone_repos"),
+  /** The accounts a new GitHub repository can be made under, per host gh is signed in to (github.com first), or why not. */
+  repoCreateOwners: () => call<HostOwners[]>("repo_create_owners"),
   /** The repositories gg already has (open, recent), by their remotes. */
   cloneKnown: () => call<KnownRepo[]>("clone_known"),
   /**

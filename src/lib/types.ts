@@ -21,7 +21,7 @@ export type CoreErrorDto = {
 };
 
 /** A field of the form a request came from, which a refusal or error is about. */
-export type InputField = "location" | "name";
+export type InputField = "location" | "name" | "owner";
 
 export type ViewOptions = { branches: string[] | null; showRemotes: boolean; showTags: boolean; showStashes: boolean }; // branches null = all
 export type WorktreeInfo = {
@@ -163,6 +163,18 @@ export type RepoList = {
   login: string | null;
   repos: ListedRepo[];
   total: number;
+  problem: InboxProblem | null;
+  message: string | null;
+  detail: string | null;
+};
+/**
+ * The accounts of one GitHub host a new repository can be made under (`repo_create_owners`): the
+ * signed-in `login` and the organisations it can create repositories in; or why they could not be read.
+ */
+export type HostOwners = {
+  host: string;
+  login: string | null;
+  orgs: string[];
   problem: InboxProblem | null;
   message: string | null;
   detail: string | null;
@@ -678,7 +690,11 @@ export type OpRequest =
   // A blank body, pull request 0 or a thread id GitHub would not give: bad_request.
   | { op: "pr_reply"; number: number; threadId: string; body: string }
   | { op: "pr_resolve"; number: number; threadId: string; resolved: boolean }
-  | { op: "pr_comment"; number: number; body: string };
+  | { op: "pr_comment"; number: number; body: string }
+  // Makes owner/name on GitHub host `host` through `gh repo create … --source=. --remote origin` (the repository
+  // has no `origin`), then pushes `push` (the branch the user saw checked out) with its upstream set, unless it has
+  // no commit yet. A name GitHub would not take: bad_name (field "name"); an owner that is not one: field "owner".
+  | { op: "repo_create"; host: string; owner: string; name: string; private: boolean; description: string; push: string | null };
 
 /** What a new worktree checks out: an existing local branch, a new branch at a commit (full hash), or a commit, detached. */
 export type WorktreeBranch = { existing: string } | { create: string; at: string } | { detach: string };

@@ -222,6 +222,18 @@ pull request, the tab opens by itself (a setting). Open pull requests show as ma
 their branches and worktrees. Without `gh`, gg pushes the branch and opens GitHub's compare
 page instead. gg never reads or stores a GitHub token.
 
+A repository with no remote can be published from gg: **Create repository on GitHub…** (in
+the Pull request tab, as **Publish to GitHub** in the toolbar where Push and Pull go, with
+⌘⇧↑, or Repository › Create Repository on GitHub…) asks for the owner (you, or an
+organisation you can create repositories in), the name (the folder's, made into one GitHub
+takes, checked as you type), Private (the default) or Public, a description, and whether to
+push the current branch. gg runs `gh repo create <owner>/<name> --private|--public --source=.
+--remote origin`, then pushes the branch with its upstream set, as Publish does, with its
+progress and Stop. The repository then has its `origin` at once: the Pull request tab, Push and
+Pull and the graph's remote branches follow. If the push fails after the repository was made,
+gg says so, keeps `origin` and offers the push again. It is the only time gg adds a remote, and
+only when you click.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screens/pr-reply-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/screens/pr-reply-light.png">
@@ -382,7 +394,8 @@ On Windows and Linux, Ctrl stands for ⌘. Press **?** in the app for the full l
   the latest release (`latest.json`, on GitHub; GitHub answers through a redirect to its file
   host), and when there is a new version it downloads it from the same release. Otherwise the
   network is git talking to your own remotes (and cloning the ones you ask for), and `gh` when
-  you use pull requests or list your repositories to clone.
+  you use pull requests, list your repositories to clone, or create a repository on GitHub
+  for one that has no remote.
 - Those update checks are counted, anonymously, so that we know roughly how many people use
   gg, where, and on what. With **Share anonymous usage** on (Settings →
   About, on by default), each time gg looks for updates it also sends one small request to
@@ -418,7 +431,8 @@ On Windows and Linux, Ctrl stands for ⌘. Press **?** in the app for the full l
 
 - macOS 12 or later. (Windows and Linux builds exist; see [Install](#windows-and-linux).)
 - git 2.29 or later. With an older git, gg says so once and skips the background fetch.
-- Optional: the GitHub CLI `gh`, signed in, for pull requests.
+- Optional: the GitHub CLI `gh`, signed in, for pull requests and for creating a repository on
+  GitHub.
 - Optional: Claude Code or Codex, signed in, for Generate with AI.
 
 ## Build from source

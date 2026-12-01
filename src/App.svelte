@@ -47,6 +47,7 @@
   import { fromAppMenu, overlays } from "./lib/state/overlays.svelte";
   import { onUserPush } from "./lib/state/ops.svelte";
   import { runSync } from "./lib/state/branchSync.svelte";
+  import { openRepoCreate } from "./lib/state/repoCreate.svelte";
   import { loadDrafts } from "./lib/state/drafts.svelte";
   import { afterPush, forgetSuggestions, openPullRequestTab, prTabTitle, subjectOf } from "./lib/state/pullRequest.svelte";
   import { detailsBusy, prChecksOf } from "./lib/state/prDetails.svelte";
@@ -289,6 +290,18 @@
       });
     const stopPushMenu = onEvent("menu-push", () => fromSyncMenu("push"));
     const stopPullMenu = onEvent("menu-pull", () => fromSyncMenu("pull"));
+    // The Repository menu's Create Repository on GitHub…: the active repository's (said why
+    // not when it has an origin, or none is shown).
+    const stopCreateRepoMenu = onEvent("menu-create-repo", () =>
+      fromAppMenu(() => {
+        if (app.gitMissing) return;
+        if (app.inboxOpen || !active) {
+          toast("info", "Open a repository first: a GitHub repository is made for the one shown.");
+          return;
+        }
+        openRepoCreate(repoView(active.repoId), true);
+      }),
+    );
     // A push the user asked for may show the side panel's Pull request tab (pullRequest.svelte.ts).
     onUserPush(afterPush);
     // The webview's own context menu (Reload, Inspect…) is not the app's; text fields keep
@@ -315,6 +328,7 @@
       stopNewTabMenu();
       stopPushMenu();
       stopPullMenu();
+      stopCreateRepoMenu();
       onUserPush(null);
       document.removeEventListener("contextmenu", onContextMenu);
     };

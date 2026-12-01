@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchSync } from "./branchSync";
+import { branchSync, publishToGitHub } from "./branchSync";
 import { DETACHED, HEAD_HASH, inProgress, RUNNING, snap, UNBORN, worktree } from "./menus/menuTestData";
 import type { RepoSnapshot, WorktreeInfo } from "./types";
 
@@ -144,5 +144,19 @@ describe("branchSync", () => {
     expect(merging.pull!.disabledReason).toBe("A merge is in progress");
     expect(merging.push!.disabledReason).toBeUndefined();
     expect(branchSync(on(null, RUNNING))!.publish!.disabledReason).toBe("Wait for Push main to origin to end");
+  });
+});
+
+describe("publishToGitHub", () => {
+  it("offered with no remote at all and a branch checked out, unborn too", () => {
+    const none = on(null, { remotes: [] });
+    expect(publishToGitHub(none)).toEqual({ branch: "main", title: "Publish main to GitHub…", disabledReason: undefined });
+    expect(publishToGitHub({ ...none, ...UNBORN, remotes: [] })).toMatchObject({ branch: "main" });
+    expect(publishToGitHub({ ...none, ...RUNNING, remotes: [] })!.disabledReason).toMatch(/^Wait for /);
+  });
+
+  it("not with a remote, nor with HEAD detached", () => {
+    expect(publishToGitHub(on(null))).toBeNull();
+    expect(publishToGitHub({ ...on(null, { remotes: [] }), ...DETACHED, remotes: [] })).toBeNull();
   });
 });

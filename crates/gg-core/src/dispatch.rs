@@ -744,6 +744,10 @@ impl Core {
                 let NoArgs {} = parse(cmd, args)?;
                 to_json(self.repos()?.clone_repos().await)
             }
+            "repo_create_owners" => {
+                let NoArgs {} = parse(cmd, args)?;
+                to_json(self.repos()?.repo_create_owners().await)
+            }
             "clone_known" => {
                 let NoArgs {} = parse(cmd, args)?;
                 let recents = self.store.recents().into_iter().map(|r| r.path).collect();

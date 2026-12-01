@@ -59,6 +59,16 @@ gg runs git on repositories that may come from anyone, so these matter most:
   (github.com, `*.ghe.com`, or a host `gh` has credentials stored for), to send a token
   anywhere, to open a page off a GitHub host as a pull request's page, to clone into a folder
   that is already there, or to write to a repository without the user asking, is in scope.
+- **Creating a repository on GitHub.** For a repository with no remote, gg asks `gh` one
+  read-only GraphQL question (the accounts and organisations a repository can be made under)
+  when the dialog opens, and runs `gh repo create <owner>/<name> --private|--public
+  [--description=<text>] --source=. --remote origin` only when the user presses Create
+  repository: an argument array, never a shell, the owner and name checked first (GitHub's
+  rules, never starting with `-`), the description after `=` so it is never read as an option.
+  `gh` adds the remote `origin`; gg then pushes the branch the user chose with its own push.
+  gg never reads or stores a token for it, and it is the only way gg adds a remote. Any way to
+  make gg create a repository, add a remote or push without that click, to create one other
+  than the one shown in the dialog, or to send a token anywhere, is in scope.
 - **Generate with AI.** Any way for gg to run an AI tool without the user's click, to send it
   more than is said below, to put a repository's text on its command line or in the command
   log, or to let the tool run a command, read a file or change the repository (see below).

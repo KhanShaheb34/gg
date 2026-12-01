@@ -1761,6 +1761,22 @@ pub enum OpRequest {
         number: u32,
         body: String,
     },
+    /// Makes repository `owner/name` on GitHub host `host` for this repository, which has no
+    /// remote named `origin`, private or public, with `description` (empty: none), through `gh
+    /// repo create <owner>/<name> --private|--public [--description=<text>] --source=. --remote
+    /// origin` in the main worktree; then, with `push` (the branch the user saw checked out),
+    /// pushes that branch to `origin` with its upstream set, as Publish does, unless it has no
+    /// commit yet. The only way gg adds a remote, and only on the user's click.
+    RepoCreate {
+        host: String,
+        owner: String,
+        name: String,
+        private: bool,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        push: Option<String>,
+    },
 }
 
 /// What a new worktree checks out: an existing local branch, a new branch made at a commit
@@ -1786,8 +1802,9 @@ pub struct WorktreePath {
 
 impl OpRequest {
     /// Whether the request runs from the main worktree whichever is active: the worktree
-    /// operations, which name the worktree they are about, and the pull request ones
-    /// (`pr_create`, `pr_reply`, `pr_resolve`, `pr_comment`), which need none.
+    /// operations, which name the worktree they are about, the pull request ones
+    /// (`pr_create`, `pr_reply`, `pr_resolve`, `pr_comment`), which need none, and
+    /// `repo_create`, which is about the whole repository.
     pub fn runs_in_main(&self) -> bool {
         matches!(
             self,
@@ -1798,6 +1815,7 @@ impl OpRequest {
                 | Self::PrReply { .. }
                 | Self::PrResolve { .. }
                 | Self::PrComment { .. }
+                | Self::RepoCreate { .. }
         )
     }
 
@@ -1882,7 +1900,8 @@ impl OpRequest {
             | Self::PrCreate { .. }
             | Self::PrReply { .. }
             | Self::PrResolve { .. }
-            | Self::PrComment { .. } => None,
+            | Self::PrComment { .. }
+            | Self::RepoCreate { .. } => None,
         }
     }
 
@@ -1967,7 +1986,8 @@ impl OpRequest {
             | Self::PrCreate { .. }
             | Self::PrReply { .. }
             | Self::PrResolve { .. }
-            | Self::PrComment { .. } => None,
+            | Self::PrComment { .. }
+            | Self::RepoCreate { .. } => None,
         }
     }
 }
@@ -2175,8 +2195,10 @@ pub struct OpOutcome {
 pub enum InputField {
     /// Where a new worktree goes.
     Location,
-    /// The new branch's name.
+    /// The new branch's name (a new repository's, for `repo_create`).
     Name,
+    /// The account a new repository is made under (`repo_create`).
+    Owner,
 }
 
 /// A recently opened repository.

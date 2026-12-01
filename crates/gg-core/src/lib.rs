@@ -21,6 +21,7 @@ pub mod notice;
 pub mod ops;
 mod platform;
 pub mod pr_details;
+pub mod publish;
 pub mod repo;
 pub mod shell_line;
 pub mod store;

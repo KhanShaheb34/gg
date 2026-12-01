@@ -633,6 +633,29 @@ const REPOS: Record<string, RepoScript> = {
   empty(git) {
     git("init", "-q", "-b", "main");
   },
+  /**
+   * No remote at all, in a folder whose name GitHub would not take as it is ("my shop": the
+   * name offered is `my-shop`): `main` with "Start the shop", "Price the cart" and "Add a
+   * coupon", an identity. git's `insteadOf` sends `https://github.com/<owner>/my-shop.git`, for
+   * the owners `octo` and `acme`, to bare repositories beside it (`my-shop-<owner>.git`), so the
+   * push after the fake gh's `repo create` (which adds that address as `origin`, see
+   * `GG.gh.run`) stays on disk. Nothing is ever made on GitHub.
+   */
+  "my shop"(git, write, dir) {
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "Ada Lovelace");
+    git("config", "user.email", "ada@example.com");
+    for (const subject of ["Start the shop", "Price the cart", "Add a coupon"]) {
+      write(`${subject.replaceAll(" ", "-").toLowerCase()}.txt`, `${subject}\n`);
+      git("add", "-A");
+      git("commit", "-q", "-m", subject);
+    }
+    for (const owner of ["octo", "acme"]) {
+      const bare = path.join(path.dirname(dir), `my-shop-${owner}.git`);
+      git("init", "-q", "--bare", "-b", "main", bare);
+      git("config", `url.${bare}.insteadOf`, `https://github.com/${owner}/my-shop.git`);
+    }
+  },
   /** 3,000 linear commits on `main` ("Big commit 1" is the oldest), made with fast-import. */
   big(git, _write, dir) {
     git("init", "-q", "-b", "main");
@@ -800,8 +823,9 @@ export function cliFolders(home: string, extra = 0): string[] {
  * `auth-token`, `pr-view`, `api-graphql`; a pull request's own `pr-view-<n>` and
  * `api-graphql-<n>` first, when set; the Pull request tab's writes: `gql-reply`, `gql-resolve`,
  * `gql-unresolve` (`gh api graphql` with that mutation) and `pr-comment`; the Pull requests
- * page's query, `gql-inbox`, or `gql-inbox-<host>` for `GH_HOST` `<host>`, its dots as `_`),
- * else prints nothing.
+ * page's query, `gql-inbox`, or `gql-inbox-<host>` for `GH_HOST` `<host>`, its dots as `_`; the
+ * Create repository dialog's accounts, `gql-owners`, and `repo-create`), else prints nothing. A
+ * call may first run a script the test set (`run`), in the folder gh runs in, as gh runs git.
  * A call that exits 0 then puts the answers set for it with `then` in place (what GitHub
  * answers once it has the write). `ssh -G` says the host it is asked about is itself.
  */
@@ -827,7 +851,7 @@ cat > "$d/calls/$i/stdin"
 key="$1-$2"
 case " $* " in *" --head "*) if [ "$key" = pr-list ]; then key=pr-list-head; fi;; esac
 if [ "$key" = api-graphql ]; then
-  for a in "$@"; do case "$a" in *unresolveReviewThread*) key=gql-unresolve;; *resolveReviewThread*) key=gql-resolve;; *GgInboxDetails*) key=gql-inbox-details;; *GgInbox*) key=gql-inbox;; *GgRepos*) key=gql-repos;; esac; done
+  for a in "$@"; do case "$a" in *unresolveReviewThread*) key=gql-unresolve;; *resolveReviewThread*) key=gql-resolve;; *GgInboxDetails*) key=gql-inbox-details;; *GgInbox*) key=gql-inbox;; *GgRepos*) key=gql-repos;; *GgOwners*) key=gql-owners;; esac; done
   if grep -q addPullRequestReviewThreadReply "$d/calls/$i/stdin"; then key=gql-reply; fi
 fi
 case "$key" in gql-inbox*) if [ -n "$GH_HOST" ]; then
@@ -840,6 +864,8 @@ if [ "$key" = pr-view ]; then n="$3"; fi
 if [ "$key" = api-graphql ]; then for a in "$@"; do case "$a" in n=*) n="\${a#n=}";; esac; done; fi
 if [ -n "$n" ] && { [ -f "$d/replies/$key-$n.out" ] || [ -f "$d/replies/$key-$n.code" ]; }; then key="$key-$n"; fi
 r="$d/replies/$key"
+# What gh itself does in the repository it runs in (repo create's git remote add), set by the test.
+if [ -f "$r.run" ]; then sh "$r.run" > "$d/calls/$i/ran" 2>&1; fi
 if [ -f "$r.sleep" ]; then sleep "$(cat "$r.sleep")"; fi
 if [ -f "$r.err" ]; then cat "$r.err" >&2; fi
 if [ -f "$r.out" ]; then cat "$r.out"; fi
@@ -1035,6 +1061,8 @@ export type FakeGh = {
   fast(key: string): void;
   /** Once a call of `key` exits 0, calls of each key of `then` answer (exit 0) with its text. */
   then(key: string, then: Record<string, string>): void;
+  /** Calls of `key` first run `script` (sh, in gh's folder, before answering): what gh itself does there. */
+  run(key: string, script: string): void;
   /** Each call's arguments so far, oldest first. */
   calls(): string[][];
   /** What the call `i` (0 = first) read on stdin. */
@@ -1060,6 +1088,9 @@ function fakeGh(home: string): FakeGh {
     },
     fast(key) {
       rmSync(path.join(dir, "replies", `${key}.sleep`), { force: true });
+    },
+    run(key, script) {
+      writeFileSync(path.join(dir, "replies", `${key}.run`), script);
     },
     then(key, then) {
       const into = path.join(dir, "replies", `${key}.then`);

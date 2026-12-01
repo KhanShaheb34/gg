@@ -220,7 +220,7 @@ export const SHORTCUT_TABLE: readonly ShortcutRow[] = [
   },
   {
     group: "Actions",
-    does: "Push the current branch (Publish one with no upstream)",
+    does: "Push the current branch (Publish one with no upstream; Publish to GitHub with no remote)",
     keys: [["Mod", "Shift", "ArrowUp"]],
     kind: "push",
     // ⌘⇧↑ in a text field selects to its start: left to it.

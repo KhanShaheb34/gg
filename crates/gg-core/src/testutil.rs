@@ -513,7 +513,7 @@ if (: < /dev/tty) 2>/dev/null; then echo yes > "$c/tty"; fi
 cat > "$c/stdin"
 key="$1-$2"
 case " $* " in *" --head "*) if [ "$key" = pr-list ]; then key=pr-list-head; fi;; esac
-if [ "$key" = api-graphql ]; then for a in "$@"; do case "$a" in *GgInboxDetails*) key=gql-inbox-details;; *GgInbox*) key=gql-inbox;; *GgRepos*) key=gql-repos;; esac; done; fi
+if [ "$key" = api-graphql ]; then for a in "$@"; do case "$a" in *GgInboxDetails*) key=gql-inbox-details;; *GgInbox*) key=gql-inbox;; *GgRepos*) key=gql-repos;; *GgOwners*) key=gql-owners;; esac; done; fi
 case "$key" in gql-inbox*) if [ -n "$GH_HOST" ]; then
   h="$(printf '%s' "$GH_HOST" | tr . _)"
   if [ -f "$d/replies/$key-$h.code" ]; then key="$key-$h"; fi

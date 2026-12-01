@@ -5,12 +5,13 @@
   Push does (to an upstream of another name, through the Push dialog, which names where it
   goes). A count of 0 stays, quiet: nothing to push says so, a pull still fetches first. A
   branch with no upstream offers Publish there instead, through the Push dialog (as its
-  menu's Push). ⌘⇧↑ and ⌘⇧↓ (Ctrl elsewhere) do the same. Nothing shows when HEAD is
-  detached or the repository has no remote. While an action runs in the repository they wait
-  (the counts are about to change). See branchSync.ts.
+  menu's Push). A repository with no remote at all offers Publish to GitHub instead (the
+  Create repository dialog: made there through gh, as its origin). ⌘⇧↑ and ⌘⇧↓ (Ctrl
+  elsewhere) do the same. Nothing shows when HEAD is detached. While an action runs in the
+  repository they wait (the counts are about to change). See branchSync.ts.
 -->
 <script lang="ts">
-  import { branchSync } from "../branchSync";
+  import { branchSync, publishToGitHub } from "../branchSync";
   import { isMac } from "../platform";
   import { runSync, syncSending } from "../state/branchSync.svelte";
   import type { RepoView } from "../state/repo.svelte";
@@ -21,6 +22,8 @@
   const PULL_KEYS = isMac() ? "⌘⇧↓" : "Ctrl+Shift+↓";
 
   const sync = $derived(branchSync(view.snapshot));
+  /** No remote at all: Publish to GitHub. */
+  const github = $derived(sync === null ? publishToGitHub(view.snapshot) : null);
   /**
    * A click sent, until its outcome: the core's snapshot shows the operation running a moment
    * later, and a second click meanwhile must not send it again.
@@ -97,6 +100,23 @@
         <span class="count">{count(p.count)}</span>
       </button>
     {/if}
+  </div>
+{:else if github}
+  <div class="sync" role="group" aria-label={github.title} data-testid="branch-sync">
+    <button
+      class="part publish"
+      data-testid="sync-publish-github"
+      aria-label={github.title}
+      aria-disabled={!!github.disabledReason}
+      title={tip(github.title, PUSH_KEYS, "This repository has no remote: create one on GitHub, through gh, as its origin.", github.disabledReason)}
+      onclick={() => void runSync(view, "push")}
+    >
+      <!-- An arrow up: out to the remote. -->
+      <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true">
+        <path d="M5 10.6V1.9M1.7 5.1 5 1.8l3.3 3.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <span>Publish to GitHub</span>
+    </button>
   </div>
 {/if}
 

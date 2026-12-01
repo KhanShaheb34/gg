@@ -71,6 +71,18 @@
   --diff-hunk-bg: rgba(37, 99, 235, 0.05);
   --diff-add-mark: #236932;
   --diff-del-mark: #a92a28;
+  /* Syntax colours in the diff view: a few calm inks, comments quieter than the code, each
+     at 4.5:1 on the page, the added and removed tints and the changed part's (contrast.test.ts):
+     a comment in a changed part takes a stronger grey, so comments elsewhere can stay quiet.
+     Never the only sign of anything: the + and − stay. */
+  --syn-comment: #676a79;
+  --syn-comment-changed: #545662;
+  --syn-keyword: #7c2aa9;
+  --syn-string: #085f4e;
+  --syn-number: #07578d;
+  --syn-type: #7a4806;
+  --syn-function: #2f48bb;
+  --syn-punct: #464a56;
 
   --shadow-pop: 0 1px 2px rgba(16, 18, 27, 0.06), 0 10px 28px rgba(16, 18, 27, 0.12);
   --shadow-menu: 0 0 0 0.5px rgba(16, 18, 27, 0.06), 0 2px 4px rgba(16, 18, 27, 0.06), 0 12px 32px rgba(16, 18, 27, 0.16);
@@ -144,6 +156,14 @@
   --diff-hunk-bg: rgba(107, 155, 255, 0.07);
   --diff-add-mark: #5cc97a;
   --diff-del-mark: #ff6b66;
+  --syn-comment: #8c90a1;
+  --syn-comment-changed: #c0c3cc;
+  --syn-keyword: #ddbaf5;
+  --syn-string: #77d8c0;
+  --syn-number: #92cfef;
+  --syn-type: #f0bf75;
+  --syn-function: #b6c6f9;
+  --syn-punct: #d0d2da;
 
   --shadow-pop: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.5);
   --shadow-menu: 0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 2px 4px rgba(0, 0, 0, 0.3), 0 14px 36px rgba(0, 0, 0, 0.55);

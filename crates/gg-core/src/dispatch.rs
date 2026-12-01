@@ -285,6 +285,28 @@ struct PatchDiffArgs {
     /// GitHub's list counted lines added or removed for it.
     #[serde(default)]
     lines_changed: bool,
+    /// The UI's name for the view it is shown in: its syntax colours are worked out for it (a
+    /// newer request for the same view stops them).
+    #[serde(default)]
+    view: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DiffSyntaxArgs {
+    /// The ticket a diff's `syntax` gave.
+    ticket: u64,
+    /// Answer as soon as the first rows are coloured (else once every row is).
+    #[serde(default)]
+    first: bool,
+}
+
+/// A diff's colours as `diff_syntax` answers: each line's tokens, and whether they are every
+/// line's (else only the first rows have theirs, the rest are plain for now).
+#[derive(Serialize)]
+struct DiffColours<'a> {
+    lines: &'a [String],
+    done: bool,
 }
 
 #[derive(Deserialize)]
@@ -834,6 +856,7 @@ impl Core {
                             &a.path,
                             a.old_path.as_deref(),
                             a.anyway,
+                            self.store.settings().diff_syntax,
                         )
                         .await?,
                 )
@@ -846,7 +869,18 @@ impl Core {
                     a.status,
                     a.patch.as_deref(),
                     a.lines_changed,
+                    a.view
+                        .as_deref()
+                        .filter(|_| self.store.settings().diff_syntax),
                 ))
+            }
+            "diff_syntax" => {
+                let a: DiffSyntaxArgs = parse(cmd, args)?;
+                let got = crate::syntax::worker::colours(a.ticket, a.first).await;
+                to_json(got.as_ref().map(|(lines, done)| DiffColours {
+                    lines: lines.as_slice(),
+                    done: *done,
+                }))
             }
             "worktree_default_path" => {
                 let a: DefaultPathArgs = parse(cmd, args)?;

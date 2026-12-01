@@ -29,8 +29,8 @@ use crate::git::runner::{GitRunner, STOPPED, git_failed};
 /// The options every diff is read with: plain text, none of the repository's programs, the
 /// same prefixes whatever `diff.noprefix` or `diff.mnemonicPrefix` say, paths from the top
 /// (not `diff.relative`), a submodule as its two commits (not `diff.submodule=log`), renames
-/// found as the file lists find them.
-pub(crate) const DIFF_OPTIONS: [&str; 8] = [
+/// found as the file lists find them, each side's blob by its full id (for its syntax colours).
+pub(crate) const DIFF_OPTIONS: [&str; 9] = [
     "--no-color",
     "--no-ext-diff",
     "--no-textconv",
@@ -39,6 +39,7 @@ pub(crate) const DIFF_OPTIONS: [&str; 8] = [
     "--src-prefix=a/",
     "--dst-prefix=b/",
     "-M",
+    "--full-index",
 ];
 
 /// How much of a diff gg reads by itself: past either, the file is "too large" (Show anyway).
@@ -292,6 +293,9 @@ pub(crate) struct Section {
     pub copied: bool,
     pub binary: bool,
     pub hunks: Vec<DiffHunk>,
+    /// Each side's blob, by its id (`index <old>..<new>`): none for a side that is not there.
+    pub old_blob: Option<String>,
+    pub new_blob: Option<String>,
 }
 
 impl Section {
@@ -375,6 +379,7 @@ impl Section {
             deletions,
             conflicted,
             body,
+            syntax: None,
         }
     }
 }
@@ -446,6 +451,14 @@ pub(crate) fn parse_patch(out: &[u8]) -> Vec<Section> {
                 s.path = unquote(p);
             } else if let Some(idx) = text.strip_prefix("index ") {
                 // `index <old>..<new> <mode>`: the mode when it did not change.
+                let ids = idx.split(' ').next().unwrap_or_default();
+                if let Some((old, new)) = ids.split_once("..") {
+                    let blob = |id: &str| {
+                        (is_object_name(id) && id.bytes().any(|b| b != b'0')).then(|| id.to_owned())
+                    };
+                    s.old_blob = blob(old);
+                    s.new_blob = blob(new);
+                }
                 if let Some((_, mode)) = idx.split_once(' ') {
                     let mode = mode.trim().to_owned();
                     s.old_mode.get_or_insert_with(|| mode.clone());
@@ -698,6 +711,7 @@ pub(crate) fn untracked_diff(
         deletions: 0,
         conflicted: false,
         body: DiffBody::NoText,
+        syntax: None,
     };
     if content[..content.len().min(BINARY_PEEK)].contains(&0) {
         diff.body = DiffBody::Binary;
@@ -840,6 +854,29 @@ mod tests {
             (20, 1, 21, 1)
         );
         assert_eq!(h.header, "");
+    }
+
+    /// Each side's blob by its full id (`--full-index`); a side that is not there has none.
+    #[test]
+    fn each_sides_blob_is_read_by_its_full_id() {
+        let (a, b) = ("a".repeat(40), "b".repeat(40));
+        let zero = "0".repeat(40);
+        let out = format!(
+            "diff --git a/m b/m\nindex {a}..{b} 100644\n--- a/m\n+++ b/m\n@@ -1 +1 @@\n-x\n+y\n\
+             diff --git a/n b/n\nnew file mode 100644\nindex {zero}..{b}\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+y\n\
+             diff --git a/s b/s\nindex 1111111..2222222 100644\n"
+        );
+        let s = parse_patch(out.as_bytes());
+        assert_eq!(s[0].old_blob.as_deref(), Some(a.as_str()));
+        assert_eq!(s[0].new_blob.as_deref(), Some(b.as_str()));
+        assert_eq!(s[0].old_mode.as_deref(), Some("100644"));
+        assert_eq!(s[1].old_blob, None);
+        assert_eq!(s[1].new_blob.as_deref(), Some(b.as_str()));
+        // Short ids (no --full-index) are not ids to read by.
+        assert_eq!(
+            (s[2].old_blob.as_deref(), s[2].new_blob.as_deref()),
+            (None, None)
+        );
     }
 
     #[test]

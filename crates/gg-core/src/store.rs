@@ -67,6 +67,7 @@ pub struct SettingsPatch {
     #[serde(default, deserialize_with = "present")]
     pub clone_dir: Option<Option<String>>,
     pub diff_wrap: Option<bool>,
+    pub diff_syntax: Option<bool>,
 }
 
 /// A change to [`RepoPrefs`]: only the fields present are changed.
@@ -445,6 +446,9 @@ impl Store {
             if let Some(wrap) = patch.diff_wrap {
                 data.settings.diff_wrap = wrap;
             }
+            if let Some(syntax) = patch.diff_syntax {
+                data.settings.diff_syntax = syntax;
+            }
             if let Some(tool) = patch.ai_tool {
                 data.settings.ai_tool = tool;
             }
@@ -638,6 +642,7 @@ impl StoreData {
                 ai_notice_seen: list(settings, "aiNoticeSeen"),
                 clone_dir: field(settings, "cloneDir"),
                 diff_wrap: field(settings, "diffWrap").unwrap_or(defaults.diff_wrap),
+                diff_syntax: field(settings, "diffSyntax").unwrap_or(defaults.diff_syntax),
             },
             repo_prefs,
         })
@@ -695,6 +700,7 @@ impl StoreData {
                     "aiNoticeSeen",
                     "cloneDir",
                     "diffWrap",
+                    "diffSyntax",
                 ],
             )
             || lost_prefs
@@ -1769,6 +1775,47 @@ mod tests {
             .update_settings(patch(serde_json::json!({ "diffWrap": true })))
             .unwrap();
         assert!(!store.restore_default_settings().unwrap().diff_wrap);
+    }
+
+    /// The diff view's syntax colours: on by default (a settings file from before the setting,
+    /// without it, reads as on), turned off and kept across a reload; a value that is not a
+    /// boolean reads as on; reset to defaults turns it on.
+    #[test]
+    fn diff_syntax_is_on_by_default_and_kept() {
+        let config = tempfile::tempdir().unwrap();
+        let store = Store::load(config.path());
+        assert!(store.settings().diff_syntax);
+        // An older settings file, without it.
+        fs::write(
+            config.path().join("state.json"),
+            r#"{"settings": {"diffWrap": true, "theme": "dark"}}"#,
+        )
+        .unwrap();
+        let old = Store::load(config.path()).settings();
+        assert!(old.diff_syntax);
+        assert!(old.diff_wrap);
+        let store = Store::load(config.path());
+        let s = store
+            .update_settings(patch(serde_json::json!({ "diffSyntax": false })))
+            .unwrap();
+        assert!(!s.diff_syntax);
+        assert!(s.diff_wrap, "the other settings stay");
+        assert!(!Store::load(config.path()).settings().diff_syntax);
+        assert!(
+            serde_json::from_value::<SettingsPatch>(serde_json::json!({"diffSyntax": "no"}))
+                .is_err()
+        );
+        fs::write(
+            config.path().join("state.json"),
+            r#"{"settings": {"diffSyntax": 0}}"#,
+        )
+        .unwrap();
+        assert!(Store::load(config.path()).settings().diff_syntax);
+        let store = Store::load(config.path());
+        store
+            .update_settings(patch(serde_json::json!({ "diffSyntax": false })))
+            .unwrap();
+        assert!(store.restore_default_settings().unwrap().diff_syntax);
     }
 
     /// Showing the Pull request tab after a push: on by default, turned off and on, kept

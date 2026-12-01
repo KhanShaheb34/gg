@@ -22,16 +22,22 @@ use crate::git::diff::{
 };
 use crate::git::runner::{CmdKind, GitRunner, Stop};
 use crate::repo::manager::{Repo, RepoManager, canonical, lock};
+use crate::syntax::job::{Job, Side};
+use crate::syntax::{MAX_FILE_BYTES, MAX_FILE_LINES, worker};
 
 impl RepoManager {
     /// The diff of `path` (relative to the top of the worktree; `old_path`, its name before a
     /// rename or copy, when the list knows one) as `source` says, for view `view`; read up to
     /// gg's cap, or (`anyway`) up to the most it reads at all. See the module comment.
     ///
+    /// `syntax`: its syntax colours are worked out too, after it, on threads of their own (the
+    /// diff's `syntax` is the ticket they wait under: `crate::syntax::worker::colours`).
+    ///
     /// `bad_request` for a path that is not plain and relative, an object name that is not a
     /// full one, or a worktree that is not one of the repository's; `path_missing` for a
     /// worktree whose folder is gone; `io` "Stopped." when a newer request for the same view
     /// took its place.
+    #[allow(clippy::too_many_arguments)]
     pub async fn file_diff(
         &self,
         repo_id: u32,
@@ -40,7 +46,10 @@ impl RepoManager {
         path: &str,
         old_path: Option<&str>,
         anyway: bool,
+        syntax: bool,
     ) -> Result<FileDiff> {
+        // The colours of the file the view showed are of no use now.
+        worker::cancel(view);
         let repo = self.get(repo_id)?;
         check_relative(path)?;
         if let Some(old) = old_path {
@@ -86,13 +95,32 @@ impl RepoManager {
                 commits_diff(&runner, &repo, from.as_deref(), to, path, old_path, anyway).await
             }
         };
+        let colours_stop = Stop::new();
+        let mut read = read.map(|(diff, sides)| {
+            let job = if syntax {
+                let colours_runner = repo.runner.with_stop(colours_stop.clone());
+                colour_job(&diff, sides, colours_runner)
+            } else {
+                None
+            };
+            (diff, job)
+        });
         {
+            // Still this view's newest request: its colouring is registered (a read a newer
+            // one replaced, finishing late, must not drop the newer one's), in the same step
+            // as the view is let go, so no newer request comes in between.
             let mut views = lock(&repo.diff_views);
             if views.get(view).is_some_and(|s| Arc::ptr_eq(s, &stop)) {
                 views.remove(view);
+                if let Ok((diff, job)) = &mut read
+                    && let Some(job) = job.take()
+                {
+                    diff.syntax = Some(worker::register(view, job, Some(colours_stop)));
+                    lock(&repo.syntax_views).insert(view.to_owned());
+                }
             }
         }
-        read
+        read.map(|(diff, _)| diff)
     }
 
     /// Makes every diff wait this long before git starts (tests and the devserver only): a
@@ -110,14 +138,19 @@ impl RepoManager {
 /// GitHub's list gave it) from `patch`, the lines GitHub gave for it (`None`: it gave none, as
 /// for a large or binary file). `lines_changed`: GitHub's list counted lines added or removed;
 /// a rename or a copy without lines is "no line changed" only when it counted none, else its
-/// lines were left out and the view says so.
+/// lines were left out and the view says so. `colours_for`: the view whose syntax colours of
+/// it are worked out too (each hunk on its own: there is no file to colour whole).
 pub fn patch_diff(
     path: &str,
     old_path: Option<&str>,
     status: EntryStatus,
     patch: Option<&str>,
     lines_changed: bool,
+    colours_for: Option<&str>,
 ) -> FileDiff {
+    if let Some(view) = colours_for {
+        worker::cancel(view);
+    }
     let hunks = patch.map(parse_hunks).unwrap_or_default();
     let mut diff = crate::git::diff::Section {
         path: path.to_owned(),
@@ -135,7 +168,145 @@ pub fn patch_diff(
     if patch.is_none_or(|p| p.trim().is_empty()) && !only_moved {
         diff.body = DiffBody::NotGiven;
     }
+    if let (Some(view), DiffBody::Text { hunks, .. }) = (colours_for, &diff.body)
+        // Past the caps (a minified or huge file): plain, and no colouring started at all.
+        && crate::syntax::within_caps(hunks.iter().flat_map(|h| &h.lines).map(|l| l.text.as_str()))
+    {
+        let job = Job {
+            path: path.to_owned(),
+            hunks: hunks.clone(),
+            old: None,
+            new: None,
+            alone: true,
+        };
+        diff.syntax = Some(worker::register(view, job, None));
+    }
     diff
+}
+
+/// How many lines `hunks` hold.
+fn lines_in(hunks: &[crate::dto::DiffHunk]) -> usize {
+    hunks.iter().map(|h| h.lines.len()).sum()
+}
+
+/// What a diff's two sides are, for its syntax colours.
+pub(crate) enum Sides {
+    /// Nothing to colour from.
+    None,
+    /// A worktree's file: the old side its HEAD's blob (`None`: none, or not a plain file), the
+    /// new side the file on the disk in `dir` (`on_disk`: a plain file is there).
+    Worktree {
+        dir: PathBuf,
+        old: Option<String>,
+        on_disk: bool,
+    },
+    /// An untracked file's content, as read for its diff.
+    Untracked(Vec<u8>),
+    /// Two commits' blobs, read in `cwd`.
+    Commits {
+        cwd: PathBuf,
+        old: Option<String>,
+        new: Option<String>,
+    },
+}
+
+/// A plain file's mode (not a link, not a submodule).
+fn is_file(mode: Option<&str>) -> bool {
+    matches!(mode, Some("100644" | "100755" | "100664"))
+}
+
+/// The syntax colours' job for `diff` (read from `sides`, git run by `runner`): none when it
+/// has no lines to colour, or more than the colours' cap.
+fn colour_job(diff: &FileDiff, sides: Sides, runner: GitRunner) -> Option<Job> {
+    let DiffBody::Text {
+        hunks,
+        truncated: false,
+    } = &diff.body
+    else {
+        return None;
+    };
+    if lines_in(hunks) > 2 * MAX_FILE_LINES {
+        return None;
+    }
+    let handle = tokio::runtime::Handle::try_current().ok()?;
+    let blob = |cwd: &Path, id: String| -> Side {
+        let (runner, handle, cwd) = (runner.clone(), handle.clone(), cwd.to_path_buf());
+        Side {
+            blob: Some(id.clone()),
+            read: Box::new(move || read_blob(&handle, &runner, &cwd, &id)),
+        }
+    };
+    let (old, new) = match sides {
+        Sides::None => return None,
+        Sides::Worktree { dir, old, on_disk } => {
+            let old = old.map(|id| blob(&dir, id));
+            let path = diff.path.clone();
+            let new = on_disk.then(|| Side {
+                blob: None,
+                read: Box::new(move || read_on_disk(&dir, &path)),
+            });
+            (old, new)
+        }
+        Sides::Untracked(content) => (
+            None,
+            Some(Side {
+                blob: None,
+                read: Box::new(move || Some(content)),
+            }),
+        ),
+        Sides::Commits { cwd, old, new } => {
+            (old.map(|id| blob(&cwd, id)), new.map(|id| blob(&cwd, id)))
+        }
+    };
+    if old.is_none() && new.is_none() {
+        return None;
+    }
+    Some(Job {
+        path: diff.path.clone(),
+        hunks: hunks.clone(),
+        old,
+        new,
+        alone: false,
+    })
+}
+
+/// Blob `id`'s content, read with git in `cwd` up to the colours' caps (`None` past them).
+fn read_blob(
+    handle: &tokio::runtime::Handle,
+    runner: &GitRunner,
+    cwd: &Path,
+    id: &str,
+) -> Option<Vec<u8>> {
+    let cap = Cap {
+        bytes: MAX_FILE_BYTES,
+        lines: MAX_FILE_LINES,
+    };
+    let read = handle
+        .block_on(read_capped(runner, cwd, &["cat-file", "blob", id], cap))
+        .ok()?;
+    (!read.over && read.code == 0).then_some(read.out)
+}
+
+/// The file `path` of the worktree at `dir` as it is on the disk, found as an untracked file is
+/// (inside the worktree only, no link followed); `None` when it is not a plain file there, or
+/// is larger than the colours' cap.
+fn read_on_disk(dir: &Path, path: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+
+    use super::untracked::{Found, open_inside};
+    let root = canonical(dir);
+    let names = resolve(&root, path).ok()??;
+    let Ok(Found::File(file, size)) = open_inside(&root, &names) else {
+        return None;
+    };
+    if size > MAX_FILE_BYTES as u64 {
+        return None;
+    }
+    let mut content = Vec::new();
+    file.take(MAX_FILE_BYTES as u64 + 1)
+        .read_to_end(&mut content)
+        .ok()?;
+    (content.len() <= MAX_FILE_BYTES).then_some(content)
 }
 
 /// The folder of worktree `asked` of the repository whose snapshot is `snap`: one it lists,
@@ -207,6 +378,7 @@ fn section_of(
             if first.deleted && next.new_file {
                 first.deleted = false;
                 first.new_mode = next.new_mode;
+                first.new_blob = next.new_blob.clone();
                 first.binary |= next.binary;
                 first.hunks.extend(next.hunks);
             }
@@ -230,7 +402,8 @@ async fn blob_size(runner: &GitRunner, cwd: &Path, spec: &str) -> Option<u64> {
 
 /// The diff of `read` (git's output for the file) as the file's: too large past the cap
 /// (`size` then said, as `size` finds it), cut when shown anyway past the most; unchanged
-/// when git said nothing of it.
+/// when git said nothing of it. Also each side's blob (when it is a plain file's), for its
+/// syntax colours.
 async fn finish(
     read: crate::git::diff::Capped,
     path: &str,
@@ -238,8 +411,20 @@ async fn finish(
     anyway: bool,
     conflicted: bool,
     size: impl std::future::Future<Output = Option<u64>>,
-) -> FileDiff {
-    match section_of(&read.out, path, old_path, !read.over) {
+) -> (FileDiff, Blobs) {
+    let section = section_of(&read.out, path, old_path, !read.over);
+    let blobs = section.as_ref().map_or_else(Blobs::default, |s| Blobs {
+        old: s
+            .old_blob
+            .clone()
+            .filter(|_| is_file(s.old_mode.as_deref())),
+        new: s
+            .new_blob
+            .clone()
+            .filter(|_| is_file(s.new_mode.as_deref())),
+        new_is_file: is_file(s.new_mode.as_deref()),
+    });
+    let diff = match section {
         // Its header is read even when its lines are not (what changed, its modes).
         Some(section) if read.over && !anyway => FileDiff {
             additions: 0,
@@ -266,6 +451,7 @@ async fn finish(
                 size: size.await,
                 can_show: !anyway,
             },
+            syntax: None,
         },
         None => FileDiff {
             path: path.to_owned(),
@@ -278,8 +464,18 @@ async fn finish(
             deletions: 0,
             conflicted,
             body: DiffBody::Unchanged,
+            syntax: None,
         },
-    }
+    };
+    (diff, blobs)
+}
+
+/// Each side's blob, when it is a plain file's; whether the new side is a plain file.
+#[derive(Default)]
+struct Blobs {
+    old: Option<String>,
+    new: Option<String>,
+    new_is_file: bool,
 }
 
 /// `path` in the worktree at `dir` against its HEAD (the empty tree before the first commit),
@@ -290,7 +486,7 @@ async fn worktree_diff(
     path: &str,
     old_path: Option<&str>,
     anyway: bool,
-) -> Result<FileDiff> {
+) -> Result<(FileDiff, Sides)> {
     let filters = crate::ai::context::no_filters(runner, dir).await?;
     let specs = pathspecs(path, old_path);
     let diff_args = |base: &str| -> Vec<String> {
@@ -342,7 +538,14 @@ async fn worktree_diff(
     }
     let file = dir.join(path);
     let size = async move { std::fs::metadata(&file).ok().map(|m| m.len()) };
-    Ok(finish(read, path, old_path, anyway, conflicted, size).await)
+    let (diff, blobs) = finish(read, path, old_path, anyway, conflicted, size).await;
+    let on_disk = blobs.new_is_file && diff.status != EntryStatus::D;
+    let sides = Sides::Worktree {
+        dir: dir.to_path_buf(),
+        old: blobs.old,
+        on_disk,
+    };
+    Ok((diff, sides))
 }
 
 /// `path` in commit `to` against commit `from` (the empty tree when `None`).
@@ -354,7 +557,7 @@ async fn commits_diff(
     path: &str,
     old_path: Option<&str>,
     anyway: bool,
-) -> Result<FileDiff> {
+) -> Result<(FileDiff, Sides)> {
     if !is_object_name(to) || from.is_some_and(|f| !is_object_name(f)) {
         return Err(CoreError::new(
             ErrorCode::BadRequest,
@@ -393,14 +596,20 @@ async fn commits_diff(
             }
         }
     };
-    Ok(finish(read, path, old_path, anyway, false, size).await)
+    let (diff, blobs) = finish(read, path, old_path, anyway, false, size).await;
+    let sides = Sides::Commits {
+        cwd,
+        old: blobs.old,
+        new: blobs.new,
+    };
+    Ok((diff, sides))
 }
 
 /// The untracked file `path` of the worktree at `dir`, read from the disk: only inside the
 /// worktree, no link on the way followed and the file itself never followed if it is a link
 /// (its target is what it holds, as git has it); see `repo/untracked.rs`. A name the UI got
 /// lossily (not valid UTF-8) is found by reading its folder.
-async fn read_untracked(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff> {
+async fn read_untracked(dir: &Path, path: &str, anyway: bool) -> Result<(FileDiff, Sides)> {
     let dir = dir.to_path_buf();
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || read_untracked_now(&dir, &path, anyway))
@@ -410,7 +619,22 @@ async fn read_untracked(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff
         })?
 }
 
-fn read_untracked_now(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff> {
+/// The untracked file's diff, and its content (for its colours) when it is a plain file read
+/// whole and not past the colours' cap.
+fn read_untracked_now(dir: &Path, path: &str, anyway: bool) -> Result<(FileDiff, Sides)> {
+    let (diff, content) = read_untracked_content(dir, path, anyway)?;
+    let sides = match content {
+        Some(c) if c.len() <= MAX_FILE_BYTES => Sides::Untracked(c),
+        _ => Sides::None,
+    };
+    Ok((diff, sides))
+}
+
+fn read_untracked_content(
+    dir: &Path,
+    path: &str,
+    anyway: bool,
+) -> Result<(FileDiff, Option<Vec<u8>>)> {
     use std::io::Read;
 
     use super::untracked::{Found, Refused, open_inside};
@@ -425,10 +649,11 @@ fn read_untracked_now(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff> 
         deletions: 0,
         conflicted: false,
         body: DiffBody::Missing,
+        syntax: None,
     };
     let root = canonical(dir);
     let Some(names) = resolve(&root, path)? else {
-        return Ok(missing());
+        return Ok((missing(), None));
     };
     let cap = Cap::of(anyway);
     let found = open_inside(&root, &names).map_err(|e| match e {
@@ -440,16 +665,19 @@ fn read_untracked_now(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff> 
             .with_detail(e.to_string()),
     })?;
     match found {
-        Found::Missing => Ok(missing()),
+        Found::Missing => Ok((missing(), None)),
         Found::Link(target) => {
             let text = target.to_string_lossy().into_owned();
-            Ok(untracked_diff(
-                path,
-                text.as_bytes(),
-                true,
-                text.len() as u64,
-                false,
-                anyway,
+            Ok((
+                untracked_diff(
+                    path,
+                    text.as_bytes(),
+                    true,
+                    text.len() as u64,
+                    false,
+                    anyway,
+                ),
+                None,
             ))
         }
         Found::Folder => {
@@ -460,12 +688,12 @@ fn read_untracked_now(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff> 
                 old: None,
                 new: None,
             };
-            Ok(d)
+            Ok((d, None))
         }
         Found::Special => {
             let mut d = missing();
             d.body = DiffBody::NoText;
-            Ok(d)
+            Ok((d, None))
         }
         Found::File(file, size) => {
             let mut content = Vec::new();
@@ -477,7 +705,8 @@ fn read_untracked_now(dir: &Path, path: &str, anyway: bool) -> Result<FileDiff> 
                 })?;
             let over = content.len() > cap.bytes;
             content.truncate(cap.bytes);
-            Ok(untracked_diff(path, &content, false, size, over, anyway))
+            let diff = untracked_diff(path, &content, false, size, over, anyway);
+            Ok((diff, (!over).then_some(content)))
         }
     }
 }
@@ -539,24 +768,59 @@ mod tests {
             EntryStatus::M,
             Some("@@ -1,2 +1,2 @@\n a\n-b\n+c"),
             true,
+            None,
         );
         assert_eq!((d.additions, d.deletions), (1, 1));
         assert!(matches!(d.body, DiffBody::Text { .. }));
         // Left out by GitHub (large, binary): said so.
-        let d = patch_diff("logo.png", None, EntryStatus::A, None, false);
+        let d = patch_diff("logo.png", None, EntryStatus::A, None, false, None);
         assert_eq!(d.body, DiffBody::NotGiven);
         assert_eq!(d.status, EntryStatus::A);
         // A rename with no change of lines: nothing to show but the rename.
-        let d = patch_diff("b.md", Some("a.md"), EntryStatus::R, None, false);
+        let d = patch_diff("b.md", Some("a.md"), EntryStatus::R, None, false, None);
         assert_eq!(d.body, DiffBody::NoText);
         assert_eq!(d.old_path.as_deref(), Some("a.md"));
         // A rename whose changed lines GitHub left out: said to be left out, still a rename.
         for status in [EntryStatus::R, EntryStatus::C] {
-            let d = patch_diff("b.md", Some("a.md"), status, None, true);
+            let d = patch_diff("b.md", Some("a.md"), status, None, true, None);
             assert_eq!(d.body, DiffBody::NotGiven);
             assert_eq!(d.status, status);
             assert_eq!(d.old_path.as_deref(), Some("a.md"));
         }
+    }
+
+    /// A pull request's lines past the colours' caps (a very long line, too many bytes): no
+    /// colouring is started for them at all.
+    #[test]
+    fn a_pull_requests_lines_past_the_caps_start_no_colouring() {
+        let long = format!(
+            "@@ -1 +1 @@\n-a\n+{}\n",
+            "x".repeat(crate::syntax::MAX_LINE_BYTES + 1)
+        );
+        let many: String = std::iter::once("@@ -0,0 +1,12000 @@\n".to_owned())
+            .chain((0..12_000).map(|i| format!("+let v{i} = \"{}\";\n", "y".repeat(100))))
+            .collect();
+        for patch in [&long, &many] {
+            let d = patch_diff(
+                "a.ts",
+                None,
+                EntryStatus::M,
+                Some(patch),
+                true,
+                Some("test-caps"),
+            );
+            assert!(matches!(d.body, DiffBody::Text { .. }));
+            assert_eq!(d.syntax, None);
+        }
+        let d = patch_diff(
+            "a.ts",
+            None,
+            EntryStatus::M,
+            Some("@@ -1 +1 @@\n-a\n+b\n"),
+            true,
+            Some("test-caps"),
+        );
+        assert!(d.syntax.is_some(), "within the caps: coloured");
     }
 
     /// The old name's part stands in only when the output is whole: cut at the cap, the part

@@ -30,13 +30,15 @@
     notHere?: string;
     /** Shows a file's changes (and the files, for previous and next). */
     onopen?: (file: FileChange, files: FileChange[]) => void;
+    /** The pointer rests on a file's row (its changes are worked out ahead). */
+    onhover?: (file: FileChange) => void;
     /** The file whose changes show, if they were opened from here. */
     current?: string | null;
     /** The list the diff view hands the focus back to (DiffOrigin's kind). */
     diffList?: string;
   };
 
-  let { id, label, files, more = 0, testid, listTestid, moreTestid, repoId = null, notHere, onopen, current = null, diffList }: Props = $props();
+  let { id, label, files, more = 0, testid, listTestid, moreTestid, repoId = null, notHere, onopen, onhover, current = null, diffList }: Props = $props();
 
   const uid = Math.random().toString(36).slice(2, 8);
   /** The row the keys are on (-1: none yet). */
@@ -184,6 +186,7 @@
       data-status={f.status}
       data-testid={testid}
       onclick={() => onRowClick(i)}
+      onpointerenter={() => onhover?.(f)}
     >
       <span class="name selectable" class:deleted={f.status === "D"} dir="auto">{visibleText(name)}</span>
       <span class="where selectable">

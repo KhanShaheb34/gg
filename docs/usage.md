@@ -179,8 +179,22 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   that replaced it is marked more strongly, trailing whitespace on a changed line is marked,
   and where changed lines mix CR LF and LF the CR shows. Hunks are quiet separators with the
   function git names; **N** and **P** go to the next and previous one. Text can be selected;
-  ⌘C copies the lines' own text, without numbers or markers (⌘A, every line). There is no
-  syntax colouring. A binary file, one too large to show at once (with its size, and **Show
+  ⌘C copies the lines' own text, without numbers or markers (⌘A, every line). Code is
+  coloured by its language, found by the file's name and extension (else a script's `#!`
+  line): Rust, TypeScript and TSX (JSX too), JavaScript, Svelte, Vue, JSON, YAML, TOML,
+  Markdown, HTML, CSS and SCSS, Python, Go, Java, Kotlin, Swift, C and C++, C#, Ruby, PHP,
+  shell scripts, SQL, Dockerfiles and Makefiles; other files stay plain. Each side of the diff
+  is coloured whole from its first line, so a line inside a comment or a string that started
+  above a hunk is coloured as one (a pull request's file only has GitHub's lines: each hunk is
+  coloured from its own first line, which can be wrong at its top). The colours come a moment
+  after the lines (the first rows' first), without moving anything; a file the pointer rests on
+  in a list, and the files before and after the one shown, are coloured ahead, so they open
+  coloured; a file larger than 1 MB or 20,000 lines, one with
+  a line longer than 4,000 bytes (minified code), or one that takes more than 1.5 s to colour
+  stays plain. They are a few calm inks, comments quieter than the code, each readable on the
+  added and removed tints; colour is never the only sign of a change (the + and − stay).
+  **Syntax colours in diffs** (Settings › Appearance) turns them off: then no colouring work is
+  done at all. A binary file, one too large to show at once (with its size, and **Show
   anyway**), one with no line changed (a rename, a mode, an empty file), a file made a link (both
   sides shown), a submodule moved, a
   file with conflicts (the working tree's lines, with git's markers), and one with no changes

@@ -46,9 +46,12 @@ async fn diff_of(
     old: Option<&str>,
     anyway: bool,
 ) -> Result<FileDiff, CoreError> {
-    tokio::time::timeout(TIMEOUT, m.file_diff(id, "view", source, path, old, anyway))
-        .await
-        .expect("answers")
+    tokio::time::timeout(
+        TIMEOUT,
+        m.file_diff(id, "view", source, path, old, anyway, false),
+    )
+    .await
+    .expect("answers")
 }
 
 /// The lines of a text diff as git shows them: `+x`, `-y`, ` z`, `\ note`.
@@ -977,14 +980,18 @@ async fn a_newer_request_for_the_view_stops_the_older_one() {
     let wt = worktree(repo.path());
     let m = h.m.clone();
     let wt2 = wt.clone();
-    let older =
-        tokio::spawn(async move { m.file_diff(id, "view", &wt2, "a.txt", None, false).await });
+    let older = tokio::spawn(async move {
+        m.file_diff(id, "view", &wt2, "a.txt", None, false, false)
+            .await
+    });
     tokio::time::sleep(Duration::from_millis(200)).await;
     // Another view is its own: it does not stop the first.
     let m = h.m.clone();
     let wt3 = wt.clone();
-    let elsewhere =
-        tokio::spawn(async move { m.file_diff(id, "other", &wt3, "a.txt", None, false).await });
+    let elsewhere = tokio::spawn(async move {
+        m.file_diff(id, "other", &wt3, "a.txt", None, false, false)
+            .await
+    });
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!older.is_finished());
     h.m.set_diff_delay(Duration::ZERO);

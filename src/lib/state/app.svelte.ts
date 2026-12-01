@@ -70,6 +70,7 @@ export const app = $state({
     aiNoticeSeen: [],
     cloneDir: null,
     diffWrap: false,
+    diffSyntax: true,
   } as Settings,
   /** The file settings are kept in, as the core says. */
   settingsFile: "",

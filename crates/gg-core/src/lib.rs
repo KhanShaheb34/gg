@@ -25,6 +25,7 @@ pub mod publish;
 pub mod repo;
 pub mod shell_line;
 pub mod store;
+pub mod syntax;
 #[cfg(any(test, feature = "testutil"))]
 pub mod testutil;
 pub mod update;

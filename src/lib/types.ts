@@ -437,6 +437,8 @@ export type Settings = {
   cloneDir: string | null;
   /** The diff view wraps long lines (off: they scroll sideways). */
   diffWrap: boolean;
+  /** The diff view colours code by its syntax (off: no colouring work at all). */
+  diffSyntax: boolean;
 };
 
 /** A command-line AI tool gg can run (the core's `AiTool`). */
@@ -816,4 +818,6 @@ export type FileDiff = {
   deletions: number;
   conflicted: boolean;
   body: DiffBody;
+  /** The ticket its syntax colours wait under (`api.diffSyntax`), when they are being worked out. */
+  syntax?: number;
 };

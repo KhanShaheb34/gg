@@ -15,6 +15,7 @@
   import { isMac, isWindows } from "../platform";
   import { app, notify, setTheme } from "../state/app.svelte";
   import { openCliDialog, refreshCli, removeCli, removeShellLine, turnOffShellGg } from "../state/cli.svelte";
+  import { diffSyntaxChanged } from "../state/diff.svelte";
   import { showDialog } from "../state/overlays.svelte";
   import { findRepoView } from "../state/repo.svelte";
   import { ai, modelFor, refreshAi, VARIABLE_HINTS } from "../state/ai.svelte";
@@ -66,6 +67,7 @@
     cloneDir: new SettingField("cloneDir", TEXT_DELAY_MS),
     updates: new SettingField("checkForUpdates"),
     prTab: new SettingField("openPrTabAfterPush"),
+    syntax: new SettingField("diffSyntax"),
     aiTool: new SettingField("aiTool"),
     claudeModel: new SettingField("aiModels", TEXT_DELAY_MS),
     codexModel: new SettingField("aiModels", TEXT_DELAY_MS),
@@ -502,6 +504,35 @@
           </p>
           <p class="hint">In the graph, the details and the command log; the full date is in their tooltips.</p>
           {#if fields.dates.error}<p class="problem" role="alert">{fields.dates.error}</p>{/if}
+        </div>
+      </div>
+      <div class="setting">
+        <div class="name"><span>Diffs</span>{@render status(fields.syntax)}</div>
+        <div class="control">
+          <label class="check-row update-auto">
+            <input
+              class="checkbox"
+              type="checkbox"
+              checked={app.settings.diffSyntax}
+              data-testid="settings-diff-syntax"
+              onchange={(e) => {
+                const on = e.currentTarget.checked;
+                app.settings.diffSyntax = on;
+                fields.syntax.set(on);
+                // Off: plain at once. On: once saved, the files shown are read again for their colours.
+                if (!on) diffSyntaxChanged(false);
+                else void fields.syntax.flush().then((saved) => saved && app.settings.diffSyntax && diffSyntaxChanged(true));
+              }}
+            />
+            <span>
+              Syntax colours in diffs
+              <span class="check-note"
+                >Code in a file’s changes is coloured by its language: Rust, TypeScript, Svelte, Python, Go and about twenty more. Very
+                large files and very long lines stay plain.</span
+              >
+            </span>
+          </label>
+          {#if fields.syntax.error}<p class="problem" role="alert">{fields.syntax.error}</p>{/if}
         </div>
       </div>
     </section>

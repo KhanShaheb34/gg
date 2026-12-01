@@ -11,6 +11,7 @@ mod loader;
 mod manager;
 mod pr_details;
 pub(crate) mod prs;
+mod publish;
 pub mod state;
 mod untracked;
 

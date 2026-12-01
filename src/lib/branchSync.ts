@@ -1,5 +1,6 @@
 // The sync control beside Fetch: how the current branch stands with its upstream (↓ behind,
-// ↑ ahead; 0 when level, quiet, never gone), or Publish when it has none, and what clicking
+// ↑ ahead; 0 when level, quiet, never gone), or Publish when it has none (Publish to GitHub
+// when the repository has no remote at all: a repository made there through gh), and what clicking
 // each does (⌘⇧↑ and ⌘⇧↓ do the same). The counts are the snapshot's, the
 // same the branch's label in the graph shows, so a fetch that lands updates them. Each runs
 // the request its branch menu's item sends: Pull, the current branch's pull (the core's
@@ -110,4 +111,24 @@ export function branchSync(snap: RepoSnapshot): BranchSync | null {
         };
   }
   return { branch, upstream, pull, push, publish: null };
+}
+
+/** The repository has no remote: Publish to GitHub (a repository made there through gh, as its origin). */
+export type SyncGitHub = {
+  branch: string;
+  /** Its tooltip and accessible name: "Publish main to GitHub…". */
+  title: string;
+  disabledReason: string | undefined;
+};
+
+/**
+ * Publish to GitHub, for a repository with no remote and a branch checked out (one with no
+ * commit yet too: the repository is made empty, and nothing is pushed); null otherwise (it has
+ * a remote, or HEAD is detached).
+ */
+export function publishToGitHub(snap: RepoSnapshot): SyncGitHub | null {
+  const branch = snap.head.branch;
+  if (branch === null || snap.remotes.length > 0) return null;
+  const running = snap.op === null ? undefined : `Wait for ${visibleText(snap.op.title)} to end`;
+  return { branch, title: `Publish ${shown(branch)} to GitHub…`, disabledReason: running };
 }

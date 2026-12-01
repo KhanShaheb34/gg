@@ -3,7 +3,8 @@
   changes) unless a branch's menu asked for another; then a line at the top names that one,
   with a button back to the current branch. It shows the branch's open pull request when it
   has one (the list's, one just made here, or one gh knows of); else the form to make one;
-  else why none can be made there, plainly, with what to do: HEAD detached, no remote, a
+  else why none can be made there, plainly, with what to do: HEAD detached, no remote (with
+  Create repository on GitHub…, which makes one through gh as the repository's origin), a
   remote not on GitHub, the default branch, gh missing or signed out (where the branch can
   still be pushed and GitHub's compare page opened). While the list of pull requests loads
   for the first time, the tab says it is looking (the branch, and a quiet line): the form shows
@@ -40,6 +41,7 @@
   import PullRequestForm from "./PullRequestForm.svelte";
   import PullRequestView from "./PullRequestView.svelte";
   import { repoPrSource } from "../state/prSource.svelte";
+  import { openRepoCreate } from "../state/repoCreate.svelte";
 
   let { view, branch }: { view: RepoView; branch: string | null } = $props();
 
@@ -209,7 +211,7 @@
   });
 
   const REASONS = {
-    no_remote: "This repository has no remote. Add one on GitHub to open pull requests from here.",
+    no_remote: "This repository has no remote.",
     not_github: `${PR_REASONS.not_github}: pull requests are made on GitHub only.`,
   };
 </script>
@@ -288,6 +290,23 @@
           <p>Make a branch for the change, or choose Create pull request… from another branch’s menu.</p>
         {:else}
           <p class="box-lead">{REASONS[shown.why]}</p>
+          {#if shown.why === "no_remote"}
+            {@const busy = snap.op === null ? undefined : `Wait for ${snap.op.title} to end`}
+            <p>Create it on GitHub, through gh, to push it and open pull requests from here.</p>
+            <div class="box-actions">
+              <button
+                class="create-repo"
+                type="button"
+                data-pr-focus
+                data-testid="pr-create-repo"
+                aria-disabled={!!busy}
+                title={busy}
+                onclick={() => {
+                  if (!busy) openRepoCreate(view);
+                }}>Create repository on GitHub…</button
+              >
+            </div>
+          {/if}
         {/if}
       </div>
     </div>
@@ -377,5 +396,43 @@
 
   .box-lead {
     color: var(--text);
+  }
+
+  .box-actions {
+    margin-top: 4px;
+  }
+
+  /* As the commit panel's buttons. */
+  .create-repo {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding: 0 12px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-size: var(--fs-sm);
+    font-weight: 550;
+    white-space: nowrap;
+    transition:
+      background-color 80ms linear,
+      border-color 80ms linear;
+  }
+
+  .create-repo:hover:not([aria-disabled="true"]) {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
+  }
+
+  .create-repo:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .create-repo[aria-disabled="true"] {
+    border-color: var(--border-strong);
+    background: var(--bg-pressed);
+    color: var(--text-faint);
   }
 </style>

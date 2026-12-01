@@ -112,6 +112,20 @@ impl RepoManager {
         }
     }
 
+    /// Forgets `repo`'s pull requests and loads them at once: a remote was just added (a
+    /// repository made on GitHub), so what was said without one (not on GitHub) no longer
+    /// holds, and the tabs show them as not known yet until the list comes.
+    pub(crate) async fn reload_prs_for_new_remote(self: &Arc<Self>, repo: &Arc<Repo>) {
+        {
+            let mut slot = repo.slot.write().await;
+            if slot.closed {
+                return;
+            }
+            slot.prs = PrSlot::default();
+        }
+        self.spawn_load_prs(repo, PrTrigger::Created);
+    }
+
     /// Re-reads the repository as [`RepoManager::refresh`] does, for the user: also loads
     /// the pull requests (in the background, at most once every 60 s).
     pub async fn refresh_by_user(self: &Arc<Self>, repo_id: u32) -> Result<RepoSnapshot> {

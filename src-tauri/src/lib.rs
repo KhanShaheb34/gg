@@ -209,11 +209,16 @@ const MENU_CLONE: &str = "clone";
 const MENU_PUSH: &str = "push";
 const MENU_PULL: &str = "pull";
 
+/// The Repository menu's "Create Repository on GitHub…": the active repository's, made through
+/// gh and added as its `origin`; the UI opens the dialog on the `menu-create-repo` event (and
+/// says why not when the repository has an `origin` already, or none is open).
+const MENU_CREATE_REPO: &str = "create-repo";
+
 /// The Repository menu (both platforms).
 fn repository_menu<R: tauri::Runtime>(
     app: &AppHandle<R>,
 ) -> tauri::Result<tauri::menu::Submenu<R>> {
-    use tauri::menu::{MenuItem, Submenu};
+    use tauri::menu::{MenuItem, PredefinedMenuItem, Submenu};
     Submenu::with_items(
         app,
         "Repository",
@@ -221,6 +226,14 @@ fn repository_menu<R: tauri::Runtime>(
         &[
             &MenuItem::with_id(app, MENU_PUSH, "Push", true, Some("CmdOrCtrl+Shift+Up"))?,
             &MenuItem::with_id(app, MENU_PULL, "Pull", true, Some("CmdOrCtrl+Shift+Down"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(
+                app,
+                MENU_CREATE_REPO,
+                "Create Repository on GitHub…",
+                true,
+                None::<&str>,
+            )?,
         ],
     )
 }
@@ -255,8 +268,8 @@ const MENU_QUIT: &str = "quit";
 
 /// The window's menu on Windows and Linux, which have no app menu bar: File with "New Tab…"
 /// (Ctrl+T), "Open Repository…" (Ctrl+O), "Clone Repository…" (Ctrl+Shift+O), "Settings…"
-/// (Ctrl+,), "Install ‘gg’ Command…" and "Quit"; Repository with "Push" (Ctrl+Shift+Up) and
-/// "Pull" (Ctrl+Shift+Down); Help with "Keyboard Shortcuts" and "About gg". No item takes Ctrl+W (the UI closes the active tab with it) nor F1 (the UI's own
+/// (Ctrl+,), "Install ‘gg’ Command…" and "Quit"; Repository with "Push" (Ctrl+Shift+Up),
+/// "Pull" (Ctrl+Shift+Down) and "Create Repository on GitHub…"; Help with "Keyboard Shortcuts" and "About gg". No item takes Ctrl+W (the UI closes the active tab with it) nor F1 (the UI's own
 /// shortcut for the shortcuts sheet).
 #[cfg(not(target_os = "macos"))]
 fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
@@ -321,7 +334,7 @@ fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu:
 
 /// The macOS menu bar: Tauri's default with "Settings…" and "Install ‘gg’ Command…" in the
 /// app menu, a File menu with "New Tab…", "Open Repository…" and "Clone Repository…", a
-/// Repository menu with "Push" and "Pull", and a Help menu with "Keyboard Shortcuts", minus
+/// Repository menu with "Push", "Pull" and "Create Repository on GitHub…", and a Help menu with "Keyboard Shortcuts", minus
 /// "Close Window", whose Cmd+W would close the whole window; the UI uses Cmd+W to close the
 /// active tab instead (the red traffic light still closes the window).
 #[cfg(target_os = "macos")]
@@ -537,6 +550,8 @@ pub fn run() {
             let _ = app.emit("menu-push", ());
         } else if id == MENU_PULL {
             let _ = app.emit("menu-pull", ());
+        } else if id == MENU_CREATE_REPO {
+            let _ = app.emit("menu-create-repo", ());
         }
         #[cfg(not(target_os = "macos"))]
         if id == MENU_QUIT {

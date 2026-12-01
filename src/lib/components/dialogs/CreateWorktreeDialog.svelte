@@ -158,7 +158,8 @@
       const outcome = await runOp(repoId, request, { ownErrors: ["bad_name", "bad_request"], ownRefusals: true });
       if (isRefusal(outcome) && open) {
         const field = outcome.field;
-        if (field === null) general = outcome.message;
+        // A worktree's form has a location and a name (an owner is a new repository's).
+        if (field === null || field === "owner") general = outcome.message;
         else refused = { field, message: outcome.message, sent: field === "name" ? sent.name : sent.location };
         pending = false;
         return;
@@ -171,7 +172,7 @@
     } catch (e) {
       if (e instanceof CoreError && (e.code === "bad_name" || e.code === "bad_request") && open) {
         const field = e.field;
-        if (field === null) general = e.message;
+        if (field === null || field === "owner") general = e.message;
         else refused = { field, message: e.message, sent: field === "name" ? sent.name : sent.location };
         pending = false;
         return;

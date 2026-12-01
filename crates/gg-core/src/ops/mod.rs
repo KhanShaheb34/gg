@@ -16,6 +16,7 @@ mod network;
 pub(crate) mod order;
 pub(crate) mod pr;
 mod progress;
+mod publish;
 mod stash;
 mod worktree;
 
@@ -96,6 +97,9 @@ pub(crate) struct OpCtx<'a> {
     pub(crate) created: Arc<std::sync::Mutex<Option<String>>>,
     /// The commit the operation made (its full hash), once made.
     pub(crate) committed: Arc<std::sync::Mutex<Option<String>>>,
+    /// The field of the form the request came from that the body's failure is about (a new
+    /// repository's name GitHub has already), for the outcome's `field`.
+    pub(crate) about: About,
     /// What git was stopped in when the operation's turn read it.
     pub(crate) turn_in_progress: std::sync::OnceLock<Option<InProgressKind>>,
 }
@@ -796,6 +800,36 @@ fn prepare(request: &OpRequest) -> Result<Prepared> {
                 }),
             )
         }
+        OpRequest::RepoCreate {
+            host,
+            owner,
+            name,
+            private,
+            description,
+            push,
+        } => {
+            publish::check(&host, &owner, &name, &description, push.as_deref())?;
+            let title = match &push {
+                Some(branch) => format!("Create {owner}/{name} on GitHub and push {branch}"),
+                None => format!("Create {owner}/{name} on GitHub"),
+            };
+            (
+                fixed(title),
+                body(move |ctx, _| {
+                    Box::pin(async move {
+                        let request = publish::Request {
+                            host: &host,
+                            owner: &owner,
+                            name: &name,
+                            private,
+                            description: &description,
+                            push: push.as_deref(),
+                        };
+                        publish::create(ctx, request).await
+                    })
+                }),
+            )
+        }
     };
     Ok(Prepared { title, body })
 }
@@ -882,6 +916,8 @@ enum Ran {
 
 /// Where a body says what it made (a worktree's path, a commit's hash) for the outcome.
 type Said = Arc<std::sync::Mutex<Option<String>>>;
+/// Where a body says which field of the form its failure is about.
+pub(crate) type About = Arc<std::sync::Mutex<Option<InputField>>>;
 
 /// What a body said in `slot`, if anything.
 fn said(slot: &Said) -> Option<String> {
@@ -1045,8 +1081,9 @@ impl RepoManager {
         // Where the body says which worktree it made (worktree_add), or which commit (commit).
         let created = Arc::new(std::sync::Mutex::new(None));
         let committed = Arc::new(std::sync::Mutex::new(None));
+        let about: About = Arc::new(std::sync::Mutex::new(None));
         let inner = tokio::spawn({
-            let made = (created.clone(), committed.clone());
+            let made = (created.clone(), committed.clone(), about.clone());
             let (m, started) = (self.clone(), started.clone());
             async move { m.run_body(turn, op_id, &started, &made).await }
         });
@@ -1086,7 +1123,7 @@ impl RepoManager {
             hints: Vec::new(),
             created: created.lock().unwrap_or_else(|e| e.into_inner()).take(),
             committed: committed.lock().unwrap_or_else(|e| e.into_inner()).take(),
-            field: None,
+            field: about.lock().unwrap_or_else(|e| e.into_inner()).take(),
             snapshot,
         };
         match ran {
@@ -1157,7 +1194,7 @@ impl RepoManager {
         turn: Turn,
         op_id: u64,
         started: &AtomicBool,
-        made: &(Said, Said),
+        made: &(Said, Said, About),
     ) -> Result<(String, Ran)> {
         let Turn {
             repo,
@@ -1187,6 +1224,7 @@ impl RepoManager {
             held_walk: std::sync::Mutex::new(None),
             created: made.0.clone(),
             committed: made.1.clone(),
+            about: made.2.clone(),
             turn_in_progress: std::sync::OnceLock::new(),
         };
         // A request runs only in the worktree it was asked for: switching worktrees never
@@ -1800,6 +1838,7 @@ mod tests {
             held_walk: std::sync::Mutex::new(None),
             created: Arc::default(),
             committed: Arc::default(),
+            about: Arc::default(),
             turn_in_progress: std::sync::OnceLock::new(),
         };
         let mark = log.since(0).last().map_or(0, |c| c.id);

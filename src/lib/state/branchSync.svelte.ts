@@ -1,13 +1,15 @@
 // What the toolbar's sync control and ⌘⇧↑ / ⌘⇧↓ (the native menu's Push and Pull) do: the
-// current branch's push, pull or Publish, as branchSync.ts words them. A click (or the keys)
+// current branch's push, pull or Publish (Publish to GitHub with no remote at all), as
+// branchSync.ts words them. A click (or the keys)
 // sent is held per repository until its outcome, so a second meanwhile sends nothing.
 
-import { branchSync } from "../branchSync";
+import { branchSync, publishToGitHub } from "../branchSync";
 import PushDialog from "../components/dialogs/PushDialog.svelte";
 import { toast } from "./app.svelte";
 import { runOp } from "./ops.svelte";
 import { showDialog } from "./overlays.svelte";
 import type { RepoView } from "./repo.svelte";
+import { openRepoCreate } from "./repoCreate.svelte";
 
 /** The push or pull sent from the control or the keys, by repository, until its outcome. */
 export const syncSending: Record<number, "pull" | "push" | undefined> = $state({});
@@ -25,6 +27,13 @@ export async function runSync(view: RepoView, kind: "pull" | "push", fromKeys = 
     if (fromKeys) toast("info", why.endsWith(".") ? why : `${why}.`);
   };
   if (!s) {
+    // No remote at all: a push publishes to GitHub (the Create repository dialog).
+    const github = publishToGitHub(snap);
+    if (github && kind === "push") {
+      if (github.disabledReason) return say(github.disabledReason);
+      openRepoCreate(view, fromKeys);
+      return;
+    }
     say(snap.remotes.length === 0 ? "This repository has no remote" : `There is no branch checked out to ${kind}`);
     return;
   }

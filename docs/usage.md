@@ -274,7 +274,10 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   auth token --hostname` whether a host other than github.com is GitHub (its answer never
   read), `gh pr view <number> --json …` for one's
   description, merge status, checks, comments and reviews, and `gh api graphql` with one read-only query
-  for its review threads (and what you may do to each); each names the repository. Only when
+  for its review threads (and what you may do to each); each names the repository. For a
+  repository with no remote, Create repository on GitHub… asks `gh api graphql` once (read
+  only) for the accounts you can create a repository under, and only on its button runs `gh
+  repo create` (see Actions). Only when
   you click Reply, Resolve, Unresolve or Comment: `gh api graphql --input -` for a reply (the
   query and your text sent to `gh` as JSON on its input), `gh api graphql -f query=… -f
   thread=<id>` to resolve or unresolve, and `gh pr comment <number> --repo <repo> --body-file
@@ -491,8 +494,35 @@ on the selected row) for its menu. Items that cannot run say why when you point 
   branch has diverged) offers Fetch, Pull and Force push… on its notice. A branch whose
   upstream has another name gets the Push dialog instead, which names where the push goes.
   A branch with no upstream gets **Publish** in the same place: the Push dialog, as its
-  menu's Push… opens it. Nothing shows when HEAD is detached or the repository has no remote;
-  while an action runs, the counts wait for it.
+  menu's Push… opens it. A repository with no remote at all gets **Publish to GitHub** there
+  (and from ⌘⇧↑): the Create repository dialog (see below). Nothing shows when HEAD is
+  detached; while an action runs, the counts wait for it.
+- **Create repository on GitHub…** makes a GitHub repository for a repository with no remote,
+  through `gh` (installed and signed in, as for pull requests; gg never reads or stores a
+  token). It is offered in the Pull request tab of such a repository, as **Publish to GitHub**
+  in the toolbar, with ⌘⇧↑, and in the Repository menu; not once the repository has a remote
+  named `origin` (the menu then says so). The dialog starts on the name: the folder's, made
+  into one GitHub takes (each run of characters other than letters, digits, `.`, `-` and `_`
+  becomes `-`: `my shop` gives `my-shop`), checked as you type (at most 100 characters, not
+  `.` or `..`, not starting with `-` or ending in `.git`). The owner is you to begin with, or an
+  organisation `gh` says you can create repositories in (one read-only `gh api graphql`
+  question, asked as the dialog opens); with `gh` signed in to more than one GitHub host, the
+  host too. **Private** is chosen to begin with, or **Public**; a description (one line) is
+  optional; **Push** the current branch is ticked (off, saying why, for a branch with no
+  commit yet or a detached HEAD: the repository is then made empty). Enter creates, Esc
+  cancels; nothing is asked of GitHub or written before you press **Create repository**.
+  gg then runs `gh repo create <owner>/<name> --private|--public [--description=<text>]
+  --source=. --remote origin` in the repository (`gh` makes it and adds it as `origin`, by the
+  protocol `gh` is set to use), then pushes the branch to `origin` with its upstream set, as
+  Publish does (git's progress, and Stop). Done, a notice offers **Open on GitHub**, and the
+  repository has its `origin` at once: the Pull request tab, Push and Pull, the graph's remote
+  branches. What can go wrong is said in place: `gh` not installed or not signed in (as for
+  pull requests, with Try again), a name GitHub has already (beside the name), an
+  organisation that does not let you (beside the owner), no connection or GitHub's rate limit,
+  each with nothing made. Made but the push failed (or was stopped), the dialog says the
+  repository is on GitHub as `origin` and offers **Retry push**; `origin` is kept. Stopped while
+  `gh` works, it says GitHub may have made it all the same, with its page to look at. Both
+  commands are in the command log. It is the only way gg adds a remote.
 - Actions on one repository run one at a time, in the order asked; a second waits (the
   toolbar shows what runs and how many wait). A busy indicator shows when one takes more
   than 150 ms. An action on the current branch (reset, merge, rebase, cherry-pick, revert,
@@ -559,7 +589,7 @@ The same list is in the app: press **?** (⌘/ on macOS, F1 on Windows and Linux
 | Esc | Clear the selection, close the search, a dialog, a menu or a panel |
 | ⌘C | Copy the selected commit's hash (in the graph) |
 | ⌘⇧F | Fetch from all remotes |
-| ⌘⇧↑, ⌘⇧↓ | Push the current branch (Publish one with no upstream); pull it |
+| ⌘⇧↑, ⌘⇧↓ | Push the current branch (Publish one with no upstream; Publish to GitHub with no remote); pull it |
 | ⌘R | Refresh (and the pull requests) |
 | ⌘P | The branch picker: switch branch, or create one |
 | ⌘K | The side panel's Commit tab, its message focused |

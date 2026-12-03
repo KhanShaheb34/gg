@@ -422,10 +422,30 @@ kbd {
 }
 
 .lede {
-  margin: 20px 0 28px;
+  margin: 20px 0 0;
   color: var(--muted);
   font-size: 18px;
   line-height: 1.55;
+}
+
+/* Download and Homebrew: under the pitch, or beside it on a wide screen, so the demo below
+   starts high on the first screen. */
+.hero-get {
+  grid-column: 2;
+  margin-top: 28px;
+}
+
+@media (min-width: 1200px) {
+  .hero-grid {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .hero-get {
+    grid-column: 3;
+    max-width: 400px;
+    margin-top: 6px;
+  }
+
 }
 
 .get {
@@ -495,39 +515,12 @@ kbd {
   margin-top: 7px;
 }
 
+/* Two short links on one line: first launch, other systems. */
 .alt .alt-others {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
   margin-top: 12px;
-}
-
-/* The first-launch note: a permanent part of the page, set like the app's own banners. */
-.install {
-  margin-top: 26px;
-  padding: 14px 18px 16px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--warn);
-  border-radius: 4px var(--radius) var(--radius) 4px;
-  background: var(--raised);
-  color: var(--muted);
-  font-size: 14.5px;
-}
-
-.install p {
-  margin: 0;
-}
-
-.install .install-title {
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 650;
-}
-
-.install .install-why {
-  margin-top: 3px;
-}
-
-.install b {
-  color: var(--ink);
-  font-weight: 600;
 }
 
 .ways {
@@ -558,14 +551,8 @@ kbd {
   margin: 0;
 }
 
-.cmd-note {
-  display: block;
-  margin-top: 6px;
-  font-size: 13.5px;
-}
-
-.install .sha {
-  margin-top: 10px;
+.qa .sha {
+  margin-top: 12px;
   font-size: 13px;
 }
 
@@ -646,6 +633,12 @@ kbd {
 .demo {
   max-width: 1282px;
   margin: 56px 0 0;
+}
+
+@media (min-width: 1200px) {
+  .demo {
+    margin-top: 44px;
+  }
 }
 
 .demo-frame {
@@ -758,12 +751,6 @@ kbd {
 .demo-play[hidden],
 .demo-controls[hidden] {
   display: none;
-}
-
-.demo-caption {
-  margin-top: 10px;
-  color: var(--muted);
-  font-size: 13.5px;
 }
 
 /* ---- Sections --------------------------------------------------------------------------- */
@@ -944,33 +931,15 @@ h3 {
   margin-top: 14px;
 }
 
-/* ---- Everything else: a compact list ----------------------------------------------------- */
+/* ---- Everything else: names only, and the link ---------------------------------------- */
 
-.more {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 56px;
-  max-width: 1100px;
-  margin: 24px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.more li {
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 15px;
-}
-
-.more b {
-  display: block;
-  color: var(--ink);
-  font-weight: 650;
+.more-names {
+  max-width: 900px;
+  margin-top: 22px;
 }
 
 .more-link {
-  margin: 20px 0 0;
+  margin: 18px 0 0;
   font-weight: 600;
 }
 
@@ -978,62 +947,71 @@ h3 {
   content: " →";
 }
 
-/* ---- Questions -------------------------------------------------------------------------- */
+/* ---- Questions: closed until opened ----------------------------------------------------- */
 
 .faq {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 56px;
-  max-width: 1100px;
-  margin-top: 24px;
+  max-width: 760px;
+  margin-top: 20px;
+  border-bottom: 1px solid var(--line);
 }
 
 .qa {
-  padding: 18px 0;
   border-top: 1px solid var(--line);
 }
 
-.qa h3 {
-  margin-bottom: 6px;
+.qa summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
   font-size: 17px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
 }
 
-.qa p {
+.qa summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A chevron, turned down when open. */
+.qa summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  margin-right: 4px;
+  border-right: 1.6px solid var(--muted);
+  border-bottom: 1.6px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 120ms var(--ease);
+}
+
+.qa[open] summary::after {
+  transform: rotate(45deg);
+}
+
+.qa summary:hover {
+  color: var(--accent);
+}
+
+.qa-body {
+  padding: 0 0 18px;
+}
+
+.qa-body p {
   margin: 0;
   color: var(--muted);
 }
 
-.qa p + p,
-.qa .get-list + p {
+.qa .ways {
   margin-top: 10px;
-}
-
-/* The first-launch answer: across both columns, set like the app's own banners. */
-.qa.install {
-  grid-column: 1 / -1;
-  max-width: 760px;
-  margin: 6px 0 18px;
-  padding: 16px 20px 18px;
-  border-top: 1px solid var(--line);
   font-size: 15px;
-}
-
-.qa.install h3 {
-  color: var(--ink);
-}
-
-.get-list {
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
   color: var(--muted);
 }
 
-.get-list li + li {
-  margin-top: 4px;
-}
-
-.get-list b {
+.qa .ways b {
   color: var(--ink);
   font-weight: 600;
 }
@@ -1380,6 +1358,10 @@ h3 {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .hero-get {
+    grid-column: auto;
+  }
+
   .wordmark {
     margin-bottom: 0.32em;
   }
@@ -1393,9 +1375,7 @@ h3 {
     max-width: 640px;
   }
 
-  .reasons,
-  .more,
-  .faq {
+  .reasons {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -1462,10 +1442,6 @@ h3 {
   .demo-controls {
     right: 8px;
     bottom: 8px;
-  }
-
-  .qa.install {
-    padding: 14px 16px 16px;
   }
 
   .section-head,

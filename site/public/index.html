@@ -74,7 +74,9 @@
       <p class="wordmark" aria-hidden="true">gg</p>
       <div class="hero-body">
         <h1 id="title" class="pitch"><span class="sr-only">gg: </span>A small, fast app for your git commit graph.</h1>
-        <p class="lede">gg shows your repository's history as a graph, with every branch and worktree, and does the everyday git on it: commit, check out, merge, push and open pull requests. It runs the git you already have. It is not an editor, and it does not replace your terminal. Free and open source.</p>
+        <p class="lede">See every branch and worktree, then commit, merge, push and open pull requests with your own git. Free and open source.</p>
+      </div>
+      <div class="hero-get">
         <div class="get">
           <a class="download" id="download" href="/download/gg-macos-universal.dmg">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -88,15 +90,15 @@
           </p>
         </div>
         <div class="alt">
-          <p class="alt-label">Or with Homebrew, which also sets up the <code>gg</code> terminal command and skips macOS's first-launch check:</p>
+          <p class="alt-label">Or with Homebrew:</p>
           <span class="cmd"><code id="brew">brew install --cask khanshaheb34/tap/gg</code><button class="copy" type="button" data-copy="brew" aria-live="polite">Copy</button></span>
-          <p class="alt-others">macOS asks you to confirm a downloaded copy the first time you open it: <a href="#faq-macos">how to open gg</a>. Also for <a href="#faq-platforms">Windows and Linux</a>, built and tested automatically only.</p>
+          <p class="alt-others"><a href="#faq-macos">Opening it the first time</a><a href="#faq-platforms">Windows and Linux</a></p>
         </div>
       </div>
     </div>
     <!-- The demo video: one file per theme, swapped by main.js with the theme. The poster
          picture underneath holds the space and shows until the video has a frame. -->
-    <figure class="demo" aria-labelledby="demo-caption">
+    <figure class="demo">
       <div class="demo-frame">
         <picture class="demo-poster">
           <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/video/demo-dark.webp" width="1920" height="1200">
@@ -121,21 +123,19 @@
           </button>
         </div>
       </div>
-      <figcaption class="demo-caption" id="demo-caption">gg in use, with sound off until you turn it on.</figcaption>
     </figure>
   </section>
 
   <section class="block section-head" id="what" aria-labelledby="what-title">
     <span class="node" aria-hidden="true"></span>
     <h2 id="what-title">What you do with it</h2>
-    <p class="section-lede">Open a repository and its graph is the first thing you see. The rest of the work starts from there.</p>
   </section>
 
   <div class="block feature feature-wide">
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>See the whole history</h3>
-      <p>Every branch gets a coloured lane, with branch, tag and stash labels on its commits. Select a commit for its message and the files it changed, or search by subject, author or hash. Every worktree of the repository is listed beside the graph with its branch and its uncommitted changes, and it all refreshes when something changes on disk.</p>
+      <p>Every branch in its own coloured lane, and every worktree beside it with its uncommitted changes.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -151,7 +151,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Review and commit what you tick</h3>
-      <p>Click a changed file to read its diff, with syntax colours for 27 languages. Tick the files that belong in this commit, write the message, then <b>Commit</b>, or <b>Commit &amp; Push</b>. If you use Claude Code or Codex, gg can draft the message for you to edit.</p>
+      <p>Read each file's diff in syntax colours, tick the files that belong, and commit or commit and push.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -167,7 +167,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Branch, merge and push, safely</h3>
-      <p>Right-click a commit, a branch, a tag, a stash or a worktree for what you can do with it: check out, merge, rebase, cherry-pick, push, add a worktree. <code>↓3</code> and <code>↑2</code> beside Fetch pull or push the current branch in one click. A force push, a hard reset, or deleting a branch or worktree with work in it first shows exactly what would be lost, and you confirm.</p>
+      <p>Right-click a branch or commit for what you can do; anything that could lose work asks first.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -181,7 +181,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Pull requests, through GitHub's <code>gh</code></h3>
-      <p>Open a pull request for the current branch from the Pull request tab; gg pushes the branch first if it needs to. Once it is open, the same tab shows its checks and comments, and you can reply and resolve threads. A repository with no remote can be published as a new GitHub repository.</p>
+      <p>Open one for your branch, then follow its checks and reply to its comments.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -198,19 +198,19 @@
     <h2 id="start-title">Get started</h2>
     <ol class="steps">
       <li>
-        <h3>Install gg</h3>
-        <p><a href="#download">Download it</a> and drag gg to Applications, or install it with Homebrew (the command is <a href="#brew">at the top</a>). The first time you open a downloaded copy, macOS asks you to confirm it once: <a href="#faq-macos">here is how</a>.</p>
+        <h3>Install</h3>
+        <p><a href="#download">Download it</a>, or use <a href="#brew">Homebrew</a>.</p>
       </li>
       <li>
         <h3>Open a repository</h3>
-        <p>In a terminal, run <code>gg .</code> inside a repository, or <code>gg path/to/repo</code>. Or open gg and choose a folder with <kbd>⌘O</kbd>, drop one on its window, or clone one.</p>
+        <p><code>gg .</code> in a terminal, or <kbd>⌘O</kbd> in the app.</p>
       </li>
       <li>
-        <h3>You are looking at your graph</h3>
-        <p>Select a commit to see what it changed, and right-click anything for what you can do with it. <kbd>⌘K</kbd> opens the Commit tab, and <kbd>?</kbd> shows every shortcut.</p>
+        <h3>Look around</h3>
+        <p>Right-click anything. <kbd>?</kbd> lists the shortcuts.</p>
       </li>
     </ol>
-    <p class="fine">Homebrew sets up the <code>gg</code> command for you. Otherwise install it once from <b>gg → Install ‘gg’ Command…</b> in the menu bar: it writes one small script, named <code>gg</code>, into a folder already on your <code>PATH</code>, with no administrator rights and no edits to your shell files. If gg is already running, the repository opens there as a tab. If your shell already has a <code>gg</code>, such as Oh My Zsh's alias, the dialog says so.</p>
+    <p class="fine">No <code>gg</code> command without Homebrew? <b>gg → Install ‘gg’ Command…</b> adds it.</p>
   </section>
 
   <section class="block section-head" id="why" aria-labelledby="why-title">
@@ -219,21 +219,21 @@
     <div class="reasons">
       <div>
         <h3>Small and fast</h3>
-        <p>Light enough to leave open beside your terminal all day.</p>
+        <p>Light enough to leave open all day.</p>
         <dl class="numbers">
-          <div><dt>From launch to the first rows of a 20,000-commit repository</dt><dd>&lt;1<small> s</small></dd></div>
-          <div><dt>Memory while idle, the app and its WebKit processes</dt><dd>~155<small> MB</small></dd></div>
-          <div><dt>The download, one app for Apple silicon and Intel</dt><dd><span data-latest="size-number">14.4</span><small> MB</small></dd></div>
+          <div><dt>to the first rows</dt><dd>&lt;1<small> s</small></dd></div>
+          <div><dt>memory while idle</dt><dd>~155<small> MB</small></dd></div>
+          <div><dt>download</dt><dd><span data-latest="size-number">14.4</span><small> MB</small></dd></div>
         </dl>
-        <p class="fine">Measured on an Apple M1 Pro with 16 GB, with the machine in use. Memory grows while you scroll through a long history. <a href="/github/blob/main/docs/performance.md">All the measurements</a></p>
+        <p class="fine">A 20,000-commit repository on an Apple M1 Pro. <a href="/github/blob/main/docs/performance.md">All the measurements</a></p>
       </div>
       <div>
         <h3>Your own git and <code>gh</code></h3>
-        <p>gg runs the git you have installed, so your SSH keys, credential helpers, config and hooks behave as they do in your terminal, and the command log lists every command it ran. Pull requests go through GitHub's <code>gh</code>, signed in as you. There is no gg account, and gg never reads or stores a GitHub token.</p>
+        <p>Your keys, config and hooks work as in your terminal; gg never stores a token.</p>
         <h3>Open source</h3>
-        <p>Free, under the MIT licence. The code, the issues and every release are <a href="/github">on GitHub</a>.</p>
+        <p>Free, under the MIT licence, <a href="/github">on GitHub</a>.</p>
         <h3>What it sends</h3>
-        <p>When gg looks for updates, it also sends one small anonymous request so we know roughly how many people use it: gg's version, the system and processor, and the country it comes from. Nothing about you or your repositories, and no identifier. It is on by default; <b>Share anonymous usage</b> in Settings → About turns it off.</p>
+        <p>One anonymous request with each update check: gg's version, system and processor, and the country. Nothing about you or your repositories; turn it off in Settings.</p>
       </div>
     </div>
   </section>
@@ -241,76 +241,55 @@
   <section class="block section-head" id="more" aria-labelledby="more-title">
     <span class="node" aria-hidden="true"></span>
     <h2 id="more-title">Everything else</h2>
-    <ul class="more">
-      <li><b>Conflicts</b> A banner lists each conflicted file. Resolve them in your editor, then Continue, Abort or Skip.</li>
-      <li><b>Command log</b> Every git command gg ran, with its output (<kbd>⌘⇧L</kbd>).</li>
-      <li><b>Branch picker</b> Type a few letters and press Enter to check out a branch, or create one (<kbd>⌘P</kbd>).</li>
-      <li><b>Clone</b> By link or <code>owner/name</code>, or pick one of your repositories through <code>gh</code>.</li>
-      <li><b>Your pull requests</b> Yours, those waiting for your review and those you are mentioned in, across every repository (<kbd>⌘⇧I</kbd>).</li>
-      <li><b>Live refresh</b> Changes made in a terminal or an editor show up on their own, and remotes are fetched in the background.</li>
-      <li><b>Tabs</b> Each repository in its own tab, opened again at the next start.</li>
-      <li><b>Settings and shortcuts</b> Theme, date format, background fetch, your editor and terminal (<kbd>⌘,</kbd>). Press <kbd>?</kbd> for every shortcut.</li>
-      <li><b>Light and dark</b> Both themes, or follow the system.</li>
-      <li><b>Updates</b> gg downloads a new version in the background, checks its signature, and asks before restarting.</li>
+    <ul class="verbs more-names">
+      <li>conflicts</li><li>command log</li><li>branch picker</li><li>clone</li><li>pull requests page</li><li>AI commit messages</li><li>live refresh</li><li>tabs</li><li>shortcuts</li><li>light and dark</li><li>self-updating</li>
     </ul>
-    <p class="more-link"><a href="/features">Everything gg does, with screenshots</a></p>
+    <p class="more-link"><a href="/features">All features</a></p>
   </section>
 
   <section class="block section-head" id="faq" aria-labelledby="faq-title">
     <span class="node" aria-hidden="true"></span>
     <h2 id="faq-title">Questions</h2>
     <div class="faq">
-      <div class="qa install" id="faq-macos">
-        <h3>macOS says it cannot check gg. How do I open it?</h3>
-        <p>gg is not notarized by Apple: that needs a paid Apple developer account, which this project does not have. So the first time you open a copy you downloaded yourself, macOS says it cannot check the app. Do one of these once; after that it opens like any other app. Installed with Homebrew, it opens straight away.</p>
-        <dl class="ways">
-          <div>
-            <dt>macOS 15+</dt>
-            <dd>Open gg, and choose <b>Done</b> when macOS says it was not opened. Then in <b>System Settings → Privacy &amp; Security</b>, scroll to the message about gg, choose <b>Open Anyway</b>, and confirm with your password.</dd>
-          </div>
-          <div>
-            <dt>macOS 12–14</dt>
-            <dd>Right-click gg in Applications, choose <b>Open</b>, then <b>Open</b> again.</dd>
-          </div>
-          <div>
-            <dt>Terminal</dt>
-            <dd>
-              <span class="cmd"><code id="xattr">xattr -cr /Applications/gg.app</code><button class="copy" type="button" data-copy="xattr" aria-live="polite">Copy</button></span>
-              <span class="cmd-note">Removes the quarantine flag macOS puts on downloaded apps. Works on every version.</span>
-            </dd>
-          </div>
-        </dl>
-        <p class="sha" data-latest="sha">SHA-256 of the download: <code data-latest="sha256">e09f7ae83df2bde1102267cf75045c02dc95934e1f03742a807b57f9be7eef20</code></p>
-      </div>
-      <div class="qa" id="faq-platforms">
-        <h3>Does it work on Windows and Linux?</h3>
-        <p>There are builds for both, built and tested automatically with every release, but gg is used day to day on macOS only and nobody has used these for real yet. Expect rough edges; <a href="/github/issues">reports of what works and what does not</a> are very welcome.</p>
-        <ul class="get-list">
-          <li><b>Windows</b> <a href="/github/releases/latest/download/gg-windows-x64-setup.exe">The installer</a>, for 64-bit Windows.</li>
-          <li><b>Linux</b> <a href="/github/releases/latest/download/gg-linux-amd64.deb">The .deb</a> for Debian and Ubuntu, or <a href="/github/releases/latest/download/gg-linux-x86_64.AppImage">the AppImage</a> for other distributions.</li>
-        </ul>
-        <p>Checksums for every file are on the <a href="/github/releases/latest">release page</a>.</p>
-      </div>
-      <div class="qa">
-        <h3>Is it free?</h3>
-        <p>Yes. gg is free and open source, under the MIT licence. The source is <a href="/github">on GitHub</a>.</p>
-      </div>
-      <div class="qa">
-        <h3>Do I need a GitHub account?</h3>
-        <p>Only for pull requests and for creating a repository on GitHub, which go through GitHub's own command-line tool, <a href="https://cli.github.com"><code>gh</code></a>, signed in. Everything else is git talking to your own remotes, wherever they are. Without <code>gh</code>, gg pushes the branch and opens GitHub's page for a new pull request.</p>
-      </div>
-      <div class="qa">
-        <h3>Does it replace my terminal or my editor?</h3>
-        <p>No. gg does the everyday git and shows each command it ran; for anything else, git in your terminal works as before, and gg picks up the change. You resolve conflicts in your editor: gg never edits a conflicted file.</p>
-      </div>
-      <div class="qa">
-        <h3>What does it need?</h3>
-        <p>macOS 12 or later, on Apple silicon or Intel, and git 2.29 or later. Optional: <code>gh</code> for pull requests, and Claude Code or Codex for writing commit messages with AI.</p>
-      </div>
-      <div class="qa">
-        <h3>How does it update?</h3>
-        <p>By itself. It downloads a new version in the background, checks its signature, and asks before restarting. What changed in each version is in the <a href="/changelog">changelog</a>.</p>
-      </div>
+      <details class="qa" id="faq-macos">
+        <summary>macOS says it cannot check gg</summary>
+        <div class="qa-body">
+          <p>gg is not notarized by Apple, so macOS stops a downloaded copy once. Installed with Homebrew, it opens straight away.</p>
+          <dl class="ways">
+            <div>
+              <dt>macOS 15+</dt>
+              <dd>Open gg and choose <b>Done</b>. Then in <b>System Settings → Privacy &amp; Security</b>, choose <b>Open Anyway</b> and enter your password.</dd>
+            </div>
+            <div>
+              <dt>macOS 12–14</dt>
+              <dd>Right-click gg in Applications, choose <b>Open</b>, then <b>Open</b> again.</dd>
+            </div>
+            <div>
+              <dt>Terminal</dt>
+              <dd><span class="cmd"><code id="xattr">xattr -cr /Applications/gg.app</code><button class="copy" type="button" data-copy="xattr" aria-live="polite">Copy</button></span></dd>
+            </div>
+          </dl>
+          <p class="sha" data-latest="sha">SHA-256 of the download: <code data-latest="sha256">e09f7ae83df2bde1102267cf75045c02dc95934e1f03742a807b57f9be7eef20</code></p>
+        </div>
+      </details>
+      <details class="qa" id="faq-platforms">
+        <summary>Windows and Linux?</summary>
+        <div class="qa-body">
+          <p>Built and tested automatically, not yet used day to day: <a href="/github/releases/latest/download/gg-windows-x64-setup.exe">Windows installer</a>, <a href="/github/releases/latest/download/gg-linux-amd64.deb">.deb</a>, <a href="/github/releases/latest/download/gg-linux-x86_64.AppImage">AppImage</a>. <a href="/github/issues">Reports</a> are welcome.</p>
+        </div>
+      </details>
+      <details class="qa">
+        <summary>Is it free?</summary>
+        <div class="qa-body"><p>Yes: free and open source, under the MIT licence.</p></div>
+      </details>
+      <details class="qa">
+        <summary>Do I need a GitHub account?</summary>
+        <div class="qa-body"><p>Only for pull requests, through GitHub's <code>gh</code>. Everything else is plain git.</p></div>
+      </details>
+      <details class="qa">
+        <summary>What does it need?</summary>
+        <div class="qa-body"><p>macOS 12 or later and git 2.29 or later. <code>gh</code> is optional, for pull requests.</p></div>
+      </details>
     </div>
   </section>
 

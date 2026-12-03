@@ -65,7 +65,7 @@
     <span class="node node-head" aria-hidden="true"></span>
     <p class="refs" aria-hidden="true"><span class="ref ref-head">main</span></p>
     <h1 id="title" class="pitch">Everything gg does</h1>
-    <p class="lede">The <a href="/">home page</a> has the short version. This is the long one: everything in the current release, grouped by what you are doing. <a href="/github/blob/main/docs/usage.md">The usage guide</a> on GitHub describes every action, confirmation and shortcut in detail.</p>
+    <p class="lede">The long version of the <a href="/">home page</a>: everything in the current release. <a href="/github/blob/main/docs/usage.md">The usage guide</a> has every action and shortcut in detail.</p>
   </section>
 
   <section class="block section-head" id="graph" aria-labelledby="graph-title">
@@ -77,7 +77,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Every branch at a glance</h3>
-      <p>Coloured lanes, with branch, tag and stash labels on the commits they point at. Search subjects, authors and hashes, filter the graph to the branches you care about, and select a commit to see its message and changed files. A quiet status bar along the bottom shows the folder you are in and when the repository was last fetched.</p>
+      <p>Coloured lanes, with branch, tag and stash labels on their commits. Search, filter the branches shown, and select a commit for its message and changed files. A status bar shows the folder and the last fetch.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -92,9 +92,9 @@
     <div class="feature-text">
       <h3>Light or dark, always current</h3>
       <dl class="small-features">
-        <div><dt>Light and dark themes</dt><dd>The same graph in either, tuned so every lane stays readable. Follow the system, or pick one.</dd></div>
-        <div><dt>Live refresh</dt><dd>Changes made in a terminal or an editor show up on their own, in every worktree, keeping your scroll position.</dd></div>
-        <div><dt>Background fetch</dt><dd>Remote branches, and the open pull requests with them, are fetched in the background, every 5 minutes by default; change it or turn it off in Settings.</dd></div>
+        <div><dt>Light and dark themes</dt><dd>The same graph in either, or follow the system.</dd></div>
+        <div><dt>Live refresh</dt><dd>Changes made in a terminal or an editor show up on their own.</dd></div>
+        <div><dt>Background fetch</dt><dd>Every 5 minutes by default; change it or turn it off in Settings.</dd></div>
       </dl>
     </div>
     <figure class="shot">
@@ -107,8 +107,8 @@
     <div class="feature-text">
       <h3>Repositories in tabs, and cloning</h3>
       <dl class="small-features">
-        <div><dt>Tabs</dt><dd>Each repository in its own tab, opened again at the next start. The tab bar's + (<kbd>⌘T</kbd>) opens a folder, a recent repository, or clones one.</dd></div>
-        <div><dt>Clone</dt><dd><b>Clone repository…</b> (<kbd>⇧⌘O</kbd>) takes a link or <code>owner/name</code>, or lists your own GitHub repositories through <code>gh</code>. Pick where it goes, watch git's progress, and stop it if you change your mind. The clone opens in its own tab.</dd></div>
+        <div><dt>Tabs</dt><dd>Each repository in its own tab, opened again at the next start.</dd></div>
+        <div><dt>Clone</dt><dd>By link, <code>owner/name</code>, or from your GitHub repositories through <code>gh</code> (<kbd>⇧⌘O</kbd>), with git's progress and Stop.</dd></div>
       </dl>
     </div>
   </div>
@@ -122,7 +122,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Every worktree, side by side</h3>
-      <p>The side panel (<kbd>⌘B</kbd>) has three tabs, Commit, Pull request and Worktrees, and opens on the one you used last. Worktrees lists the repository's worktrees as git does, including ones made in a terminal: each with its branch, its uncommitted changes as they happen, how it stands with its upstream, and anything unusual, such as a locked worktree, a missing folder or a merge stopped there. Double-click one to make it active; every action runs there. Add a worktree for a new or existing branch, open one in your editor or terminal, and delete one safely: anything that would be lost is listed in a red confirmation first.</p>
+      <p>The side panel's Worktrees tab (<kbd>⌘B</kbd>) lists every worktree, including ones made in a terminal, with its branch, uncommitted changes and upstream. Double-click one to make it active. Deleting one with work in it lists what would be lost first.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -143,7 +143,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>A file's changes, with syntax colours</h3>
-      <p>Click a file's name in the Commit tab, a commit's or a stash's details, Committed on branch or a pull request's files, and its diff takes the graph's place: line numbers before and after, added and removed lines tinted, the changed part of a line marked. Code is coloured by its language (27 of them, among them TypeScript, Rust, Python, Go, Swift and Svelte; off in Settings if you prefer). <kbd>[</kbd> and <kbd>]</kbd> step through the files, <kbd>N</kbd> and <kbd>P</kbd> through the changes, and Esc puts the graph back as it was. It is read-only, wraps long lines if you like, and copies just the lines' text.</p>
+      <p>Click a file's name wherever gg lists one, and its diff takes the graph's place, coloured for 27 languages. <kbd>[</kbd> and <kbd>]</kbd> step through the files, <kbd>N</kbd> and <kbd>P</kbd> through the changes, and Esc goes back. It is read-only, and wraps long lines if you like.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -159,7 +159,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Commit what you tick</h3>
-      <p>The Commit tab (<kbd>⌘K</kbd>) lists the active worktree's changed files. Tick the ones that belong in this commit, write the message, then <b>Commit</b>, or <b>Commit &amp; Push</b> to the branch's upstream. When a merge is being concluded, its message is filled in. Below, <b>Committed on branch</b> lists every file your branch's commits change since it left its base, the pull request's or the branch it was created from, with lines added and removed. An unfinished message comes back after gg quits or updates.</p>
+      <p>The Commit tab (<kbd>⌘K</kbd>) lists the changed files: tick some, write the message, then <b>Commit</b> or <b>Commit &amp; Push</b>. <b>Committed on branch</b> lists what your branch changes since its base. An unfinished message survives a quit.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -175,7 +175,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Generate with AI, if you want it</h3>
-      <p>The sparkle beside the commit message (or <kbd>⌘G</kbd> in it) writes a message from the files you ticked; beside a pull request's title it writes the title and description from the branch. gg runs the Claude Code or Codex you already installed and signed in to, so there is no key to enter and nothing to pay beyond your own plan. Nothing leaves your machine until you click it, the text lands in the field for you to edit, and <kbd>⌘Z</kbd> puts back what you had. Settings → AI picks the tool and the model.</p>
+      <p>The sparkle (<kbd>⌘G</kbd>) drafts a commit message, or a pull request's title and description, with the Claude Code or Codex you already use. Nothing is sent until you click it, and <kbd>⌘Z</kbd> puts back what you had.</p>
     </div>
   </div>
 
@@ -188,7 +188,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Right-click for the rest</h3>
-      <p>Right-click a commit, a branch, a tag, a stash or a worktree for what you can do with it. An item that cannot run says why. When the current branch is behind or ahead of its upstream, <code>↓3</code> or <code>↑2</code> shows in the toolbar beside Fetch: one click pulls or pushes.</p>
+      <p>Right-click a commit, a branch, a tag, a stash or a worktree for what you can do with it; an item that cannot run says why. <code>↓3</code> and <code>↑2</code> beside Fetch pull or push in one click.</p>
       <ul class="verbs" aria-label="Actions">
         <li>checkout</li><li>create branch</li><li>rename</li><li>delete</li><li>merge</li><li>rebase</li><li>cherry-pick</li><li>revert</li><li>reset</li><li>tags</li><li>stashes</li><li>push</li><li>pull</li><li>force push with lease</li><li>create worktree</li><li>create pull request</li>
       </ul>
@@ -205,7 +205,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Check out, merge, push</h3>
-      <p>The everyday routine takes a few clicks: check out <code>staging</code>, merge your branch into it, and push with the button on the merge notice. To switch branches by name, press <kbd>⌘P</kbd>, type a few letters and press Enter; a name no branch has creates one.</p>
+      <p>Check out <code>staging</code>, merge your branch into it, and push from the merge notice. <kbd>⌘P</kbd> switches branch by name, or creates one.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -219,7 +219,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Nothing dangerous runs unconfirmed</h3>
-      <p>Force push, hard reset, deleting an unmerged or remote branch, dropping a stash, deleting a worktree with work in it: each one first shows exactly what would be lost, and runs only against the state you were shown. If the branch, the files or the remote changed in the meantime, gg asks again.</p>
+      <p>Force push, hard reset, deleting unmerged work: each shows exactly what would be lost first, and runs only against the state you were shown. If anything changed meanwhile, gg asks again.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -233,7 +233,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Conflicts, one file at a time</h3>
-      <p>When a merge, rebase or cherry-pick stops on conflicts, a banner shows each file's state. Resolve them in your editor, then Continue, Abort, or Skip a commit that has nothing left to apply. gg never edits a conflicted file.</p>
+      <p>A banner lists each conflicted file. Resolve them in your editor, then Continue, Abort or Skip; gg never edits a conflicted file.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -246,14 +246,14 @@
   <section class="block section-head" id="prs" aria-labelledby="prs-title">
     <span class="node" aria-hidden="true"></span>
     <h2 id="prs-title">Pull requests</h2>
-    <p class="section-lede">Through the GitHub CLI, <code>gh</code>, signed in. gg never reads or stores a GitHub token: <code>gh</code> does the signing in.</p>
+    <p class="section-lede">Through GitHub's <code>gh</code>, signed in. gg never reads or stores a GitHub token.</p>
   </section>
 
   <div class="block feature">
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Open one from the branch you are on</h3>
-      <p>The Pull request tab (<kbd>⌘⇧P</kbd>) is about the current branch. With no pull request yet, it holds the form: a title made from the branch's name, a description listing its commits, the branch it goes into (by default the one yours was created from), and a button that pushes first when it needs to. After you push a branch that has none, the tab opens by itself. Open pull requests show as markers beside their branches and worktrees. Without <code>gh</code>, gg pushes and opens GitHub's compare page.</p>
+      <p>The Pull request tab (<kbd>⌘⇧P</kbd>) holds the form for the current branch: a title from its name, its commits as the description, and a button that pushes first if needed. Without <code>gh</code>, gg pushes and opens GitHub's compare page.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -269,7 +269,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Checks and comments, as they stand</h3>
-      <p>Once the branch has a pull request, the same tab shows where it stands: ready to merge, checks running or failing, conflicts, approved or changes requested. Below are its files, its checks, asked for again while one runs, and its comments, review summaries and comments on the code, with people's and bots' apart. Reply in a thread, resolve or unresolve it, or add a comment to the conversation; nothing is sent until you press the button. Comments are drawn without their HTML, and nothing in them is loaded from the web.</p>
+      <p>Once it is open, the tab shows its status, files, checks and comments, with people's and bots' apart. Reply, resolve or comment; nothing is sent until you press the button.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -285,7 +285,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Your pull requests, across repositories</h3>
-      <p>The pull request icon at the left of the tab bar (<kbd>⌘⇧I</kbd>) lists the open pull requests you wrote, were asked to review, or are mentioned in or assigned to, across every repository on GitHub, open in gg or not. Each row shows its checks and review, and a dot when something happened since you last looked. Group them by role, repository or status, and pin the ones you want at the top. A pull request opens on its own page, with reply and resolve; from there go to its repository, check out its branch, or clone the repository if you do not have it yet.</p>
+      <p><kbd>⌘⇧I</kbd> lists the open pull requests you wrote, review, or are mentioned in or assigned to, across GitHub, with their checks and a dot for anything new. Open one to reply, check out its branch, or clone its repository.</p>
     </div>
   </div>
 
@@ -293,7 +293,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Create a repository on GitHub</h3>
-      <p>When the open repository has no remote, gg offers to create one on GitHub: pick the owner, a name, private or public, and whether to push the current branch straight away. It is in the Pull request tab, as <b>Publish to GitHub</b> where Push and Pull go, and in the Repository menu. It is the only time gg adds a remote, and only when you click.</p>
+      <p>A repository with no remote can be published as a new GitHub repository, private or public, with the current branch pushed. It is the only time gg adds a remote, and only when you click.</p>
     </div>
   </div>
 
@@ -306,7 +306,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Your git, on the record</h3>
-      <p>gg runs the git you already have, so SSH keys, credential helpers and hooks behave as they do in your terminal. The command log (<kbd>⌘⇧L</kbd>) lists every git command it ran, with its output. Credentials in URLs are shown as <code>***</code> there and in every message.</p>
+      <p>gg runs your own git, so keys, credential helpers and hooks work as in your terminal. The command log (<kbd>⌘⇧L</kbd>) lists every command it ran, with its output.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -320,7 +320,7 @@
     <span class="node node-sm" aria-hidden="true"></span>
     <div class="feature-text">
       <h3>Settings, and every shortcut on one sheet</h3>
-      <p>Settings (<kbd>⌘,</kbd>) hold the theme, the date format, the background fetch, the editor and terminal a worktree opens in, where new worktrees and clones go, whether a push opens the Pull request tab, the AI tool, and the <code>gg</code> command. Press <kbd>?</kbd> for the keyboard shortcuts: tabs, the graph, commits, panels and worktrees.</p>
+      <p>Settings (<kbd>⌘,</kbd>) hold the theme, date format, background fetch, your editor and terminal, where worktrees and clones go, the AI tool and the <code>gg</code> command. Press <kbd>?</kbd> for every shortcut.</p>
     </div>
     <figure class="shot">
       <picture>
@@ -343,20 +343,20 @@
   <section class="block section-head terminal" id="terminal" aria-labelledby="terminal-title">
     <span class="node" aria-hidden="true"></span>
     <h2 id="terminal-title">Open it from your terminal</h2>
-    <p class="section-lede">Type <code>gg</code> in a repository's folder and it opens in the app; give it a path to open the repository that holds it. If gg is already running, the repository opens there, as a tab.</p>
+    <p class="section-lede"><code>gg</code> opens the repository you are in, and <code>gg path</code> the one that holds it; if gg is already running, it opens there.</p>
     <figure class="term">
       <figcaption class="sr-only">Two commands in a terminal</figcaption>
 <pre><code><span class="ps">~/src/api $</span> gg
 <span class="ps">~/src/api $</span> gg path/to/repo</code></pre>
     </figure>
-    <p class="fine">Installed with Homebrew, the command is already there. Otherwise install it once from <b>gg → Install ‘gg’ Command…</b> in the menu bar. It writes one small script, named <code>gg</code>, into a folder already on your <code>PATH</code>: no administrator rights, no edits to your shell files. If your shell already has a <code>gg</code>, such as Oh My Zsh's alias, the dialog says so, and with zsh or bash it can turn that one off for you if you ask.</p>
+    <p class="fine">Homebrew installs the command. Otherwise <b>gg → Install ‘gg’ Command…</b> writes one small script into a folder on your <code>PATH</code>, with no administrator rights. If your shell already has a <code>gg</code>, such as Oh My Zsh's alias, the dialog says so.</p>
   </section>
 
   <section class="block section-head" id="updates" aria-labelledby="updates-title">
     <span class="node" aria-hidden="true"></span>
     <h2 id="updates-title">Updates, speed and privacy</h2>
-    <p class="section-lede">gg updates itself: it downloads a new version in the background, checks its signature, and asks before restarting. It never restarts by itself. What changed in each version is in the <a href="/changelog">changelog</a>.</p>
-    <p class="fine">How fast it is, measured, with the targets it misses: <a href="/github/blob/main/docs/performance.md">the performance notes</a>. What gg sends over the network, and what it never does: <a href="/github#how-it-works-and-privacy">how it works, and privacy</a>.</p>
+    <p class="section-lede">gg updates itself: it downloads in the background, checks the signature, and asks before restarting. What changed is in the <a href="/changelog">changelog</a>.</p>
+    <p class="fine">Measured speed: <a href="/github/blob/main/docs/performance.md">the performance notes</a>. What gg sends and never does: <a href="/github#how-it-works-and-privacy">how it works, and privacy</a>.</p>
   </section>
 
 </main>

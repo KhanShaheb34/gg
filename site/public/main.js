@@ -1,5 +1,5 @@
 // The theme toggle, theme-matched screenshots and demo video, the release details from
-// /latest.json, and the copy button. The page works without any of it.
+// /latest.json, questions opened by links to them, and the copy button. The page works without any of it.
 (function () {
   "use strict";
 
@@ -240,6 +240,20 @@
       }
     })
     .catch(function () {});
+
+  // A link to a question (a closed <details>) opens it.
+  function openDetails(id) {
+    var el = id && document.getElementById(id);
+    if (el && el.tagName === "DETAILS") el.open = true;
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest('a[href^="#"]');
+    if (a) openDetails(a.getAttribute("href").slice(1));
+  });
+  window.addEventListener("hashchange", function () {
+    openDetails(location.hash.slice(1));
+  });
+  openDetails(location.hash.slice(1));
 
   // Copy buttons: data-copy names the element whose text is copied.
   document.addEventListener("click", function (e) {

@@ -74,6 +74,38 @@ sh scripts/deploy.sh      # publish to gg.shakirul.com; checks the download is p
   `pnpm install`, cargo (it builds gg-devserver into this checkout's `target/`; delete that
   folder afterwards, it is large), ImageMagick and cwebp, and port 1420 free (or another port in `GG_E2E_PORT`, as for the
   e2e tests).
+- `public/video/`: the demo video at the top of the page, `demo-dark.mp4` and `demo-light.mp4`
+  (1920×1200, H.264, 60 frames a second, about 34 s, under 8 MB each, made to loop) and their
+  posters, `demo-<theme>.webp`. One command, from the repository root, remakes them all,
+  for a later release or after the interface changes:
+
+  ```sh
+  bash site/scripts/demo/film.sh   # --no-capture: from the shots already taken; --finish: only sound and encode
+  ```
+
+  It is the real app throughout, filmed the way the screenshots are taken: `scripts/demo/capture.spec.ts`
+  drives it with Playwright against gg-devserver through the story (the graph, a file's diff, a
+  commit with an AI-written message, a branch's right-click menu, a pull request and its checks)
+  in a made-up repository, "shop" (`scripts/demo/repo.ts`; every name in it is invented, `gh` and
+  the AI tool are the tests' stand-ins, and nothing reaches the network), and keeps each state
+  as a still at three device pixels per CSS pixel, with where everything is. `scripts/demo/film.html`
+  then draws the film from those stills, a frame at a time: the window on the site's paper, the
+  pointer, the camera, the captions and the two cards, in the site's own colours and type;
+  `render.mjs` photographs each frame, and `finish.mjs` lays the sound, encodes, takes the
+  posters and checks the files against what the page expects. `scripts/demo/timeline.mjs` holds
+  what the capture and the film share; the story's timing and the captions are at the top of
+  `film.html`'s script. The closing card shows the version in `package.json`.
+
+  It needs what the screenshots need (`pnpm install`, cargo, port 1420 free or `GG_E2E_PORT`)
+  and ffmpeg and cwebp; it writes its shots and masters to `site/.demo/` (git-ignored, a few
+  hundred MB: delete it afterwards, and `target/`). To look at single frames before a whole
+  render: `node site/scripts/demo/render.mjs dark --frame 150,640` (PNGs in `site/.demo/`).
+
+  The sound (`scripts/demo/audio/`) was made once with ElevenLabs and is kept in the
+  repository: `music.mp3` (Music v2.5, 35 s, instrumental: "Calm, minimal ambient electronic
+  underscore…"), and `click.mp3`, `key.mp3` and `chime.mp3` (Sound Effects v3). `finish.mjs`
+  places them on the film's cues, tunes the chime to the music's key, and brings the mix to
+  −16 LUFS. If the story's length changes much, the music needs making again at the new length.
 - `og/og.html`: the social preview, drawn from the 2× capture at twice its size and scaled to
   1200×630.
 - `node site/scripts/preview.mjs [url]` (site served) screenshots the page at device scale 1

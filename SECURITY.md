@@ -177,10 +177,12 @@ access to it):
   whether its status was 2xx, to know the day was counted), redirects are not followed, it
   gives up after 10 seconds, and it can neither delay, fail nor change the check. So whoever
   controlled that domain could not hold anyone on an old version. The site's Worker
-  (`site/worker/`) records a request only when every part is on its allowlist, and then only
-  those values and the country Cloudflare gives it, never the IP address, the user agent or
-  another header, and answers 204 with no body. No identifier exists. gg keeps only the date
-  of its last counted check. Off, no request is made.
+  (`site/worker/`) counts a request only when every part is on its allowlist, and then only
+  by adding one to the counters of its UTC day, version, system, processor and the country
+  Cloudflare gives it (in a D1 database: totals, no row per request, no time of day), never
+  the IP address, the user agent or another header, and answers 204 with no body without
+  waiting for that write. No identifier exists. gg keeps only the date of its last counted
+  check. Off, no request is made.
 
 ## Out of scope
 

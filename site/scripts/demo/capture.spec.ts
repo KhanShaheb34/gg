@@ -97,7 +97,7 @@ for (const theme of THEMES as ("dark" | "light")[]) {
     });
     const gitconfig = path.join(gg.home, "gitconfig");
     writeFileSync(gitconfig, "");
-    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GH_") && !k.startsWith("GITHUB_")));
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GH_") && !k.startsWith("GITHUB_") && !["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"].includes(k)));
     const repo = makeShop(path.join(gg.home, "repos"), { ...env, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" });
 
     gg.gh.reply("pr-list", 0, "[]");

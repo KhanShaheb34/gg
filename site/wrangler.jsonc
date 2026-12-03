@@ -12,7 +12,7 @@
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/update/*"]
+    "run_worker_first": ["/update/*", "/video/*"]
   },
   // Workers Analytics Engine: one data point per counted check (see worker/index.ts for what
   // it holds). The dataset is made by the first write.

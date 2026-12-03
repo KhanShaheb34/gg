@@ -1,0 +1,357 @@
+<!doctype html>
+<!-- The demo video's film: the shots capture.spec.ts took of the real app, put on the site's
+     paper with a pointer, a camera, captions and the opening and closing cards. It draws one
+     frame at a time (window.film.frame(n)); render.mjs photographs each and encodes them.
+     Colours, type and radii are the site's own (public/site.css). ?theme=dark|light -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gg demo film</title>
+<style>
+  :root {
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --paper: #fbfbfc; --line-strong: #c9cbd4; --ink: #1b1d24; --muted: #5b5f6e; --accent: #0a7c6c;
+    --lane-0: #2563eb; --lane-1: #c2410c; --term-bg: #17181c; --term-ink: #e7e8ec; --term-muted: #878b99;
+    --shadow: 0 1px 2px rgba(16, 18, 27, 0.05), 0 18px 48px -12px rgba(16, 18, 27, 0.18);
+    --pointer-fill: #111215; --pointer-edge: #ffffff;
+  }
+  :root[data-theme="dark"] {
+    --paper: #17181c; --line-strong: #3a3d47; --ink: #e7e8ec; --muted: #a3a7b4; --accent: #3ccbb4;
+    --lane-0: #6b9bff; --lane-1: #fb8a4e; --term-bg: #111215;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 24px 60px -16px rgba(0, 0, 0, 0.7);
+  }
+  html, body { margin: 0; }
+  body { width: 1280px; height: 800px; overflow: hidden; position: relative; background: var(--paper); color: var(--ink);
+         font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  #win { position: absolute; border-radius: 10px; overflow: hidden;
+         box-shadow: 0 0 0 1px var(--line-strong), var(--shadow); background: var(--paper); transform-origin: 50% 60%; }
+  #cam { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  #cam img { position: absolute; left: 0; top: 0; display: block; }
+  .light { position: absolute; top: 14px; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18); }
+  #ring { position: absolute; left: 0; top: 0; width: 0; height: 0; border-radius: 50%; border: 1.5px solid var(--accent); box-sizing: border-box; }
+  #pointer { position: absolute; left: 0; top: 0; width: 20px; height: 24px; transform-origin: 3px 2px; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35)); }
+
+  #caption { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 14px;
+             font-size: 27px; font-weight: 600; letter-spacing: -0.02em; }
+  #caption i { width: 11px; height: 11px; border-radius: 50%; background: var(--lane-0); flex: none; }
+
+  #term { position: absolute; left: 380px; top: 356px; width: 520px; border-radius: 10px; background: var(--term-bg); border: 1px solid #2a2c33;
+          box-shadow: var(--shadow); box-sizing: border-box; padding: 24px 28px; font: 24px/1.5 var(--mono); color: var(--term-ink); white-space: pre; }
+  #term .ps { color: var(--term-muted); }
+  #term b { display: inline-block; width: 0.58em; height: 1.12em; margin-left: 2px; vertical-align: -0.2em; background: var(--term-ink); }
+
+  #card { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; }
+  #card .lane { position: absolute; left: 236px; top: 252px; height: 330px; width: 2px; background: var(--lane-0); }
+  #card .head { position: absolute; left: 229px; top: 244px; width: 16px; height: 16px; box-sizing: border-box; border: 3px solid var(--lane-0); border-radius: 50%; background: var(--paper); }
+  #card .text { position: absolute; left: 290px; top: 240px; }
+  #card .refs { display: flex; gap: 8px; height: 26px; margin: 0 0 34px; }
+  #card .ref { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 6px; font: 700 14px var(--mono);
+               color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 12%, transparent); }
+  #card .ref.h::before { content: ""; width: 8px; height: 8px; box-sizing: border-box; border: 1.8px solid currentColor; border-radius: 50%; }
+  #card .gg { margin: 0 0 44px -8px; font: 800 168px/0.74 var(--mono); letter-spacing: -0.07em; }
+  #card .pitch { margin: 0; font-size: 44px; font-weight: 650; line-height: 1.06; letter-spacing: -0.028em; white-space: nowrap; }
+  #card .sub { margin: 22px 0 0; font: 18px var(--mono); color: var(--muted); }
+</style>
+</head>
+<body>
+  <div id="term"><span class="ps">~/repos/shop $</span> <span id="typed"></span><b id="caret"></b></div>
+  <div id="win">
+    <div id="cam">
+      <img id="a" alt=""><img id="b" alt=""><img id="p" alt="">
+      <span class="light" style="left:14px;background:#ff5f57"></span>
+      <span class="light" style="left:34px;background:#febc2e"></span>
+      <span class="light" style="left:54px;background:#28c840"></span>
+      <div id="ring"></div>
+      <svg id="pointer" viewBox="0 0 20 24"><path d="M3 2v17.2l4.5-4.3 2.9 6.9 2.6-1.1-2.9-6.8h6.2z" fill="var(--pointer-fill)" stroke="var(--pointer-edge)" stroke-width="1.4" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+  <div id="caption"><i></i><span></span></div>
+  <div id="card">
+    <div class="lane"></div><div class="head"></div>
+    <div class="text">
+      <p class="refs"><span class="ref h" style="--c:var(--lane-0)">main</span><span class="ref" style="--c:var(--lane-1)" id="version"></span></p>
+      <p class="gg">gg</p>
+      <p class="pitch">The commit graph, without the editor.</p>
+      <p class="sub">gg.shakirul.com</p>
+    </div>
+  </div>
+<script type="module">
+import { APP, FPS, STAGE } from "./timeline.mjs";
+
+const query = new URLSearchParams(location.search);
+const theme = query.get("theme") ?? "dark";
+document.documentElement.dataset.theme = theme;
+document.getElementById("version").textContent = `v${query.get("version") ?? "0.0.0"}`;
+const shots = `/shots/${theme}/`;
+const M = await (await fetch(`${shots}manifest.json`)).json();
+const R = M.rects;
+const $ = (id) => document.getElementById(id);
+
+// ---- small maths -----------------------------------------------------------------------
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const inOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const out = (t) => 1 - Math.pow(1 - t, 3);
+const span = (t, from, to) => clamp((t - from) / (to - from));
+const mid = (r, dx = 0.5, dy = 0.5) => ({ x: r.x + r.w * dx, y: r.y + r.h * dy });
+const inside = (p, r, pad = 0) => p.x >= r.x - pad && p.x <= r.x + r.w + pad && p.y >= r.y - pad && p.y <= r.y + r.h + pad;
+
+// ---- the story's clock (seconds) -------------------------------------------------------
+const glide = M.seqs.glide.files.length;
+const T = {};
+T.type = [0.62, 0.76, 0.94, 1.06];            // g g space .
+T.enter = 1.42;
+T.open = 1.62;                                 // the window comes
+T.glide = T.open + 1.35;                       // the history glides down, rests, and back
+T.glideDown = 1.9; T.glideRest = 0.5;
+T.glideEnd = T.glide + glide / FPS + T.glideRest;
+T.toFile = T.glideEnd + 0.35;
+T.file = T.toFile + 0.6;                       // over the file
+T.diff = T.file + 0.2;                         // click: the diff
+T.diffIn = T.diff + 0.3;                       // the camera goes in
+T.diffOut = T.diffIn + 0.9 + 3.0;              // and leaves, for the side panel
+T.back = T.diffOut + 0.35;                     // Esc: the graph again
+T.toAi = T.diffOut + 1.15;
+T.ai = T.toAi + 0.5;
+T.write = T.ai + 0.2;                          // click: the tool writes
+T.written = T.write + 1.2;
+T.toCommit = T.written + 1.15;
+T.commitBtn = T.toCommit + 0.5;
+T.commit = T.commitBtn + 0.2;                  // click: committed
+T.wide = T.commit + 0.25;                      // the camera comes back out
+T.quiet = T.commit + 2.0;                      // the notice goes
+T.toLabel = T.quiet + 0.1;
+T.label = T.toLabel + 0.75;
+T.menu = T.label + 0.2;                        // right-click: the menu
+T.menuIn = T.menu + 0.1;
+T.toItem = T.menu + 1.0;
+T.item = T.toItem + 0.7;
+T.form = T.item + 0.25;                        // click: the pull request form
+T.toCreate = T.form + 1.25;
+T.createBtn = T.toCreate + 0.6;
+T.create = T.createBtn + 0.2;                  // click: pushing, creating
+T.running = T.create + 0.75;                   // the pull request, its checks running
+T.passing = T.running + 2.0;                   // passing
+T.out = T.passing + 1.5;                       // the camera comes back out
+T.close = T.out + 0.8 + 1.25;                  // the window goes
+T.card = T.close + 0.35;                       // the closing card
+T.cardOut = T.card + 0.5 + 2.6;
+T.end = T.cardOut + 0.55 + 0.15;
+const FRAMES = Math.round(T.end * FPS);
+
+// ---- the pointer's path ----------------------------------------------------------------
+const row = { x: R.side.x, y: R.file.y - 5, w: R.side.w, h: R.file.h + 10 };
+const itemN = R.itemCount.x;
+const P = {
+  rest: { x: R.side.x + R.side.w * 0.56, y: R.file.y + 170 },
+  file: mid(R.file, 0.6),
+  ai: mid(R.ai),
+  commit: mid(R.commit, 0.62),
+  label: { x: R.labelPoint.x, y: R.labelPoint.y },
+  item: mid(R[`item${itemN}`], 0.42),
+  create: mid(R.create, 0.6),
+};
+const moves = [
+  [T.toFile, T.file, P.rest, P.file],
+  [T.toAi, T.ai, P.file, P.ai],
+  [T.toCommit, T.commitBtn, P.ai, P.commit],
+  [T.toLabel, T.label, P.commit, P.label],
+  [T.toItem, T.item, P.label, P.item],
+  [T.toCreate, T.createBtn, P.item, P.create],
+];
+function pointerAt(t) {
+  let at = P.rest;
+  for (const [from, to, a, b] of moves) {
+    if (t < from) break;
+    const k = inOut(span(t, from, to));
+    // A slight bow, as a hand moves.
+    const bow = Math.sin(Math.PI * k) * Math.min(18, Math.hypot(b.x - a.x, b.y - a.y) * 0.05);
+    at = { x: a.x + (b.x - a.x) * k + bow * Math.sign(b.y - a.y || 1) * 0.6, y: a.y + (b.y - a.y) * k - bow * 0.4 };
+    if (t >= to) at = b;
+  }
+  return at;
+}
+const clicks = [T.diff, T.write, T.commit, T.menu, T.form, T.create];
+
+// ---- what the window shows -------------------------------------------------------------
+// Each from its time on: the shot, the rectangle the pointer rests in while it shows (outside
+// it, the shot taken with nothing hovered, "name~"), and how long it takes to come.
+const scenes = [
+  { t: 0, shot: () => "graph~" },
+  { t: T.file, shot: () => "file-hover", fade: 0 },
+  { t: T.diff, shot: (p) => (inside(p, row) ? "diff" : "diff~"), fade: 0.09 },
+  { t: T.back, shot: (p) => (inside(p, row) ? "back" : "back~"), fade: 0.16 },
+  { t: T.ai, shot: () => "ai-hover", fade: 0 },
+  { t: T.write, shot: () => "writing", fade: 0.06, spin: "writing-spin" },
+  { t: T.written, shot: (p) => (inside(p, R.ai, 2) ? "written" : "written~"), fade: 0.12 },
+  { t: T.commitBtn, shot: () => "commit-hover", fade: 0 },
+  { t: T.commit, shot: (p) => (inside(p, R.commit) ? "committed" : "committed~"), fade: 0.09 },
+  { t: T.quiet, shot: (p) => (inside(p, R.commit) ? "committed-quiet" : "committed-quiet~"), fade: 0.25 },
+  { t: T.label, shot: () => "label-hover", fade: 0 },
+  { t: T.menu, shot: (p) => {
+      for (let i = 0; i <= itemN; i++) if (inside(p, R[`item${i}`])) return `menu-${i}`;
+      return "menu";
+    }, fade: 0.07 },
+  { t: T.form, shot: (p) => (inside(p, R[`item${itemN}`]) ? "form" : "form~"), fade: 0.1 },
+  { t: T.createBtn, shot: () => "create-hover", fade: 0 },
+  { t: T.create, shot: () => "creating", fade: 0.08 },
+  { t: T.running, shot: () => "running", fade: 0.12, spin: "running-spin" },
+  { t: T.passing, shot: () => "passing", fade: 0.25 },
+];
+
+// ---- the camera: the corner of the window it looks at, and how close -------------------
+const W = APP.w, H = APP.h;
+const zDiff = W / R.side.x;
+const zSide = H / (H - R.side.y), zMenu = 1.3;
+const C = {
+  wide: { z: 1, x: 0, y: 0 },
+  diff: { z: zDiff, x: 0, y: R.diff.y },
+  side: { z: zSide, x: W - W / zSide, y: H - H / zSide },
+  menu: { z: zMenu, x: 0, y: 0 },
+};
+const cams = [
+  [0, 0, C.wide, C.wide],
+  [T.diffIn, T.diffIn + 0.9, C.wide, C.diff],
+  [T.diffOut, T.diffOut + 0.95, C.diff, C.side],
+  [T.wide, T.wide + 0.85, C.side, C.wide],
+  [T.menuIn, T.menuIn + 0.8, C.wide, C.menu],
+  [T.form + 0.05, T.form + 0.95, C.menu, C.side],
+  [T.out, T.out + 0.8, C.side, C.wide],
+];
+function cameraAt(t) {
+  let c = C.wide;
+  for (const [from, to, a, b] of cams) {
+    if (t < from) break;
+    const k = inOut(span(t, from, to));
+    c = { z: a.z + (b.z - a.z) * k, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+  }
+  return c;
+}
+
+// ---- the captions ----------------------------------------------------------------------
+const captions = [
+  [T.open + 0.3, T.toFile + 0.1, "Every branch at a glance."],
+  [T.toFile + 0.4, T.diffOut + 0.2, "Click a file to see its diff, in place."],
+  [T.diffOut + 0.5, T.quiet - 0.3, "Commit what you tick. AI can write the message."],
+  [T.quiet, T.form + 0.1, "Right-click a branch for everything else."],
+  [T.form + 0.4, T.close - 0.1, "Open the pull request and watch its checks."],
+];
+
+/** What the sound is laid to (render.mjs writes it out as cues.json). */
+const cues = {
+  duration: T.end,
+  keys: T.type,
+  enter: T.enter,
+  open: T.open,
+  clicks,
+  moves: cams.filter(([, , a, b]) => a !== b).map(([from]) => from),
+  written: T.written,
+  committed: T.commit,
+  passing: T.passing,
+  card: T.card,
+};
+
+// ---- drawing a frame -------------------------------------------------------------------
+for (const id of ["win", "cam", "a", "b"]) Object.assign($(id).style, { width: `${APP.w}px`, height: `${APP.h}px` });
+Object.assign($("win").style, { left: `${STAGE.x}px`, top: `${STAGE.y}px` });
+$("caption").style.height = `${STAGE.h - STAGE.y - APP.h}px`;
+const el = { a: $("a"), b: $("b"), p: $("p"), cam: $("cam"), win: $("win"), ring: $("ring"), pointer: $("pointer"), caption: $("caption"), term: $("term"), card: $("card") };
+async function show(img, file) {
+  if (img.dataset.file === file) return;
+  img.dataset.file = file;
+  img.src = shots + file;
+  await img.decode();
+}
+function resolve(i, p) {
+  return scenes[i].shot(p);
+}
+async function frame(n) {
+  const t = n / FPS;
+  const p = pointerAt(t);
+
+  // The opening terminal.
+  const typed = "gg .".slice(0, T.type.filter((k) => t >= k).length);
+  $("typed").textContent = typed;
+  const termIn = out(span(t, 0.1, 0.4));
+  const termOut = inOut(span(t, T.enter + 0.08, T.enter + 0.38));
+  el.term.style.opacity = termIn * (1 - termOut);
+  el.term.style.transform = `translateY(${(1 - termIn) * 8 - termOut * 14}px)`;
+  $("caret").style.opacity = t < T.enter ? 1 : 0;
+
+  // The window: comes, stays, goes.
+  const come = out(span(t, T.open, T.open + 0.45));
+  const go = inOut(span(t, T.close, T.close + 0.45));
+  el.win.style.opacity = come * (1 - go);
+  el.win.style.transform = `translateY(${(1 - come) * 14 - go * 6}px) scale(${0.972 + 0.028 * come - 0.02 * go})`;
+
+  // What it shows.
+  let i = 0;
+  while (i + 1 < scenes.length && scenes[i + 1].t <= t) i++;
+  const now = resolve(i, p);
+  const fade = scenes[i].fade ?? 0;
+  const mix = fade > 0 && i > 0 ? span(t, scenes[i].t, scenes[i].t + fade) : 1;
+  if (mix < 1) {
+    await show(el.a, `${resolve(i - 1, p)}.png`);
+    await show(el.b, `${now}.png`);
+    el.b.style.opacity = mix;
+  } else {
+    await show(el.a, `${now}.png`);
+    el.b.style.opacity = 0;
+  }
+  // What moves inside it: the glide through the history, and what spins.
+  let patch = null;
+  if (i === 0 && t >= T.glide) {
+    const g = M.seqs.glide;
+    const down = Math.round(T.glideDown * FPS);
+    let k = Math.floor((t - T.glide) * FPS);
+    if (k >= down) k = Math.max(down - 1, k - Math.round(T.glideRest * FPS));
+    if (k < g.files.length - 1) patch = { rect: g.rect, file: g.files[k] };
+  } else if (scenes[i].spin && mix >= 1) {
+    const s = M.seqs[scenes[i].spin];
+    patch = { rect: s.rect, file: s.files[Math.floor((t - scenes[i].t) * FPS) % s.files.length] };
+  }
+  if (patch) {
+    await show(el.p, patch.file);
+    Object.assign(el.p.style, { display: "block", left: `${patch.rect.x}px`, top: `${patch.rect.y}px`, width: `${patch.rect.w}px`, height: `${patch.rect.h}px` });
+  } else el.p.style.display = "none";
+
+  // The camera.
+  const c = cameraAt(t);
+  el.cam.style.transform = `scale(${c.z}) translate(${-c.x}px, ${-c.y}px)`;
+
+  // The pointer, and a ring where it clicks.
+  const last = clicks.filter((k) => k <= t).pop();
+  const since = last === undefined ? 9 : t - last;
+  const press = since < 0.16 ? 1 - 0.1 * Math.sin((since / 0.16) * Math.PI) : 1;
+  el.pointer.style.transform = `translate(${p.x - 3}px, ${p.y - 2}px) scale(${press})`;
+  el.pointer.style.opacity = come;
+  const r = since < 0.4 ? 3 + 15 * out(since / 0.4) : 0;
+  Object.assign(el.ring.style, { width: `${r * 2}px`, height: `${r * 2}px`, transform: `translate(${p.x - r}px, ${p.y - r}px)`, opacity: since < 0.4 ? 0.75 * (1 - since / 0.4) : 0 });
+
+  // The caption.
+  let text = "", shown = 0, shift = 0;
+  for (const [from, to, words] of captions) {
+    if (t < from - 0.01 || t > to + 0.3) continue;
+    const into = out(span(t, from, from + 0.35));
+    const away = span(t, to, to + 0.25);
+    text = words; shown = into * (1 - away); shift = (1 - into) * 8;
+  }
+  el.caption.lastElementChild.textContent = text;
+  el.caption.style.opacity = shown;
+  el.caption.style.transform = `translateY(${shift}px)`;
+
+  // The closing card.
+  const cardIn = out(span(t, T.card, T.card + 0.5));
+  const cardOut = inOut(span(t, T.cardOut, T.cardOut + 0.55));
+  el.card.style.opacity = cardIn * (1 - cardOut);
+  el.card.style.transform = `translateY(${(1 - cardIn) * 10}px)`;
+  await new Promise((done) => requestAnimationFrame(() => done()));
+  // Everything that decides how this frame looks: render.mjs photographs only when it changes.
+  return [typed, el.term.style.opacity, el.term.style.transform, t < T.enter, el.win.style.opacity, el.win.style.transform, el.a.dataset.file, el.b.style.opacity > 0 ? el.b.dataset.file + el.b.style.opacity : "",
+    patch?.file, el.cam.style.transform, el.pointer.style.transform, el.pointer.style.opacity, el.ring.style.opacity > 0 ? r : 0, text, shown, shift, el.card.style.opacity, el.card.style.transform].join("|");
+}
+
+window.film = { frames: FRAMES, fps: FPS, cues, times: T, frame };
+</script>
+</body>
+</html>

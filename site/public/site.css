@@ -422,10 +422,30 @@ kbd {
 }
 
 .lede {
-  margin: 20px 0 28px;
+  margin: 20px 0 0;
   color: var(--muted);
   font-size: 18px;
   line-height: 1.55;
+}
+
+/* Download and Homebrew: under the pitch, or beside it on a wide screen, so the demo below
+   starts high on the first screen. */
+.hero-get {
+  grid-column: 2;
+  margin-top: 28px;
+}
+
+@media (min-width: 1200px) {
+  .hero-grid {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .hero-get {
+    grid-column: 3;
+    max-width: 400px;
+    margin-top: 6px;
+  }
+
 }
 
 .get {
@@ -495,39 +515,12 @@ kbd {
   margin-top: 7px;
 }
 
+/* Two short links on one line: first launch, other systems. */
 .alt .alt-others {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
   margin-top: 12px;
-}
-
-/* The first-launch note: a permanent part of the page, set like the app's own banners. */
-.install {
-  margin-top: 26px;
-  padding: 14px 18px 16px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--warn);
-  border-radius: 4px var(--radius) var(--radius) 4px;
-  background: var(--raised);
-  color: var(--muted);
-  font-size: 14.5px;
-}
-
-.install p {
-  margin: 0;
-}
-
-.install .install-title {
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 650;
-}
-
-.install .install-why {
-  margin-top: 3px;
-}
-
-.install b {
-  color: var(--ink);
-  font-weight: 600;
 }
 
 .ways {
@@ -558,14 +551,8 @@ kbd {
   margin: 0;
 }
 
-.cmd-note {
-  display: block;
-  margin-top: 6px;
-  font-size: 13.5px;
-}
-
-.install .sha {
-  margin-top: 10px;
+.qa .sha {
+  margin-top: 12px;
   font-size: 13px;
 }
 
@@ -639,6 +626,131 @@ kbd {
 
 .shot-hero img {
   width: calc(100% - 2px);
+}
+
+/* The demo video, in the hero screenshot's place: the same frame, held at 16:10 before
+   anything loads. The poster picture sits under the video and shows until it has a frame. */
+.demo {
+  max-width: 1282px;
+  margin: 56px 0 0;
+}
+
+@media (min-width: 1200px) {
+  .demo {
+    margin-top: 44px;
+  }
+}
+
+.demo-frame {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--chrome);
+  box-shadow: var(--shadow);
+}
+
+.demo-poster img,
+.demo-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.demo-video {
+  background: transparent;
+}
+
+/* The two small controls, in the corner: pause or play, and sound. */
+.demo-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(17, 18, 21, 0.74);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.demo-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #e7e8ec;
+  cursor: pointer;
+}
+
+.demo-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.demo-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.demo-btn:focus-visible,
+.demo-play:focus-visible {
+  outline: 2px solid #3ccbb4;
+  outline-offset: 2px;
+}
+
+/* Each button shows the icon of what it does now. */
+.demo .i-play,
+.demo .i-sound,
+.demo:not(.is-playing) .i-pause,
+.demo:not(.is-muted) .i-muted {
+  display: none;
+}
+
+.demo:not(.is-playing) .i-play,
+.demo:not(.is-muted) .i-sound {
+  display: block;
+}
+
+/* Play, over the poster: when motion is reduced, or autoplay was refused. */
+.demo-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 46px;
+  padding: 0 20px 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 600 16px var(--sans);
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+}
+
+.demo-play:hover {
+  background: var(--accent-hover);
+}
+
+.demo-play svg {
+  width: 16px;
+  height: 16px;
+}
+
+.demo-play[hidden],
+.demo-controls[hidden] {
+  display: none;
 }
 
 /* ---- Sections --------------------------------------------------------------------------- */
@@ -732,6 +844,176 @@ h3 {
 .small-features dd {
   margin: 2px 0 0;
   color: var(--muted);
+}
+
+/* ---- Get started: three numbered steps --------------------------------------------------- */
+
+.steps {
+  counter-reset: step;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 1100px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  counter-increment: step;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+/* The step's number, labelled as the app labels a commit's ref. */
+.steps li::before {
+  content: counter(step);
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 22px;
+  margin-bottom: 10px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--lane-0) 55%, transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--lane-0) 12%, transparent);
+  color: var(--lane-0);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.steps h3 {
+  margin-bottom: 6px;
+  font-size: 17px;
+}
+
+.steps p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+#start .fine {
+  max-width: 72ch;
+}
+
+/* ---- Why gg ----------------------------------------------------------------------------- */
+
+.reasons {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px 56px;
+  max-width: 1100px;
+  margin-top: 28px;
+}
+
+.reasons h3 {
+  margin-top: 0;
+}
+
+.reasons p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.reasons p + h3 {
+  margin-top: 26px;
+}
+
+.reasons .numbers {
+  margin-top: 18px;
+}
+
+.reasons .fine {
+  margin-top: 14px;
+}
+
+/* ---- Everything else: names only, and the link ---------------------------------------- */
+
+.more-names {
+  max-width: 900px;
+  margin-top: 22px;
+}
+
+.more-link {
+  margin: 18px 0 0;
+  font-weight: 600;
+}
+
+.more-link a::after {
+  content: " →";
+}
+
+/* ---- Questions: closed until opened ----------------------------------------------------- */
+
+.faq {
+  max-width: 760px;
+  margin-top: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.qa {
+  border-top: 1px solid var(--line);
+}
+
+.qa summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  font-size: 17px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+
+.qa summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A chevron, turned down when open. */
+.qa summary::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  margin-right: 4px;
+  border-right: 1.6px solid var(--muted);
+  border-bottom: 1.6px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 120ms var(--ease);
+}
+
+.qa[open] summary::after {
+  transform: rotate(45deg);
+}
+
+.qa summary:hover {
+  color: var(--accent);
+}
+
+.qa-body {
+  padding: 0 0 18px;
+}
+
+.qa-body p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.qa .ways {
+  margin-top: 10px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.qa .ways b {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 /* ---- Terminal --------------------------------------------------------------------------- */
@@ -1076,11 +1358,24 @@ h3 {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .hero-get {
+    grid-column: auto;
+  }
+
   .wordmark {
     margin-bottom: 0.32em;
   }
 
   .feature {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .steps {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 640px;
+  }
+
+  .reasons {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -1139,8 +1434,14 @@ h3 {
     line-height: 1.4;
   }
 
-  .shot-hero {
+  .shot-hero,
+  .demo {
     margin-top: 36px;
+  }
+
+  .demo-controls {
+    right: 8px;
+    bottom: 8px;
   }
 
   .section-head,

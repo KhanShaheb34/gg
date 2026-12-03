@@ -15,5 +15,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["e2e/**/*.ts", "site/worker/**/*.ts", "vite.config.ts", "playwright.config.ts", "svelte.config.js"]
+  "include": ["e2e/**/*.ts", "site/worker/**/*.ts", "site/scripts/**/*.test.ts", "vite.config.ts", "playwright.config.ts", "svelte.config.js"]
 }

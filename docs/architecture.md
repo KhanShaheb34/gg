@@ -57,8 +57,9 @@ a web UI that only renders what the core gives it.
   else, and sends the counting request (`count`: a plain GET to `COUNT_ENDPOINT` in `lib.rs`,
   gg.shakirul.com, no redirects, 10 s at most, only its status looked at); the web view is
   granted none of the plugin's commands. The counting source is the site's Worker,
-  `site/worker/` (it checks the path against a strict list, writes one Workers Analytics
-  Engine data point, and answers 204); `site/scripts/usage.mjs` reads the numbers. `gg-devserver
+  `site/worker/` (it checks the path against a strict list, answers 204, and then adds one to
+  a row of counters in the D1 database `gg-usage`); `site/scripts/usage.mjs` reads the
+  numbers through `wrangler d1 execute`. `gg-devserver
   --fake-updates <dir>` stands in for it in the UI's tests. A performance build can be given
   a local test source (`src-tauri/src/update_hook.rs`, compiled only with `--features perf`),
   which `scripts/update-proof.sh` uses to update a real app end to end.

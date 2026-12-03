@@ -128,9 +128,9 @@ describe("ranged", () => {
 describe("the Worker", () => {
   it("serves ranges under /video/ and nowhere else", async () => {
     const a = assets();
-    const video = await worker.fetch(get("bytes=0-1"), { ASSETS: a });
+    const video = await worker.fetch(get("bytes=0-1"), { ASSETS: a }, { waitUntil() {} });
     expect(video.status).toBe(206);
-    const page = await worker.fetch(new Request("https://gg.shakirul.com/og.png", { headers: { Range: "bytes=0-1" } }), { ASSETS: a });
+    const page = await worker.fetch(new Request("https://gg.shakirul.com/og.png", { headers: { Range: "bytes=0-1" } }), { ASSETS: a }, { waitUntil() {} });
     expect(page.status).toBe(200);
     expect(page.headers.get("Accept-Ranges")).toBeNull();
   });

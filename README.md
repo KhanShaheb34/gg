@@ -401,8 +401,9 @@ On Windows and Linux, Ctrl stands for ⌘. Press **?** in the app for the full l
   About, on by default), each time gg looks for updates it also sends one small request to
   gg.shakirul.com. It says gg's version, the system (macOS, Windows, Linux) and processor, and
   two yes-or-no flags: whether it is this copy's first check of the day, and of the month. The
-  site records those with the country Cloudflare places the request in, and nothing else: not
-  your IP address, a user agent, a cookie or any identifier; gg has none to send. On your
+  site adds them to daily totals by version, system, processor and the country Cloudflare
+  places the request in, and keeps nothing else: no record per request, not your IP address,
+  a user agent, a cookie or any identifier; gg has none to send. On your
   machine gg keeps only the date of its last counted check, in its settings file. Cloudflare,
   which hosts the site, necessarily sees the connection as any web server does (your IP
   address, for one). The request has no say in updates: they still come from GitHub alone, its

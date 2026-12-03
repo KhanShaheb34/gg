@@ -734,10 +734,11 @@ the key built into gg; then a notice says **gg X.Y.Z is ready** with **Restart t
   time gg looks for updates (automatically or with **Check now**) it also sends one small
   request, `gg.shakirul.com/update/<system>/<processor>/<version>?d=…&m=…`. `d=1` marks this
   copy's first counted check of its local day, `m=1` its first of the calendar month; nothing
-  else is sent (no user agent or cookie), and no identifier exists to send. The site records
-  the version, system, processor, the two flags and the country Cloudflare gives the request,
-  never the IP address (Cloudflare, as the host, sees it as any server does), and answers with
-  nothing. The request runs beside the check and apart from it: updates come from GitHub
+  else is sent (no user agent or cookie), and no identifier exists to send. The site adds the
+  request to daily totals by version, system, processor and the country Cloudflare gives it
+  (the two flags add to the day's and the month's active copies), keeping no record of the
+  request itself and never the IP address (Cloudflare, as the host, sees it as any server
+  does), and answers with nothing. The request runs beside the check and apart from it: updates come from GitHub
   alone, its answer is never read (only whether it arrived, to know the day was counted),
   redirects are not followed, it gives up after 10 seconds, and it can neither delay nor stop
   the check. gg keeps the date of its last counted check (`lastCountedCheck` in its settings

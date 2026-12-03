@@ -68,7 +68,7 @@ for (const theme of themes) {
   const encode = (rate) => run(ffmpeg, ["-y", "-hide_banner", "-loglevel", "error", "-i", master, "-i", wav, "-map", "0:v", "-map", "1:a", ...video, ...rate, ...sound, "-t", String(seconds), "-movflags", "+faststart", mp4]);
   encode(["-crf", process.env.GG_DEMO_CRF ?? "17"]);
   if (statSync(mp4).size > LIMIT) {
-    const kbps = Math.floor((LIMIT * 0.985 * 8) / seconds / 1000 - AUDIO_KBPS);
+    const kbps = Math.floor((LIMIT * 0.955 * 8) / seconds / 1000 - AUDIO_KBPS);
     const log = path.join(work, `pass-${theme}`);
     run(ffmpeg, ["-y", "-hide_banner", "-loglevel", "error", "-i", master, ...video, "-b:v", `${kbps}k`, "-pass", "1", "-passlogfile", log, "-an", "-f", "null", "-"]);
     encode(["-b:v", `${kbps}k`, "-pass", "2", "-passlogfile", log]);

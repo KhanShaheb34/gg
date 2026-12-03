@@ -169,6 +169,7 @@ for (const theme of THEMES as ("dark" | "light")[]) {
     await shoot("diff");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("diff-view")).toHaveCount(0);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await shoot("back");
 
     // ---- 3. the message, written by the AI tool, and the commit ------------------------

@@ -221,6 +221,7 @@ function renderPage(releases) {
     <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mark"/></svg>
     <span>gg</span>
   </a>
+  <a class="top-link" href="/features">Features</a>
   <a class="top-link" href="/changelog" aria-current="page">Changelog</a>
   <a class="top-link" href="/github">GitHub</a>
   <button class="theme-toggle" type="button" aria-label="Switch to dark theme" title="Switch theme">
@@ -245,7 +246,7 @@ ${releases.map((r, k) => renderRelease(r, k === 0)).join("\n\n")}
 <footer class="block foot">
   <span class="node node-root" aria-hidden="true"></span>
   <p>gg is free and open source, under the MIT licence.</p>
-  <p class="foot-links"><a href="/">Home page</a><a href="/github">Source on GitHub</a><a href="https://shakirul.com">Built by Shakirul</a></p>
+  <p class="foot-links"><a href="/">Home page</a><a href="/features">Features</a><a href="/github">Source on GitHub</a><a href="https://shakirul.com">Built by Shakirul</a></p>
 </footer>
 </div>
 

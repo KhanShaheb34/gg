@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Features · gg</title>
+<meta name="description" content="Everything gg does in its current release: the commit graph, worktrees, the diff view, committing, branches and right-click actions, pull requests through gh, safety confirmations, conflicts, the command log, settings and the gg command.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fbfbfc">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#17181c">
+<link rel="canonical" href="https://gg.shakirul.com/features">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="gg">
+<meta property="og:url" content="https://gg.shakirul.com/features">
+<meta property="og:title" content="Features · gg">
+<meta property="og:description" content="Everything gg does: the commit graph, worktrees, the diff view, committing, pull requests through gh, and the confirmations that keep your work safe.">
+<meta property="og:image" content="https://gg.shakirul.com/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:alt" content="gg: the commit graph, without the editor. A screenshot of its commit graph.">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Features · gg">
+<meta name="twitter:description" content="Everything gg does: the commit graph, worktrees, the diff view, committing, pull requests through gh, and the confirmations that keep your work safe.">
+<meta name="twitter:image" content="https://gg.shakirul.com/og.png">
+<meta name="twitter:image:alt" content="gg: the commit graph, without the editor. A screenshot of its commit graph.">
+<meta name="author" content="Shakirul">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="stylesheet" href="/site.css">
+<script src="/theme.js"></script>
+<script src="/main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="/">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mark"/></svg>
+    <span>gg</span>
+  </a>
+  <nav class="nav" aria-label="Sections">
+    <ul>
+      <li><a href="#graph">Graph</a></li>
+      <li><a href="#commit">Commit</a></li>
+      <li><a href="#branches">Branches</a></li>
+      <li><a href="#prs">Pull requests</a></li>
+    </ul>
+  </nav>
+  <a class="top-link" href="/features" aria-current="page">Features</a>
+  <a class="top-link" href="/changelog">Changelog</a>
+  <a class="top-link" href="/github">GitHub</a>
+  <button class="theme-toggle" type="button" aria-label="Switch to dark theme" title="Switch theme">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg>
+  </button>
+</header>
+
+<div class="log">
+<main id="main">
+
+  <section class="block hero changelog-hero" aria-labelledby="title">
+    <span class="node node-head" aria-hidden="true"></span>
+    <p class="refs" aria-hidden="true"><span class="ref ref-head">main</span></p>
+    <h1 id="title" class="pitch">Everything gg does</h1>
+    <p class="lede">The long version of the <a href="/">home page</a>: everything in the current release. <a href="/github/blob/main/docs/usage.md">The usage guide</a> has every action and shortcut in detail.</p>
+  </section>
+
+  <section class="block section-head" id="graph" aria-labelledby="graph-title">
+    <span class="node" aria-hidden="true"></span>
+    <h2 id="graph-title">The graph</h2>
+  </section>
+
+  <div class="block feature">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Every branch at a glance</h3>
+      <p>Coloured lanes, with branch, tag and stash labels on their commits. Search, filter the branches shown, and select a commit for its message and changed files. A status bar shows the folder and the last fetch.</p>
+    </div>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/search-dark-1x.webp 1x, /img/search-dark-2x.webp 2x">
+        <img src="/img/search-light-1x.webp" srcset="/img/search-light-1x.webp 1x, /img/search-light-2x.webp 2x" width="900" height="378" loading="lazy" decoding="async" alt="Searching for “plugin”: the match is highlighted in the graph, with the selected commit's details and changed files opening below it.">
+      </picture>
+    </figure>
+  </div>
+
+  <div class="block feature">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Light or dark, always current</h3>
+      <dl class="small-features">
+        <div><dt>Light and dark themes</dt><dd>The same graph in either, or follow the system.</dd></div>
+        <div><dt>Live refresh</dt><dd>Changes made in a terminal or an editor show up on their own.</dd></div>
+        <div><dt>Background fetch</dt><dd>Every 5 minutes by default; change it or turn it off in Settings.</dd></div>
+      </dl>
+    </div>
+    <figure class="shot">
+      <img src="/img/themes-1x.webp" srcset="/img/themes-1x.webp 1x, /img/themes-2x.webp 2x" width="600" height="440" loading="lazy" decoding="async" alt="One commit graph drawn in two themes: its top rows in the light theme, the rows below in the dark theme, the lanes running on unbroken.">
+    </figure>
+  </div>
+
+  <div class="block feature feature-wide">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Repositories in tabs, and cloning</h3>
+      <dl class="small-features">
+        <div><dt>Tabs</dt><dd>Each repository in its own tab, opened again at the next start.</dd></div>
+        <div><dt>Clone</dt><dd>By link, <code>owner/name</code>, or from your GitHub repositories through <code>gh</code> (<kbd>⇧⌘O</kbd>), with git's progress and Stop.</dd></div>
+      </dl>
+    </div>
+  </div>
+
+  <section class="block section-head" id="worktrees" aria-labelledby="worktrees-title">
+    <span class="node" aria-hidden="true"></span>
+    <h2 id="worktrees-title">Worktrees</h2>
+  </section>
+
+  <div class="block feature feature-wide">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Every worktree, side by side</h3>
+      <p>The side panel's Worktrees tab (<kbd>⌘B</kbd>) lists every worktree, including ones made in a terminal, with its branch, uncommitted changes and upstream. Double-click one to make it active. Deleting one with work in it lists what would be lost first.</p>
+    </div>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" data-base="(max-width: 640px)" media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="/img/worktrees-narrow-dark-1x.webp 1x, /img/worktrees-narrow-dark-2x.webp 2x" width="300" height="450">
+        <source data-scheme="light" data-base="(max-width: 640px)" media="(max-width: 640px)" srcset="/img/worktrees-narrow-light-1x.webp 1x, /img/worktrees-narrow-light-2x.webp 2x" width="300" height="450">
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/worktrees-dark-1x.webp 1x, /img/worktrees-dark-2x.webp 2x">
+        <img src="/img/worktrees-light-1x.webp" srcset="/img/worktrees-light-1x.webp 1x, /img/worktrees-light-2x.webp 2x" width="1280" height="490" loading="lazy" decoding="async" alt="The graph with the side panel's Worktrees tab beside it: eight worktrees of one repository, main active, feature/login with 2 changed files and 2 commits ahead, 1 behind, hotfix with a merge stopped, old-spike's folder missing and release locked.">
+      </picture>
+    </figure>
+  </div>
+
+  <section class="block section-head" id="commit" aria-labelledby="commit-title">
+    <span class="node" aria-hidden="true"></span>
+    <h2 id="commit-title">Reading changes and committing</h2>
+  </section>
+
+  <div class="block feature feature-wide">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>A file's changes, with syntax colours</h3>
+      <p>Click a file's name wherever gg lists one, and its diff takes the graph's place, coloured for 27 languages. <kbd>[</kbd> and <kbd>]</kbd> step through the files, <kbd>N</kbd> and <kbd>P</kbd> through the changes, and Esc goes back. It is read-only, and wraps long lines if you like.</p>
+    </div>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" data-base="(max-width: 640px)" media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="/img/diff-narrow-dark-1x.webp 1x, /img/diff-narrow-dark-2x.webp 2x" width="600" height="520">
+        <source data-scheme="light" data-base="(max-width: 640px)" media="(max-width: 640px)" srcset="/img/diff-narrow-light-1x.webp 1x, /img/diff-narrow-light-2x.webp 2x" width="600" height="520">
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/diff-dark-1x.webp 1x, /img/diff-dark-2x.webp 2x">
+        <img src="/img/diff-light-1x.webp" srcset="/img/diff-light-1x.webp 1x, /img/diff-light-2x.webp 2x" width="1180" height="720" loading="lazy" decoding="async" alt="The diff of src/cart.ts in the graph's place, 7 lines added and 5 removed, with line numbers before and after, TypeScript in syntax colours and the changed words marked. Beside it the Commit tab: 7 of 7 files ticked, src/cart.ts selected, and an empty message box above the Commit button.">
+      </picture>
+    </figure>
+  </div>
+
+  <div class="block feature">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Commit what you tick</h3>
+      <p>The Commit tab (<kbd>⌘K</kbd>) lists the changed files: tick some, write the message, then <b>Commit</b> or <b>Commit &amp; Push</b>. <b>Committed on branch</b> lists what your branch changes since its base. An unfinished message survives a quit.</p>
+    </div>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" data-base="(max-width: 640px)" media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="/img/commit-narrow-dark-1x.webp 1x, /img/commit-narrow-dark-2x.webp 2x" width="240" height="480">
+        <source data-scheme="light" data-base="(max-width: 640px)" media="(max-width: 640px)" srcset="/img/commit-narrow-light-1x.webp 1x, /img/commit-narrow-light-2x.webp 2x" width="240" height="480">
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/commit-dark-1x.webp 1x, /img/commit-dark-2x.webp 2x">
+        <img src="/img/commit-light-1x.webp" srcset="/img/commit-light-1x.webp 1x, /img/commit-light-2x.webp 2x" width="900" height="520" loading="lazy" decoding="async" alt="A small window with “Uncommitted changes (2)” in the graph and the Commit tab for feature/report beside it: 2 of 2 files ticked, the message “Chart the report's totals”, the buttons Commit and Commit & Push, and under them Committed on branch: 5 files against origin/main, each with its folder, lines added and removed and its status.">
+      </picture>
+    </figure>
+  </div>
+
+  <div class="block feature feature-wide">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Generate with AI, if you want it</h3>
+      <p>The sparkle (<kbd>⌘G</kbd>) drafts a commit message, or a pull request's title and description, with the Claude Code or Codex you already use. Nothing is sent until you click it, and <kbd>⌘Z</kbd> puts back what you had.</p>
+    </div>
+  </div>
+
+  <section class="block section-head" id="branches" aria-labelledby="branches-title">
+    <span class="node" aria-hidden="true"></span>
+    <h2 id="branches-title">Branches and actions</h2>
+  </section>
+
+  <div class="block feature">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Right-click for the rest</h3>
+      <p>Right-click a commit, a branch, a tag, a stash or a worktree for what you can do with it; an item that cannot run says why. <code>↓3</code> and <code>↑2</code> beside Fetch pull or push in one click.</p>
+      <ul class="verbs" aria-label="Actions">
+        <li>checkout</li><li>create branch</li><li>rename</li><li>delete</li><li>merge</li><li>rebase</li><li>cherry-pick</li><li>revert</li><li>reset</li><li>tags</li><li>stashes</li><li>push</li><li>pull</li><li>force push with lease</li><li>create worktree</li><li>create pull request</li>
+      </ul>
+    </div>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/menu-dark-1x.webp 1x, /img/menu-dark-2x.webp 2x">
+        <img src="/img/menu-light-1x.webp" srcset="/img/menu-light-1x.webp 1x, /img/menu-light-2x.webp 2x" width="560" height="370" loading="lazy" decoding="async" alt="The right-click menu of the branch feature/ui: Check out, Rename, Delete, Merge feature/ui into main, Rebase main onto feature/ui, Push 2 commits, Pull, Create pull request, Create worktree from feature/ui and Copy name.">
+      </picture>
+    </figure>
+  </div>
+
+  <div class="block feature">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Check out, merge, push</h3>
+      <p>Check out <code>staging</code>, merge your branch into it, and push from the merge notice. <kbd>⌘P</kbd> switches branch by name, or creates one.</p>
+    </div>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/notice-dark-1x.webp 1x, /img/notice-dark-2x.webp 2x">
+        <img src="/img/notice-light-1x.webp" srcset="/img/notice-light-1x.webp 1x, /img/notice-light-2x.webp 2x" width="410" height="164" loading="lazy" decoding="async" alt="Two notices: “Checked out staging. It was fast-forwarded to origin/staging.” and “Merged feature/login into staging.” with a button, Push staging to origin/staging.">
+      </picture>
+    </figure>
+  </div>
+
+  <div class="block feature">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Nothing dangerous runs unconfirmed</h3>
+      <p>Force push, hard reset, deleting unmerged work: each shows exactly what would be lost first, and runs only against the state you were shown. If anything changed meanwhile, gg asks again.</p>
+    </div>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/force-dark-1x.webp 1x, /img/force-dark-2x.webp 2x">
+        <img src="/img/force-light-1x.webp" srcset="/img/force-light-1x.webp 1x, /img/force-light-2x.webp 2x" width="490" height="214" loading="lazy" decoding="async" alt="A force push confirmation: “A force push replaces origin/main with main, discarding 1 commit there that main does not have”, listing that commit, with Cancel and a red Force push button.">
+      </picture>
+    </figure>
+  </div>
+
+  <div class="block feature">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Conflicts, one file at a time</h3>
+      <p>A banner lists each conflicted file. Resolve them in your editor, then Continue, Abort or Skip; gg never edits a conflicted file.</p>
+    </div>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/conflict-dark-1x.webp 1x, /img/conflict-dark-2x.webp 2x">
+        <img src="/img/conflict-light-1x.webp" srcset="/img/conflict-light-1x.webp 1x, /img/conflict-light-2x.webp 2x" width="660" height="180" loading="lazy" decoding="async" alt="The conflict banner while merging feature/x into main: app.txt is resolved, style.css still has conflict markers. Buttons: Abort, Open in editor, Continue anyway and Continue.">
+      </picture>
+    </figure>
+  </div>
+
+  <section class="block section-head" id="prs" aria-labelledby="prs-title">
+    <span class="node" aria-hidden="true"></span>
+    <h2 id="prs-title">Pull requests</h2>
+    <p class="section-lede">Through GitHub's <code>gh</code>, signed in. gg never reads or stores a GitHub token.</p>
+  </section>
+
+  <div class="block feature">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Open one from the branch you are on</h3>
+      <p>The Pull request tab (<kbd>⌘⇧P</kbd>) holds the form for the current branch: a title from its name, its commits as the description, and a button that pushes first if needed. Without <code>gh</code>, gg pushes and opens GitHub's compare page.</p>
+    </div>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" data-base="(max-width: 640px)" media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="/img/prs-narrow-dark-1x.webp 1x, /img/prs-narrow-dark-2x.webp 2x" width="240" height="480">
+        <source data-scheme="light" data-base="(max-width: 640px)" media="(max-width: 640px)" srcset="/img/prs-narrow-light-1x.webp 1x, /img/prs-narrow-light-2x.webp 2x" width="240" height="480">
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/prs-dark-1x.webp 1x, /img/prs-dark-2x.webp 2x">
+        <img src="/img/prs-light-1x.webp" srcset="/img/prs-light-1x.webp 1x, /img/prs-light-2x.webp 2x" width="900" height="520" loading="lazy" decoding="async" alt="A small window on fix/typo, which has no pull request yet, with the Pull request tab beside the graph: the title and description suggested from its commit, into main of octo/cat, Create as draft, and Push and create PR, which pushes first to origin/fix/typo. In the graph, the markers #1295 and #1284 beside two other branches.">
+      </picture>
+    </figure>
+  </div>
+
+  <div class="block feature">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Checks and comments, as they stand</h3>
+      <p>Once it is open, the tab shows its status, files, checks and comments, with people's and bots' apart. Reply, resolve or comment; nothing is sent until you press the button.</p>
+    </div>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" data-base="(max-width: 640px)" media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="/img/pr-checks-narrow-dark-1x.webp 1x, /img/pr-checks-narrow-dark-2x.webp 2x" width="240" height="444">
+        <source data-scheme="light" data-base="(max-width: 640px)" media="(max-width: 640px)" srcset="/img/pr-checks-narrow-light-1x.webp 1x, /img/pr-checks-narrow-light-2x.webp 2x" width="240" height="444">
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/pr-checks-dark-1x.webp 1x, /img/pr-checks-dark-2x.webp 2x">
+        <img src="/img/pr-checks-light-1x.webp" srcset="/img/pr-checks-light-1x.webp 1x, /img/pr-checks-light-2x.webp 2x" width="900" height="520" loading="lazy" decoding="async" alt="The Pull request tab for pull request #1302, Fix a typo in the README: open, main ← fix/typo, with Open in browser and Copy link; Ready to merge and Approved; Checks, 4 passing; and its comments with an All, Humans and Bots filter, the first one by ada.">
+      </picture>
+    </figure>
+  </div>
+
+  <div class="block feature feature-wide">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Your pull requests, across repositories</h3>
+      <p><kbd>⌘⇧I</kbd> lists the open pull requests you wrote, review, or are mentioned in or assigned to, across GitHub, with their checks and a dot for anything new. Open one to reply, check out its branch, or clone its repository.</p>
+    </div>
+  </div>
+
+  <div class="block feature feature-wide">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Create a repository on GitHub</h3>
+      <p>A repository with no remote can be published as a new GitHub repository, private or public, with the current branch pushed. It is the only time gg adds a remote, and only when you click.</p>
+    </div>
+  </div>
+
+  <section class="block section-head" id="rest" aria-labelledby="rest-title">
+    <span class="node" aria-hidden="true"></span>
+    <h2 id="rest-title">Seeing what happened, and settings</h2>
+  </section>
+
+  <div class="block feature">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Your git, on the record</h3>
+      <p>gg runs your own git, so keys, credential helpers and hooks work as in your terminal. The command log (<kbd>⌘⇧L</kbd>) lists every command it ran, with its output.</p>
+    </div>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/log-dark-1x.webp 1x, /img/log-dark-2x.webp 2x">
+        <img src="/img/log-light-1x.webp" srcset="/img/log-light-1x.webp 1x, /img/log-light-2x.webp 2x" width="660" height="135" loading="lazy" decoding="async" alt="The command log: the operation “Merge feature/ui into main”, its git merge command with its time, duration and exit status, and git's output.">
+      </picture>
+    </figure>
+  </div>
+
+  <div class="block feature">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <div class="feature-text">
+      <h3>Settings, and every shortcut on one sheet</h3>
+      <p>Settings (<kbd>⌘,</kbd>) hold the theme, date format, background fetch, your editor and terminal, where worktrees and clones go, the AI tool and the <code>gg</code> command. Press <kbd>?</kbd> for every shortcut.</p>
+    </div>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/settings-dark-1x.webp 1x, /img/settings-dark-2x.webp 2x">
+        <img src="/img/settings-light-1x.webp" srcset="/img/settings-light-1x.webp 1x, /img/settings-light-2x.webp 2x" width="830" height="424" loading="lazy" decoding="async" alt="Settings, Appearance: the theme (System, Light, Dark) and the date format with a sample date; Fetching: fetch in the background off, every 1 minute, 5 minutes, 15 minutes or 1 hour.">
+      </picture>
+    </figure>
+  </div>
+
+  <div class="block feature feature-wide">
+    <span class="node node-sm" aria-hidden="true"></span>
+    <figure class="shot">
+      <picture>
+        <source data-scheme="dark" media="(prefers-color-scheme: dark)" srcset="/img/shortcuts-dark-1x.webp 1x, /img/shortcuts-dark-2x.webp 2x">
+        <img src="/img/shortcuts-light-1x.webp" srcset="/img/shortcuts-light-1x.webp 1x, /img/shortcuts-light-2x.webp 2x" width="850" height="674" loading="lazy" decoding="async" alt="The keyboard shortcuts sheet, in sections: Repositories, Graph, Actions, Panels and Worktrees, each shortcut with its keys, such as ⌘K for the side panel's Commit tab, ⌘⇧P for its Pull request tab and ⌘B for the side panel.">
+      </picture>
+    </figure>
+  </div>
+
+  <section class="block section-head terminal" id="terminal" aria-labelledby="terminal-title">
+    <span class="node" aria-hidden="true"></span>
+    <h2 id="terminal-title">Open it from your terminal</h2>
+    <p class="section-lede"><code>gg</code> opens the repository you are in, and <code>gg path</code> the one that holds it; if gg is already running, it opens there.</p>
+    <figure class="term">
+      <figcaption class="sr-only">Two commands in a terminal</figcaption>
+<pre><code><span class="ps">~/src/api $</span> gg
+<span class="ps">~/src/api $</span> gg path/to/repo</code></pre>
+    </figure>
+    <p class="fine">Homebrew installs the command. Otherwise <b>gg → Install ‘gg’ Command…</b> writes one small script into a folder on your <code>PATH</code>, with no administrator rights. If your shell already has a <code>gg</code>, such as Oh My Zsh's alias, the dialog says so.</p>
+  </section>
+
+  <section class="block section-head" id="updates" aria-labelledby="updates-title">
+    <span class="node" aria-hidden="true"></span>
+    <h2 id="updates-title">Updates, speed and privacy</h2>
+    <p class="section-lede">gg updates itself: it downloads in the background, checks the signature, and asks before restarting. What changed is in the <a href="/changelog">changelog</a>.</p>
+    <p class="fine">Measured speed: <a href="/github/blob/main/docs/performance.md">the performance notes</a>. What gg sends and never does: <a href="/github#how-it-works-and-privacy">how it works, and privacy</a>.</p>
+  </section>
+
+</main>
+
+<footer class="block foot">
+  <span class="node node-root" aria-hidden="true"></span>
+  <p>gg is free and open source, under the MIT licence.</p>
+  <p class="foot-links"><a href="/">Home page</a><a href="/changelog">Changelog</a><a href="/github">Source on GitHub</a><a href="https://shakirul.com">Built by Shakirul</a></p>
+</footer>
+</div>
+
+<svg width="0" height="0" class="sprite" aria-hidden="true">
+  <symbol id="mark" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#17181c"/><path d="M11 7v18" stroke="#6b9bff" stroke-width="2.5" stroke-linecap="round" fill="none"/><path d="M21 10.5c0 6-10 4.5-10 11" stroke="#fb8a4e" stroke-width="2.5" stroke-linecap="round" fill="none"/><circle cx="11" cy="8" r="3.2" fill="#6b9bff"/><circle cx="21" cy="10.5" r="3.2" fill="#fb8a4e"/><circle cx="11" cy="24" r="3.2" fill="#6b9bff"/></symbol>
+</svg>
+</body>
+</html>

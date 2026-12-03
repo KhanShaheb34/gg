@@ -50,7 +50,8 @@ async function visit({ scale, width, scheme, toggle = false }) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   const imgs = await page.evaluate(() =>
     Promise.all(
-      [...document.querySelectorAll("main img")].map(async (i) => {
+      // Not the demo video's poster: one file per theme, by design (see .demo in site.css).
+      [...document.querySelectorAll("main img:not(.demo-poster img)")].map(async (i) => {
         const cs = getComputedStyle(i);
         // The content box: what the image is drawn into (the border is not image).
         const w = i.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
@@ -63,13 +64,16 @@ async function visit({ scale, width, scheme, toggle = false }) {
       }),
     ),
   );
-  // Where the hero screenshot sits: its edges against the window, the text column and the lane.
+  // Where the hero's picture (the demo video's frame, or a screenshot) sits: its edges against
+  // the window, the text column and the lane. Pages without one (the changelog) skip this.
   const hero = await page.evaluate(() => {
     const block = document.querySelector(".hero");
+    const pic = document.querySelector(".demo-frame, .shot-hero img");
+    if (!pic) return null;
     const b = block.getBoundingClientRect();
     const colLeft = b.left + parseFloat(getComputedStyle(block).paddingLeft);
     const lane = b.left + parseFloat(getComputedStyle(block, "::before").left) + 1;
-    const r = document.querySelector(".shot-hero img").getBoundingClientRect(); // border box
+    const r = pic.getBoundingClientRect(); // border box
     const vw = document.documentElement.clientWidth;
     return { left: r.left, right: vw - r.right, colLeft, colRight: vw - b.right, lane, width: r.width };
   });
@@ -85,7 +89,7 @@ async function visit({ scale, width, scheme, toggle = false }) {
     `\n${width} px, ${scale}x, ${theme}: overflow ${overflow}px, first load ${(firstBytes / 1024).toFixed(0)} KB, all images ${(bytes / 1024).toFixed(0)} KB${errors.length ? ", errors: " + errors.join(" | ") : ""}`,
   );
   const px = (n) => `${Math.round(n)}px`;
-  console.log(
+  if (hero) console.log(
     `  hero: left ${px(hero.left)}, right ${px(hero.right)} from the window; text column left ${px(hero.colLeft)}, right ${px(hero.colRight)}; lane at ${px(hero.lane)}; ${px(hero.width)} wide with its border`,
   );
   for (const i of imgs) {

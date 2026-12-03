@@ -1,5 +1,5 @@
 // gg.shakirul.com's one Worker script. Everything on the site is still the static files in
-// public/ (wrangler.jsonc runs this script first for /update/* only); this counts gg's update
+// public/ (wrangler.jsonc runs this script first for /update/* and /video/* only); this counts gg's update
 // checks.
 //
 // gg (with "Share anonymous usage" on, the default) sends, beside each
@@ -18,6 +18,7 @@
 // of this answer but its status.
 
 import { count, type Database, readCheck } from "./check";
+import { ranged } from "./range";
 
 export type Env = {
   /** The site's static files (public/). */
@@ -37,6 +38,8 @@ function noContent(): Response {
 export default {
   async fetch(request: Request, env: Env, ctx: Context): Promise<Response> {
     const url = new URL(request.url);
+    // The demo video, in the byte ranges Safari asks for (range.ts).
+    if (url.pathname.startsWith("/video/")) return ranged(request, env.ASSETS);
     // The Worker also runs for a path no file matches; those stay the site's (its 404 page).
     if (!url.pathname.startsWith("/update/")) return env.ASSETS.fetch(request);
     try {

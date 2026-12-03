@@ -55,6 +55,8 @@ crop conflict small-banner-merge-partly 660 180 0 80
 crop log small-log-open 660 135 0 403 # down to the status bar
 crop settings settings 830 424 225 37 # down to the line above Tools
 crop shortcuts shortcuts 850 674 215 37
+crop diff syntax-typescript 1180 720 0 40 # the 1180×760 window below its tabs: a diff with syntax colours beside the Commit tab
+crop diff-narrow syntax-typescript 600 520 0 80 # the diff alone, for phones
 
 # The same graph, its top rows in the light theme and the rest in the dark one.
 for scale in 1 2; do

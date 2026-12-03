@@ -12,7 +12,7 @@
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/update/*"]
+    "run_worker_first": ["/update/*", "/video/*"]
   },
   // D1: the usage counters, one row per UTC day, version, system, processor and country (see
   // migrations/ for the table, worker/check.ts for the one write). Read with

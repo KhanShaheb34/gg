@@ -14,8 +14,16 @@
     "not_found_handling": "404-page",
     "run_worker_first": ["/update/*"]
   },
-  // Workers Analytics Engine: one data point per counted check (see worker/index.ts for what
-  // it holds). The dataset is made by the first write.
-  "analytics_engine_datasets": [{ "binding": "CHECKS", "dataset": "gg_update_checks" }],
+  // D1: the usage counters, one row per UTC day, version, system, processor and country (see
+  // migrations/ for the table, worker/check.ts for the one write). Read with
+  // scripts/usage.mjs, through `wrangler d1 execute`.
+  "d1_databases": [
+    {
+      "binding": "USAGE",
+      "database_name": "gg-usage",
+      "database_id": "e3705e5f-ffb5-40d7-9680-02aeb1282796",
+      "migrations_dir": "migrations"
+    }
+  ],
   "routes": [{ "pattern": "gg.shakirul.com", "custom_domain": true }]
 }

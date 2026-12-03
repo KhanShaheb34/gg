@@ -1,6 +1,6 @@
-// What a counted update check is, read from its path and query, and the data point it is
-// written as. Kept apart from index.ts, whose module may export its handler only (the Workers
-// runtime refuses any other export).
+// What a counted update check is, read from its path and query, and how it is counted: one
+// added to the counters of its day in D1. Kept apart from index.ts, whose module may export
+// its handler only (the Workers runtime refuses any other export).
 
 /** The Tauri updater's names for systems and processors, which gg sends. */
 const SYSTEMS = new Set(["darwin", "linux", "windows"]);
@@ -22,12 +22,10 @@ export type Check = {
   month: boolean;
 };
 
-/** The one call of Workers Analytics Engine used here. */
-export type Dataset = {
-  writeDataPoint(point: DataPoint): void;
+/** The part of a D1 database binding used here. */
+export type Database = {
+  prepare(sql: string): { bind(...values: unknown[]): { run(): Promise<unknown> } };
 };
-
-export type DataPoint = { indexes: string[]; blobs: string[]; doubles: number[] };
 
 /**
  * The check `url` is, by its path and query alone, with `country` from Cloudflare's edge;
@@ -54,15 +52,31 @@ export function readCheck(url: URL, country: unknown): Check | null {
   };
 }
 
+/** The one statement: make the check's row, or add to it. */
+export const COUNT = `INSERT INTO counts (day, version, system, processor, country, checks, daily_actives, monthly_actives)
+VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7)
+ON CONFLICT (day, version, system, processor, country) DO UPDATE SET
+  checks = checks + 1,
+  daily_actives = daily_actives + excluded.daily_actives,
+  monthly_actives = monthly_actives + excluded.monthly_actives`;;
+
 /**
- * The data point a check is written as:
- * index1 = system; blob1 = version, blob2 = system, blob3 = processor, blob4 = country;
- * double1 = 1 (a check), double2 = the day's first, double3 = the month's first.
+ * Adds a check to the counters of its row (migrations/0001_counts.sql): the UTC day of `now`,
+ * version, system, processor and country; `checks` by one, `daily_actives` and
+ * `monthly_actives` by its two flags. The row is made by the first check that needs it. One
+ * statement, one row written; nothing per request is kept.
  */
-export function dataPoint(check: Check): DataPoint {
-  return {
-    indexes: [check.system],
-    blobs: [check.version, check.system, check.processor, check.country],
-    doubles: [1, check.day ? 1 : 0, check.month ? 1 : 0],
-  };
+export async function count(db: Database, check: Check, now: Date): Promise<void> {
+  await db
+    .prepare(COUNT)
+    .bind(
+      now.toISOString().slice(0, 10),
+      check.version,
+      check.system,
+      check.processor,
+      check.country,
+      check.day ? 1 : 0,
+      check.month ? 1 : 0,
+    )
+    .run();
 }

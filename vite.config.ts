@@ -27,8 +27,9 @@ export default defineConfig({
     forwardConsole: false,
   },
   test: {
-    // Unit tests only (the UI's, and the site's Worker's); e2e/*.spec.ts belongs to Playwright.
-    include: ["src/**/*.test.ts", "site/worker/**/*.test.ts"],
+    // Unit tests only (the UI's, and the site's Worker's and usage script's); e2e/*.spec.ts
+    // belongs to Playwright.
+    include: ["src/**/*.test.ts", "site/worker/**/*.test.ts", "site/scripts/**/*.test.ts"],
     // Dates are formatted in local time; pin it so the expected strings hold everywhere.
     env: { TZ: "UTC" },
   },

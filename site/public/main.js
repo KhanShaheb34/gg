@@ -88,9 +88,11 @@
 
   function demoPlay() {
     var p = video.play();
-    // Autoplay refused (a browser setting, a saver mode): offer the Play button instead.
+    // Autoplay refused (a browser setting, a saver mode): offer the Play button instead. An
+    // AbortError is only a newer load (a theme switch) taking over; that one plays on.
     if (p && p.catch) {
-      p.catch(function () {
+      p.catch(function (e) {
+        if (e && e.name === "AbortError") return;
         if (video.paused) showPlayButton(true);
       });
     }
@@ -116,6 +118,7 @@
     var wasPlaying = demoSrc ? !video.paused : false;
     demoSrc = src;
     video.src = src;
+    video.load(); // now, so that a play() below belongs to the new file
     if (at > 0) {
       video.addEventListener("loadedmetadata", function seek() {
         video.removeEventListener("loadedmetadata", seek);
@@ -173,15 +176,15 @@
       if (reduceMotion.matches && video.paused) showPlayButton(true);
     });
 
-    // Plays while at least a third of it is on screen; pauses when scrolled away.
+    // Plays while at least a fifth of it is on screen; pauses when scrolled away.
     if ("IntersectionObserver" in window) {
       new IntersectionObserver(
         function (entries) {
-          visible = entries[entries.length - 1].isIntersecting;
+          visible = entries[entries.length - 1].intersectionRatio >= 0.2;
           if (wantsAutoplay() && video.paused) demoPlay();
           else if (!visible && !video.paused) video.pause();
         },
-        { threshold: 0.33 },
+        { threshold: [0, 0.2] },
       ).observe(demo);
     } else {
       visible = true;

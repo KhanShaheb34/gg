@@ -641,6 +641,130 @@ kbd {
   width: calc(100% - 2px);
 }
 
+/* The demo video, in the hero screenshot's place: the same frame, held at 16:10 before
+   anything loads. The poster picture sits under the video and shows until it has a frame. */
+.demo {
+  max-width: 1282px;
+  margin: 56px 0 0;
+}
+
+.demo-frame {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--chrome);
+  box-shadow: var(--shadow);
+}
+
+.demo-poster img,
+.demo-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.demo-video {
+  background: transparent;
+}
+
+/* The two small controls, in the corner: pause or play, and sound. */
+.demo-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(17, 18, 21, 0.74);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.demo-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #e7e8ec;
+  cursor: pointer;
+}
+
+.demo-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.demo-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.demo-btn:focus-visible,
+.demo-play:focus-visible {
+  outline: 2px solid #3ccbb4;
+  outline-offset: 2px;
+}
+
+/* Each button shows the icon of what it does now. */
+.demo .i-play,
+.demo .i-sound,
+.demo:not(.is-playing) .i-pause,
+.demo:not(.is-muted) .i-muted {
+  display: none;
+}
+
+.demo:not(.is-playing) .i-play,
+.demo:not(.is-muted) .i-sound {
+  display: block;
+}
+
+/* Play, over the poster: when motion is reduced, or autoplay was refused. */
+.demo-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 46px;
+  padding: 0 20px 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 600 16px var(--sans);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+}
+
+.demo-play:hover {
+  background: var(--accent-hover);
+}
+
+.demo-play svg {
+  width: 16px;
+  height: 16px;
+}
+
+.demo-play[hidden],
+.demo-controls[hidden] {
+  display: none;
+}
+
+.demo-caption {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
 /* ---- Sections --------------------------------------------------------------------------- */
 
 .section-head {
@@ -732,6 +856,185 @@ h3 {
 .small-features dd {
   margin: 2px 0 0;
   color: var(--muted);
+}
+
+/* ---- Get started: three numbered steps --------------------------------------------------- */
+
+.steps {
+  counter-reset: step;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 1100px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  counter-increment: step;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+/* The step's number, labelled as the app labels a commit's ref. */
+.steps li::before {
+  content: counter(step);
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 22px;
+  margin-bottom: 10px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--lane-0) 55%, transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--lane-0) 12%, transparent);
+  color: var(--lane-0);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.steps h3 {
+  margin-bottom: 6px;
+  font-size: 17px;
+}
+
+.steps p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+#start .fine {
+  max-width: 72ch;
+}
+
+/* ---- Why gg ----------------------------------------------------------------------------- */
+
+.reasons {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px 56px;
+  max-width: 1100px;
+  margin-top: 28px;
+}
+
+.reasons h3 {
+  margin-top: 0;
+}
+
+.reasons p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.reasons p + h3 {
+  margin-top: 26px;
+}
+
+.reasons .numbers {
+  margin-top: 18px;
+}
+
+.reasons .fine {
+  margin-top: 14px;
+}
+
+/* ---- Everything else: a compact list ----------------------------------------------------- */
+
+.more {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 56px;
+  max-width: 1100px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.more li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.more b {
+  display: block;
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.more-link {
+  margin: 20px 0 0;
+  font-weight: 600;
+}
+
+.more-link a::after {
+  content: " →";
+}
+
+/* ---- Questions -------------------------------------------------------------------------- */
+
+.faq {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 56px;
+  max-width: 1100px;
+  margin-top: 24px;
+}
+
+.qa {
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+
+.qa h3 {
+  margin-bottom: 6px;
+  font-size: 17px;
+}
+
+.qa p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.qa p + p,
+.qa .get-list + p {
+  margin-top: 10px;
+}
+
+/* The first-launch answer: across both columns, set like the app's own banners. */
+.qa.install {
+  grid-column: 1 / -1;
+  max-width: 760px;
+  margin: 6px 0 18px;
+  padding: 16px 20px 18px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+
+.qa.install h3 {
+  color: var(--ink);
+}
+
+.get-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+
+.get-list li + li {
+  margin-top: 4px;
+}
+
+.get-list b {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 /* ---- Terminal --------------------------------------------------------------------------- */
@@ -1083,6 +1386,17 @@ h3 {
   .feature {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .steps {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 640px;
+  }
+
+  .reasons,
+  .more,
+  .faq {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 760px) {
@@ -1139,8 +1453,18 @@ h3 {
     line-height: 1.4;
   }
 
-  .shot-hero {
+  .shot-hero,
+  .demo {
     margin-top: 36px;
+  }
+
+  .demo-controls {
+    right: 8px;
+    bottom: 8px;
+  }
+
+  .qa.install {
+    padding: 14px 16px 16px;
   }
 
   .section-head,

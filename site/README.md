@@ -38,8 +38,10 @@ sh scripts/deploy.sh      # publish to gg.shakirul.com; checks the download is p
 - `public/latest.json`: the release shown on the page (`version`, `file`, `sizeMb`,
   `sha256`). A release script rewrites it; the HTML needs no change. The size and the SHA-256
   appear only when set. The page links `/download/<file>`; put the DMG at
-  `public/download/<file>` before deploying. `index.html` carries the version too, as the
-  fallback for visitors without JavaScript.
+  `public/download/<file>` before deploying. `index.html` carries the release too, as the
+  fallback for visitors without JavaScript and for search engines: the elements marked
+  `data-latest` (version, size, checksum) and `softwareVersion` and `fileSize` in its
+  structured data (a comment in its `<head>` points at them).
 - `changelog.md`: what changed in each release, newest first, shown at `/changelog`.
   `node site/scripts/changelog.mjs` (from the repository's root) makes `public/changelog.html` from it and dates the page's
   line in `public/sitemap.xml`; both are committed. To add a release, with each release of the
@@ -69,11 +71,21 @@ sh scripts/deploy.sh      # publish to gg.shakirul.com; checks the download is p
   ```
 
   The capture (`scripts/shots.mjs`, `scripts/shots.config.ts`) runs a copy of the app's own
-  `e2e/screens.spec.ts` at device scale 1 and 2 against gg-devserver and the Vite dev server,
+  `e2e/screens.spec.ts` and `e2e/syntax-screens.spec.ts` at device scale 1 and 2 against gg-devserver and the Vite dev server,
   as the e2e tests do, and writes the shots to `.shots/` (git-ignored). It needs
   `pnpm install`, cargo (it builds gg-devserver into this checkout's `target/`; delete that
   folder afterwards, it is large), ImageMagick and cwebp, and port 1420 free (or another port in `GG_E2E_PORT`, as for the
   e2e tests).
+- `public/video/`: the home page's demo, `demo-dark.mp4` and `demo-light.mp4` (1920×1200,
+  H.264, looping, with sound that is off until the visitor turns it on) and their posters
+  `demo-dark.webp` and `demo-light.webp`. `main.js` picks the file for the theme and swaps it
+  when the theme changes, plays it muted while it is in view (not when the visitor prefers
+  reduced motion: then it waits for its Play button), and gives it a pause and a sound button.
+  Without JavaScript the browser's own controls show. The CSP allows same-origin media
+  (`media-src 'self'`).
+- `public/features.html`: everything gg does, at length; the home page keeps the short
+  version and links to it. Its line in `public/sitemap.xml` is dated by hand, as the home
+  page's is.
 - `og/og.html`: the social preview, drawn from the 2× capture at twice its size and scaled to
   1200×630.
 - `node site/scripts/preview.mjs [url]` (site served) screenshots the page at device scale 1

@@ -415,7 +415,7 @@
       stash: () => showDialog(StashSaveDialog, { repoId, untracked: 0, worktree: path, paths }),
       // The core asks to confirm, saying what happens to the files: no dialog of its own.
       discard: () => void runOp(repoId, { op: "discard", paths, expectWorktree: path }).catch(() => {}),
-    });
+    }, { kind: "worktree", worktree: path });
   }
 
   function onListContextMenu(e: MouseEvent) {

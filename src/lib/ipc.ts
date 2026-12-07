@@ -16,7 +16,10 @@ import type {
   CommitDetails,
   Confirmed,
   DiffSource,
+  FileAt,
+  FileBlame,
   FileDiff,
+  FileHistory,
   CoreErrorDto,
   HostOwners,
   DestCheck,
@@ -472,6 +475,14 @@ export const api = {
    */
   fileDiff: (repoId: number, view: string, source: DiffSource, path: string, oldPath: string | null, anyway = false) =>
     call<FileDiff>("file_diff", { repoId, view, source, path, ...(oldPath !== null ? { oldPath } : {}), ...(anyway ? { anyway } : {}) }),
+  /**
+   * The commits that changed `path` (relative to the worktree's top), newest first, through
+   * its renames, from where `at` looks at it; `view`: the view asking (a newer request from
+   * the same view stops this one's git).
+   */
+  fileHistory: (repoId: number, view: string, at: FileAt, path: string) => call<FileHistory>("file_history", { repoId, view, at, path }),
+  /** The commit each line of `path` is from, as `at` has the file. */
+  fileBlame: (repoId: number, view: string, at: FileAt, path: string) => call<FileBlame>("file_blame", { repoId, view, at, path }),
   /**
    * A pull request's file from the lines GitHub gave for it (`patch` null: it gave none);
    * `linesChanged`: GitHub's list counted lines added or removed for it.

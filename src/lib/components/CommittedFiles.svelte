@@ -129,6 +129,7 @@
         onhover={hover}
         {current}
         diffList="branch"
+        historyAt={{ kind: "commit", commit: data.head }}
       />
     {/if}
   </section>

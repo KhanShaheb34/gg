@@ -828,6 +828,32 @@ export type OpProgress = { repoId: number; opId: number; line: string };
 /** A pull request's file (`inbox_pr_files`): `patch`, the lines GitHub gave for it (null: it left them out, as for a large or binary file). */
 export type PrFile = FileChange & { patch?: string | null };
 
+/** Where a file is looked at for its history and blame: in a worktree (as on the disk), or as a commit has it. */
+export type FileAt = { kind: "worktree"; worktree: string } | { kind: "commit"; commit: string };
+/** One commit that changed a file (`file_history`): `path` is the file's name there, `oldPath` its name before when this commit renamed or copied it. */
+export type FileCommit = {
+  hash: string;
+  parents: string[];
+  author: string;
+  /** Author time, unix seconds. */
+  time: number;
+  subject: string;
+  path: string;
+  oldPath: string | null;
+  status: FileChange["status"];
+};
+/** The commits that changed a file, newest first; `truncated`: there are more than are listed. */
+export type FileHistory = { commits: FileCommit[]; truncated: boolean };
+/** A commit a blame's lines are from; `uncommitted`: the lines are not committed yet. */
+export type BlameCommit = { hash: string; uncommitted: boolean; author: string; time: number; subject: string };
+/** What a blame holds: the file's lines and, for each, the index in `commits` of its commit. */
+export type BlameBody =
+  | { kind: "lines"; commits: BlameCommit[]; lines: string[]; owners: number[] }
+  | { kind: "binary" }
+  | { kind: "tooLarge" }
+  | { kind: "missing" };
+export type FileBlame = { path: string; body: BlameBody };
+
 /**
  * What `file_diff` compares one file in: a worktree's working tree against its HEAD (the
  * Commit tab; `untracked`: read from the disk, every line added), or commit `to` against `from`

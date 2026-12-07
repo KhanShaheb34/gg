@@ -26,6 +26,26 @@ describe("fileMenu with the row's changes", () => {
   });
 });
 
+describe("fileMenu of a file whose history can be read", () => {
+  const idsOf = (items: ReturnType<typeof fileMenu>) => items.map((i) => ("id" in i ? i.id : "-"));
+
+  it("offers History and blame beside Show changes, a deleted file's too", () => {
+    expect(idsOf(fileMenu({ path: "src/a.ts" }, true, undefined, true))).toEqual([
+      "file.diff",
+      "file.history",
+      "-",
+      "file.copy",
+      "-",
+      "file.editor",
+      "file.reveal",
+    ]);
+    const deleted = fileMenu({ path: "gone.txt", notHere: "Deleted: it is not in the worktree" }, false, undefined, true);
+    expect(idsOf(deleted)).toEqual(["file.history", "-", "file.copy", "-", "file.editor", "file.reveal"]);
+    expect(deleted[0]).not.toHaveProperty("disabledReason");
+    expect(deleted[0]).toHaveProperty("label", "History and blame…");
+  });
+});
+
 describe("fileMenu of a changed file not committed yet", () => {
   const idsOf = (items: ReturnType<typeof fileMenu>) => items.map((i) => ("id" in i ? i.id : "-"));
   const byId = (items: ReturnType<typeof fileMenu>, id: string) =>

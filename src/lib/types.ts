@@ -549,7 +549,7 @@ export type AppState = {
   cloneDirDefault: string | null; // where clones go when the settings name no folder (~/Developer on macOS, ~/Projects elsewhere)
   settingsProblem: string | null; // why settings are not being saved (unreadable file); null when they are
   settingsFile: string; // the file settings are kept in (it may not exist until something is saved)
-  gitProblem: string | null; // the git found is too old (before 2.29), said once; null when it is not
+  gitProblem: string | null; // the git found is too old (before 2.36), said once; null when it is not
   cli: CliState; // the `gg` terminal command
   version: string; // gg's own ("0.1.0")
 };

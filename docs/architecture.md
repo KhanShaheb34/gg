@@ -196,7 +196,12 @@ Reads follow the same path without the queue: `get_snapshot`, `get_rows`,
   same or an older version).
 - CI (`.github/workflows/ci.yml`) runs formatting, clippy, every suite above and a bundle
   build on macOS, Linux and Windows (the end-to-end tests are skipped on Windows; see
-  [platforms.md](platforms.md)).
+  [platforms.md](platforms.md)). Two more jobs: the core's tests with the oldest git gg
+  accepts (`MIN_GIT` in `git/runner.rs`, built there from git's sources; the job names the
+  same version), and the end-to-end tests in WebKit on macOS (`GG_E2E_BROWSER=webkit`; for
+  information until it is green: its failures do not fail the run). On CI a failed
+  end-to-end test is tried once more; one that passed only then is named in a warning and in
+  the job's summary (`e2e/flaky-reporter.ts`).
 
 ## Releases
 

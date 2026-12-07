@@ -276,7 +276,7 @@ describe("init", () => {
   });
 
   it("says once, plainly, that the git found is too old", async () => {
-    const said = "Git 2.29 or newer is needed; found 2.25.1. Some actions and the background fetch fail with it: install a newer git, then restart the app.";
+    const said = "Git 2.36 or newer is needed; found 2.25.1. Repositories do not open with it: install a newer git, then restart the app.";
     vi.mocked(ipc.api.getAppState).mockResolvedValue(appState({ gitProblem: said }));
     await s.init();
     expect(s.app.toasts).toEqual([expect.objectContaining({ kind: "error", message: said, persistent: true })]);

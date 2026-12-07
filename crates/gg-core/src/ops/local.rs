@@ -79,12 +79,14 @@ pub(crate) async fn checkout_remote(
     .await
 }
 
-/// `checkout --detach --end-of-options <hash> --`: the hash after `--end-of-options`, and
-/// `--` after it, so that a file named like it cannot make it ambiguous.
+/// `checkout --detach <hash> --`: `--` after the hash, so that a file named like it cannot
+/// make it ambiguous. No `--end-of-options` before it: the hash is hexadecimal (checked with
+/// the request), so it is never read as an option, and older git (2.43 still) refuses that
+/// marker here ("only one reference expected").
 pub(crate) async fn checkout_commit(ctx: &OpCtx<'_>, hash: &str) -> Result<Step> {
     run(
         ctx,
-        &["checkout", "--detach", "--end-of-options", hash, "--"],
+        &["checkout", "--detach", hash, "--"],
         said(
             format!("Checked out {}", name(short(hash))),
             "HEAD is detached: no branch is checked out.",
@@ -644,9 +646,10 @@ pub(crate) async fn revert(ctx: &OpCtx<'_>, hash: &str, mainline: Option<u32>) -
     )))
 }
 
-/// `reset --soft|--mixed|--hard --end-of-options <hash> --` (a hard one only once confirmed;
-/// see the `hard_reset` danger): `--` after the hash, so that a file named like it does not
-/// make git refuse it as ambiguous.
+/// `reset --soft|--mixed|--hard <hash> --` (a hard one only once confirmed; see the
+/// `hard_reset` danger): `--` after the hash, so that a file named like it does not make git
+/// refuse it as ambiguous. No `--end-of-options` before it, as for `checkout_commit`: older
+/// git (2.43 still) refuses that marker here too.
 pub(crate) async fn reset(ctx: &OpCtx<'_>, hash: &str, mode: ResetMode) -> Result<Step> {
     let (flag, kept) = match mode {
         ResetMode::Soft => ("--soft", "The changes since are staged."),
@@ -660,7 +663,7 @@ pub(crate) async fn reset(ctx: &OpCtx<'_>, hash: &str, mode: ResetMode) -> Resul
     let what = branch.as_deref().map_or_else(|| "HEAD".to_owned(), name);
     run(
         ctx,
-        &["reset", flag, "--end-of-options", hash, "--"],
+        &["reset", flag, hash, "--"],
         said(format!("Reset {what} to {}", name(short(hash))), kept),
     )
     .await

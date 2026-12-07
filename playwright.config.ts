@@ -15,10 +15,18 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   // Each test runs its own gg-devserver and git; keep the load on the machine modest.
   workers: 2,
-  reporter: process.env.CI ? "github" : "list",
+  // On CI a test that passed only on its retry is named as well (e2e/flaky-reporter.ts).
+  reporter: process.env.CI ? [["github"], ["./e2e/flaky-reporter.ts"]] : "list",
   // On CI a failed test keeps its trace (uploaded by the workflow), so a failure can be read afterwards.
   use: { baseURL, trace: process.env.CI ? "retain-on-failure" : "off" },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // Chromium, as always; GG_E2E_BROWSER=webkit runs the tests in WebKit instead, the engine
+  // the app's window has on macOS and Linux (CI's own job for it; `playwright install webkit`
+  // first).
+  projects: [
+    process.env.GG_E2E_BROWSER === "webkit"
+      ? { name: "webkit", use: { ...devices["Desktop Safari"] } }
+      : { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+  ],
   webServer: {
     command: port === 1420 ? "pnpm dev" : `pnpm dev --port ${port}`,
     url: baseURL,

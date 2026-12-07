@@ -23,7 +23,11 @@ async fn dubious_ownership_is_not_called_not_a_repository() {
     assert!(err.message.contains("another user"), "{}", err.message);
     assert!(err.message.contains("safe.directory"), "{}", err.message);
     let detail = err.detail.expect("git's text is the detail");
-    assert!(detail.contains("dubious ownership"), "{detail}");
+    // git before 2.37 calls it an "unsafe repository".
+    assert!(
+        detail.contains("dubious ownership") || detail.contains("unsafe repository"),
+        "{detail}"
+    );
     assert!(
         detail.contains("git config --global --add safe.directory"),
         "{detail}"

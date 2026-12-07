@@ -86,7 +86,7 @@ diff only when you click it, through your own Claude Code or Codex account. The 
 
 ## Requirements
 
-- git 2.29 or later.
+- git 2.36 or later.
 - Optional: the GitHub CLI `gh`, signed in, for pull requests.
 - Optional: Claude Code or Codex, signed in, for Generate with AI.
 

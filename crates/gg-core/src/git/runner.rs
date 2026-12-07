@@ -115,7 +115,7 @@ fn config_quoted(text: &str) -> String {
 /// config ones (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`: a user's own `-c` settings,
 /// kept on purpose), and the others of that kind. `GIT_INTERNAL_*` go too (see
 /// [`child_command`]).
-const INHERITED_REPO_VARS: [&str; 18] = [
+const INHERITED_REPO_VARS: [&str; 19] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_IMPLICIT_WORK_TREE",
@@ -127,6 +127,8 @@ const INHERITED_REPO_VARS: [&str; 18] = [
     "GIT_NO_REPLACE_OBJECTS",
     "GIT_REPLACE_REF_BASE",
     "GIT_PREFIX",
+    // Local to a repository until git 2.40, which stopped using it.
+    "GIT_INTERNAL_SUPER_PREFIX",
     "GIT_SHALLOW_FILE",
     "GIT_CONFIG",
     "GIT_NAMESPACE",
@@ -199,9 +201,11 @@ pub const CANCEL_GRACE: Duration = Duration::from_secs(1);
 /// started that left its process group holds it open).
 const KILLED_GRACE: Duration = Duration::from_secs(2);
 
-/// The oldest git the app works with: `--no-auto-maintenance` (scheduled fetches) came in
-/// 2.29; `--end-of-options` in 2.24.
-pub const MIN_GIT: (u32, u32) = (2, 29);
+/// The oldest git the app works with: `worktree list --porcelain -z`, which every
+/// repository is opened with, came in 2.36 (`--no-auto-maintenance` for the scheduled fetches
+/// in 2.29; `--end-of-options` in 2.24). CI runs the core's tests with exactly this git (the
+/// `oldest git` job of ci.yml, which names the same version: change the two together).
+pub const MIN_GIT: (u32, u32) = (2, 36);
 
 /// `(major, minor, patch)` of `git --version`'s output ("git version 2.54.0 (Apple
 /// Git-157)", "git version 2.25.1.windows.1"), if it has one.
@@ -225,8 +229,8 @@ pub fn parse_git_version(text: &str) -> Option<(u32, u32, u32)> {
 pub fn version_problem(version: (u32, u32, u32)) -> Option<String> {
     ((version.0, version.1) < MIN_GIT).then(|| {
         format!(
-            "Git {}.{} or newer is needed; found {}.{}.{}. Some actions and the background \
-             fetch fail with it: install a newer git, then restart the app.",
+            "Git {}.{} or newer is needed; found {}.{}.{}. Repositories do not open with it: \
+             install a newer git, then restart the app.",
             MIN_GIT.0, MIN_GIT.1, version.0, version.1, version.2
         )
     })
@@ -2320,7 +2324,7 @@ mod tests {
         assert_eq!(out.limit, Expired::Cancelled);
     }
 
-    /// The version is read from `git --version`, and one older than 2.29 is a problem
+    /// The version is read from `git --version`, and one older than 2.36 is a problem
     /// said once, plainly.
     #[test]
     fn git_versions_are_read_and_old_ones_said() {
@@ -2332,13 +2336,14 @@ mod tests {
             parse_git_version("git version 2.25.1.windows.1"),
             Some((2, 25, 1))
         );
-        assert_eq!(parse_git_version("git version 2.29"), Some((2, 29, 0)));
+        assert_eq!(parse_git_version("git version 2.36"), Some((2, 36, 0)));
         assert_eq!(parse_git_version("nonsense"), None);
-        assert_eq!(version_problem((2, 29, 0)), None);
+        assert_eq!(version_problem((2, 36, 0)), None);
+        assert!(version_problem((2, 35, 8)).is_some());
         assert_eq!(version_problem((3, 0, 0)), None);
         let said = version_problem((2, 25, 1)).unwrap();
         assert!(
-            said.starts_with("Git 2.29 or newer is needed; found 2.25.1."),
+            said.starts_with("Git 2.36 or newer is needed; found 2.25.1."),
             "{said}"
         );
     }

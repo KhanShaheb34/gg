@@ -981,6 +981,9 @@ async fn perf_marks_are_kept_and_logged() {
 #[cfg(unix)]
 #[tokio::test]
 async fn unreadable_settings_are_reported_kept_and_can_be_reset() {
+    if gg_core::testutil::is_root() {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     let config = tempfile::tempdir().unwrap();
     let path = config.path().join("state.json");
@@ -1695,22 +1698,24 @@ async fn the_shells_alias_is_turned_off_only_when_asked_and_back_on() {
     assert_eq!(std::fs::read(&rc).unwrap(), before);
 
     // A file gg may not write: the command is installed all the same, the file untouched,
-    // and why is said.
-    std::fs::set_permissions(&rc, std::fs::Permissions::from_mode(0o400)).unwrap();
-    let cli = h
-        .call("install_cli", json!({ "dir": bin, "turnOff": true }))
-        .await;
-    assert_eq!(cli["installed"], s(&bin.join("gg")));
-    let added = &cli["shellLineAdded"];
-    assert_eq!(added["added"], false);
-    let problem = added["problem"].as_str().unwrap();
-    assert!(
-        problem.starts_with("Could not add a line to ~/.zshrc: "),
-        "{problem}"
-    );
-    assert_eq!(std::fs::read(&rc).unwrap(), before);
-    assert_eq!(cli["shadowedBy"], "an alias for git gui citool");
-    std::fs::set_permissions(&rc, std::fs::Permissions::from_mode(0o600)).unwrap();
+    // and why is said. (Not as root, which may write any file.)
+    if !gg_core::testutil::is_root() {
+        std::fs::set_permissions(&rc, std::fs::Permissions::from_mode(0o400)).unwrap();
+        let cli = h
+            .call("install_cli", json!({ "dir": bin, "turnOff": true }))
+            .await;
+        assert_eq!(cli["installed"], s(&bin.join("gg")));
+        let added = &cli["shellLineAdded"];
+        assert_eq!(added["added"], false);
+        let problem = added["problem"].as_str().unwrap();
+        assert!(
+            problem.starts_with("Could not add a line to ~/.zshrc: "),
+            "{problem}"
+        );
+        assert_eq!(std::fs::read(&rc).unwrap(), before);
+        assert_eq!(cli["shadowedBy"], "an alias for git gui citool");
+        std::fs::set_permissions(&rc, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
 
     let err = h.fail("turn_off_shell_gg", json!({ "file": s(&rc) })).await;
     assert_eq!(err.code, ErrorCode::BadRequest);

@@ -1246,7 +1246,16 @@ async fn the_git_gh_runs_is_protected_as_the_apps_own() {
          'log.showSignature=false' 'core.fsmonitor=false' 'core.hooksPath={null}'"
     );
     assert!(call.env.contains(&params), "{git_env:?}");
-    assert!(!call.env.iter().any(|e| e.starts_with("GIT_CONFIG_COUNT=")));
+    // None of its own: the count is the one this test was started with (none, usually).
+    let count_here = std::env::var("GIT_CONFIG_COUNT")
+        .ok()
+        .map(|n| format!("GIT_CONFIG_COUNT={n}"));
+    let count_there = call
+        .env
+        .iter()
+        .find(|e| e.starts_with("GIT_CONFIG_COUNT="))
+        .cloned();
+    assert_eq!(count_there, count_here);
     for var in [
         "GIT_DIR",
         "GIT_WORK_TREE",

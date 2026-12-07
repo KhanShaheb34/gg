@@ -919,11 +919,8 @@ mod tests {
         assert!(err.message.contains("is not a file"), "{}", err.message);
     }
 
-    /// Skipped as root, which may write anything.
-    fn is_root() -> bool {
-        // SAFETY: geteuid has no preconditions.
-        unsafe { libc::geteuid() == 0 }
-    }
+    // Tests of a file gg may not write are skipped as root, which may write anything.
+    use crate::testutil::is_root;
 
     #[test]
     fn a_read_only_file_is_left_as_it_was() {

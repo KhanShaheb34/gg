@@ -544,6 +544,23 @@ pub fn run() {
                 })
                 .build(),
         );
+    // The window opens where and as large as it was left: its size, its place (only on a
+    // display that is still there) and whether it was maximized, kept by the window-state
+    // plugin in the system's config folder for the app and saved when the window closes.
+    // Nothing else of the window is kept (shown, decorated, full screen are the config's).
+    // Not in a performance build, nor with a config folder of the run's own (`GG_CONFIG_DIR`):
+    // those start the same every time.
+    #[cfg(all(desktop, not(feature = "perf")))]
+    let builder = if std::env::var_os("GG_CONFIG_DIR").is_some_and(|v| !v.is_empty()) {
+        builder
+    } else {
+        use tauri_plugin_window_state::StateFlags;
+        builder.plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .build(),
+        )
+    };
     // macOS: the menu bar; Windows and Linux: the window's menu (the same items reach the UI).
     let builder = builder.menu(app_menu).on_menu_event(|app, event| {
         let id = event.id();

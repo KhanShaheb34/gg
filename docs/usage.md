@@ -6,7 +6,9 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
 ## The basics
 
 - Open a repository folder with ⌘O, by dropping the folder on the window, or by launching the
-  app with the folder as its argument. Open tabs come back at the next start.
+  app with the folder as its argument. Open tabs come back at the next start, and the window
+  opens where and as large as it was left (maximized too; on a display that is gone, where
+  the system puts it).
 - The tab bar's **+** (⌘T) opens a menu under it: **Open folder…** (as ⌘O), your recent
   repositories (type to filter them; one already in a tab says so, and choosing it shows that
   tab), and **Clone**, from a link or one of your repositories. A link typed or pasted there

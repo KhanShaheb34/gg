@@ -171,17 +171,62 @@ describe("RowCache", () => {
     expect(core.requests).toHaveLength(2);
   });
 
-  it("forgets a page whose request failed, so it can be asked for again", async () => {
+  it("asks once more for a page whose request failed, and shows it when that works", async () => {
+    vi.useFakeTimers();
+    try {
+      const core = fakeCore(() => 5000);
+      const cache = new RowCache(core.fetchPage);
+      cache.onError = vi.fn();
+      cache.onUpdate = vi.fn();
+      cache.reset(1, 5000);
+      const done = cache.ensure(0, 10);
+      for (const r of core.requests.splice(0)) r.reject(new Error("boom"));
+      // Not before its moment; and what asks meanwhile shares the wait.
+      await vi.advanceTimersByTimeAsync(399);
+      expect(core.fetchPage).toHaveBeenCalledTimes(2);
+      void cache.ensure(0, 10);
+      expect(core.fetchPage).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(core.fetchPage).toHaveBeenCalledTimes(4);
+      expect(core.requests.map((r) => r.start)).toEqual([0, 200]);
+      for (const r of core.requests.splice(0)) r.resolve();
+      await done;
+      expect(cache.onError).not.toHaveBeenCalled();
+      expect(cache.onUpdate).toHaveBeenCalled();
+      expect(cache.get(5)?.hash).toBe("h5");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("forgets a page whose request failed twice, so it can be asked for again", async () => {
     const core = fakeCore(() => 5000);
-    const cache = new RowCache(core.fetchPage);
+    const cache = new RowCache(core.fetchPage, 200, 8, 0);
     cache.onError = vi.fn();
     cache.reset(1, 5000);
     const done = cache.ensure(0, 10);
     for (const r of core.requests.splice(0)) r.reject(new Error("boom"));
+    await vi.waitFor(() => expect(core.requests).toHaveLength(2));
+    expect(cache.onError).not.toHaveBeenCalled();
+    for (const r of core.requests.splice(0)) r.reject(new Error("boom again"));
     await done; // never rejects
-    expect(cache.onError).toHaveBeenCalled();
+    expect(cache.onError).toHaveBeenCalledTimes(2);
     void cache.ensure(0, 10);
-    expect(core.fetchPage).toHaveBeenCalledTimes(4);
+    expect(core.fetchPage).toHaveBeenCalledTimes(6);
+  });
+
+  it("does not ask again for rows that were replaced meanwhile", async () => {
+    const core = fakeCore(() => 5000);
+    const cache = new RowCache(core.fetchPage, 200, 8, 0);
+    cache.onError = vi.fn();
+    cache.reset(1, 5000);
+    const done = cache.ensure(0, 10);
+    const first = core.requests.splice(0);
+    cache.reset(2, 5000);
+    for (const r of first) r.reject(new Error("boom"));
+    await done;
+    expect(core.fetchPage).toHaveBeenCalledTimes(2);
+    expect(cache.onError).not.toHaveBeenCalled();
   });
 
   it("tells whether every row of a range is loaded", async () => {

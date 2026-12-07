@@ -41,6 +41,8 @@
     prune_worktrees: "Prune",
     prune_worktrees_loses_commits: "Prune",
     remove_index_lock: "Remove lock file",
+    rewrite_pushed: "Change it anyway",
+    discard_changes: "Discard",
   };
 
   const primary = $derived(dangers.length === 1 ? VERB[dangers[0].kind] : "Go ahead");

@@ -4,6 +4,7 @@
 
 import CheckoutRemoteDialog from "../components/dialogs/CheckoutRemoteDialog.svelte";
 import CherryPickDialog from "../components/dialogs/CherryPickDialog.svelte";
+import CommitMessageDialog from "../components/dialogs/CommitMessageDialog.svelte";
 import CreateBranchDialog from "../components/dialogs/CreateBranchDialog.svelte";
 import CreateTagDialog from "../components/dialogs/CreateTagDialog.svelte";
 import DeleteBranchDialog from "../components/dialogs/DeleteBranchDialog.svelte";
@@ -129,6 +130,23 @@ function pickCommit(id: string, row: CommitRow, snap: RepoSnapshot): boolean {
         worktree,
         mode: id.slice("reset.".length) as "soft" | "mixed" | "hard",
       });
+      return true;
+    case "edit.message":
+    case "edit.squash":
+      show(CommitMessageDialog, {
+        repoId,
+        kind: id === "edit.message" ? ("edit" as const) : ("squash" as const),
+        hash,
+        subject,
+        parent: parents[0] ?? null,
+        head: snap.head,
+        worktree,
+      });
+      return true;
+    // On the branch as the menu showed it: never one checked out or moved meanwhile.
+    case "edit.up":
+    case "edit.down":
+      run(repoId, { op: "move_commit", hash, up: id === "edit.up", expectHead: snap.head, expectWorktree: worktree });
       return true;
     default:
       return false;

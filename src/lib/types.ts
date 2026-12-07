@@ -645,7 +645,8 @@ export type OpRequest =
   | { op: "pull"; branch: string; mode: "default" | "merge" | "rebase"; expectHead: HeadInfo; expectWorktree: string }
   | { op: "fetch_into_local"; remoteBranch: string; localName: string }
   | { op: "delete_remote_branch"; remote: string; branch: string }
-  | { op: "stash_save"; message: string | null; includeUntracked: boolean; expectWorktree: string }
+  // paths: empty = every change; else only those files' changes (as worktree_files lists them), a new file among them too
+  | { op: "stash_save"; message: string | null; includeUntracked: boolean; paths: string[]; expectWorktree: string }
   | { op: "stash_apply" | "stash_pop"; stash: string; expectHead: HeadInfo; expectWorktree: string } // stash commit hash
   | { op: "stash_drop"; stash: string; expectWorktree: string }
   | { op: "stash_branch"; stash: string; name: string; expectWorktree: string }
@@ -672,7 +673,30 @@ export type OpRequest =
   // no conflicts left is in progress, it concludes the merge, and `paths` must be every changed file.
   // empty: no paths, and a commit that changes nothing (git commit --allow-empty); refused while a merge
   // is in progress. Empty paths without it: nothing_to_do; blank message: bad_request.
-  | { op: "commit"; paths: string[]; message: string; push: boolean; empty: boolean; expectHead: HeadInfo; expectWorktree: string }
+  // amend: the commit takes the place of the last one (its changes and `paths`' together, with `message`;
+  // no paths: the message alone changes); never with push or empty; asks first (rewrite_pushed) when a remote has it.
+  | {
+      op: "commit";
+      paths: string[];
+      message: string;
+      push: boolean;
+      empty: boolean;
+      amend: boolean;
+      expectHead: HeadInfo;
+      expectWorktree: string;
+    }
+  // History edits of the branch checked out: the commit and those after it are made again (same changes,
+  // authors, dates) and the branch moved; files and the staging area are not touched. Refused when a merge
+  // comes after the commit; ask first (rewrite_pushed) when a remote has it.
+  | { op: "edit_message"; hash: string; message: string; expectHead: HeadInfo; expectWorktree: string }
+  // hash and the commit before it become one, with message
+  | { op: "squash_commit"; hash: string; message: string; expectHead: HeadInfo; expectWorktree: string }
+  // swaps hash with the commit after it (up) or before it; refused when the two change the same lines
+  | { op: "move_commit"; hash: string; up: boolean; expectHead: HeadInfo; expectWorktree: string }
+  // puts the files back as HEAD has them (a new file is removed), once discard_changes is confirmed
+  | { op: "discard"; paths: string[]; expectWorktree: string }
+  // takes back what an operation did, as its outcome's undo hint describes it
+  | { op: "undo"; undo: Undo; expectWorktree: string }
   // base: a branch on baseRemote, the repository it goes to (null: the one pr_suggest names); every gh command names it
   | { op: "remove_index_lock"; expectWorktree: string } // the active worktree's stale index.lock, once confirmed
   | {
@@ -738,7 +762,9 @@ export type DangerKind =
   | "delete_unmerged_branch_with_worktree" // red: the branch deleted after its worktree
   | "prune_worktrees" // an ordinary confirmation: the stale entries prune forgets
   | "prune_worktrees_loses_commits" // red: a stale detached entry's commits on no branch, tag or remote go
-  | "remove_index_lock"; // red: a stale index.lock; another git or an editor may still be using the repository
+  | "remove_index_lock" // red: a stale index.lock; another git or an editor may still be using the repository
+  | "rewrite_pushed" // red: a commit a remote has already is changed (amend, edit message, squash, move)
+  | "discard_changes"; // red: files' uncommitted changes are discarded
 /**
  * token: the state the message was worked out from; confirming sends it back with the
  * kind (`Confirmed`), and the core asks again if the state has changed since.
@@ -755,7 +781,21 @@ export type OpHint =
   | { kind: "skip"; commit: string } // continuing came out empty: skip that commit
   | { kind: "make_active"; worktree: string } // the branch needed is checked out in that worktree
   | { kind: "open_url"; url: string; label: string } // an https page: the pull request, or the compare page
-  | { kind: "remove_index_lock"; path: string; worktree: string }; // a stale staging-area lock of that worktree
+  | { kind: "remove_index_lock"; path: string; worktree: string } // a stale staging-area lock of that worktree
+  | { kind: "undo"; undo: Undo }; // take back what the operation did
+
+/**
+ * What taking an operation back does (`undo`); refused when the repository is no longer as the
+ * operation left it. `head`: the branch checked out goes back from `after` to `before` (soft:
+ * files and staging area stay; mixed: the staging area follows; keep: the files follow,
+ * uncommitted changes kept). `branch`: a deleted branch is made again. `stash`: a dropped stash
+ * goes back in the list. `discard`: discarded changes, kept in commit `kept`, are put back.
+ */
+export type Undo =
+  | { what: "head"; before: string; after: string; how: "soft" | "mixed" | "keep" }
+  | { what: "branch"; name: string; hash: string; upstream: string | null }
+  | { what: "stash"; hash: string; message: string }
+  | { what: "discard"; kept: string };
 
 /** How `run_op` went. `stopped`: git stopped on conflicts (not a failure); `needs_confirmation`: nothing ran. */
 /**

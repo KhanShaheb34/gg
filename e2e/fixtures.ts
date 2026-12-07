@@ -429,6 +429,33 @@ const REPOS: Record<string, RepoScript> = {
     write(deep, "export const total = 0;\n");
   },
   /**
+   * For amending, editing history and discarding: `main` with four commits, none pushed (no
+   * remote), each adding one file: "Add the readme" (`README.md`), "Add the parser"
+   * (`src/parser.ts`, with a body), "Add the printer" (`src/printer.ts`) and "Add the cli"
+   * (`src/cli.ts`). In the working tree `README.md` and `src/parser.ts` are modified and
+   * `notes.md` is new (untracked). An identity for the commits the app makes.
+   */
+  tools(git, write) {
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "Ada Lovelace");
+    git("config", "user.email", "ada@example.com");
+    write("README.md", "# Tools\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "Add the readme");
+    write("src/parser.ts", "export const parse = 1;\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "Add the parser", "-m", "It reads one line at a time.");
+    write("src/printer.ts", "export const print = 1;\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "Add the printer");
+    write("src/cli.ts", "export const cli = 1;\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "Add the cli");
+    write("README.md", "# Tools\n\nA parser and a printer.\n");
+    write("src/parser.ts", "export const parse = 2;\n");
+    write("notes.md", "- try the cli\n");
+  },
+  /**
    * The Commit tab's "Committed on branch": on `feature/report` (pushed, tracking
    * origin/feature/report), clean, two commits after it left `main`: `src/report.ts` modified
    * (+2 −1), `docs/old-guide.md` renamed to `docs/guide.md` (one line added), `legacy.txt`

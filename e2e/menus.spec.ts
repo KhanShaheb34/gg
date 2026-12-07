@@ -52,6 +52,7 @@ test("right-clicking a commit selects it and shows the commit actions", async ({
     "Cherry-pick…",
     "Revert…",
     "Reset main to here",
+    "Edit commit",
     "Copy hash",
     "Copy message",
   ]);

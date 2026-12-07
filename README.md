@@ -3,7 +3,11 @@
 A small, fast desktop app for the git commit graph, your worktrees and pull requests, and the
 everyday actions on them.
 
-[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/KhanShaheb34/gg?label=release&color=blue)](https://github.com/KhanShaheb34/gg/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/KhanShaheb34/gg/total?label=downloads&color=blue)](https://github.com/KhanShaheb34/gg/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/KhanShaheb34/gg/ci.yml?branch=main&label=build)](https://github.com/KhanShaheb34/gg/actions/workflows/ci.yml?query=branch%3Amain)
+[![Platforms: macOS, Windows, Linux](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-blue)](#install)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screens/graph-dark.png">

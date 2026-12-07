@@ -185,8 +185,7 @@ impl RepoState {
         if rows_same && self.wanted_uncommitted() == self.uncommitted {
             return Update::StateOnly;
         }
-        let old_bases = std::mem::take(&mut self.stash_bases);
-        self.rebuild_stashes();
+        let old_bases = self.rebuild_stashes();
         let stash_rows_change = old_bases.len() != self.stash_bases.len()
             || old_bases.keys().any(|w| !self.stash_bases.contains_key(w));
         if stash_rows_change {
@@ -560,8 +559,7 @@ impl RepoState {
         {
             return false;
         }
-        let old_bases = std::mem::take(&mut self.stash_bases);
-        self.rebuild_stashes();
+        let old_bases = self.rebuild_stashes();
         self.replace_stash_rows(&old_bases);
         self.relayout();
         self.rebuild_labels();
@@ -587,8 +585,10 @@ impl RepoState {
             .collect()
     }
 
-    /// The stashes' commits and helper commits, for the stashes this view shows.
-    fn rebuild_stashes(&mut self) {
+    /// The stashes' commits and helper commits, for the stashes this view shows. Returns the
+    /// stashes shown before, by commit: they are still in place while the new ones are worked
+    /// out, since a stash that has a row stays shown by being one of them.
+    fn rebuild_stashes(&mut self) -> HashMap<String, String> {
         let shown = self.stashes_shown(&self.info, &self.view);
         let bases: HashMap<String, String> = shown
             .iter()
@@ -599,8 +599,8 @@ impl RepoState {
             .flat_map(|s| s.index_parent.iter().chain(&s.untracked_parent))
             .cloned()
             .collect();
-        self.stash_bases = bases;
         self.stash_helpers = helpers;
+        std::mem::replace(&mut self.stash_bases, bases)
     }
 
     fn rebuild_labels(&mut self) {
@@ -1749,6 +1749,30 @@ mod tests {
         assert!(!s.needs_reload(&i, &all(), false));
         assert_eq!(s.update(i.clone(), all()), Update::Rows);
         assert_eq!(s.rows(0, 10), loaded_with(i, all()).rows(0, 10));
+    }
+
+    #[test]
+    fn selecting_the_only_branch_keeps_the_stashes_on_its_commits() {
+        let mut i = with_stashes(vec![
+            stash('w', 0, 'd', 'i', Some('u')),
+            stash('v', 1, 'b', 'j', None),
+        ]);
+        // One branch, which has every commit: selecting it reads no log again.
+        i.refs.retain(|r| r.name == "main");
+        let main = ViewOptions {
+            branches: Some(vec!["main".into()]),
+            ..all()
+        };
+        let mut s = loaded_with(i.clone(), all());
+        let rows = s.rows(0, 10);
+        assert_eq!(rows.len(), 6);
+        assert!(!s.needs_reload(&i, &main, false));
+        s.update(i.clone(), main);
+        assert_eq!(s.rows(0, 10), rows);
+        // And they stay through a later change of something else.
+        s.update(dirty(i, 1, 0), s.view().clone());
+        let hashes = |rows: &[CommitRow]| rows.iter().map(|r| r.hash.clone()).collect::<Vec<_>>();
+        assert_eq!(hashes(&s.rows(1, 10)), hashes(&rows));
     }
 
     #[test]

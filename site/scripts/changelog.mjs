@@ -200,13 +200,13 @@ function renderPage(releases) {
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:type" content="image/png">
-<meta property="og:image:alt" content="gg: the commit graph, without the editor. A screenshot of its commit graph.">
+<meta property="og:image:alt" content="gg: a small, fast app for your git commit graph, beside a screenshot of the app.">
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${title}">
 <meta name="twitter:description" content="${attr(social)}">
 <meta name="twitter:image" content="${ORIGIN}/og.png">
-<meta name="twitter:image:alt" content="gg: the commit graph, without the editor. A screenshot of its commit graph.">
+<meta name="twitter:image:alt" content="gg: a small, fast app for your git commit graph, beside a screenshot of the app.">
 <meta name="author" content="Shakirul">
 <meta name="robots" content="index, follow">
 <link rel="stylesheet" href="/site.css">

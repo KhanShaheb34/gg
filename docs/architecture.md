@@ -36,7 +36,9 @@ a web UI that only renders what the core gives it.
   cross to the UI are in `src/dto.rs` and mirrored by hand in `src/lib/types.ts`.
 - **`src-tauri`**: the desktop app. One Tauri command, `invoke_core(cmd, args)`, forwards to
   `Core::dispatch`; core events go out as Tauri events. Window, menus and platform glue live
-  here, not logic. A second launch (`gg <path>` while the app runs) hands its folders to the
+  here, not logic. The window's size, place and maximized state are kept across launches by
+  Tauri's window-state plugin (`.window-state.json` in the system's config folder for the
+  app; not in a performance build nor with `GG_CONFIG_DIR`). A second launch (`gg <path>` while the app runs) hands its folders to the
   running app through the single-instance plugin and exits. `src-tauri/resources/` holds the
   `gg` launcher scripts (`gg` for macOS and Linux, `gg.cmd` for Windows) that the app installs
   on request. The macOS app also carries the launcher, filled in, at

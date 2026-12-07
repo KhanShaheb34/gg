@@ -8,7 +8,10 @@ export type FetchPage = (generation: number, start: number, count: number) => Pr
 export class RowCache {
   /** Called after a page has arrived. */
   onUpdate: () => void = () => {};
-  /** Called with the error of a page request that failed (the page can be asked for again). */
+  /**
+   * Called with the error of a page whose request failed twice (it is tried once more after
+   * a moment before that); the page can be asked for again.
+   */
   onError: (error: unknown) => void = () => {};
 
   private generation = -1;
@@ -27,6 +30,10 @@ export class RowCache {
     // scrolling and a page either side, with room for the pages just left; more only grows
     // the web process's memory.
     private readonly maxPages = 8,
+    // A page that fails is asked for once more this long after: a failure is rare and most
+    // often passing (the core busy with the rows), and nothing else asks again while the
+    // view stands still, which would leave its rows blank.
+    private readonly retryMs = 400,
   ) {}
 
   /**
@@ -106,7 +113,14 @@ export class RowCache {
 
   private load(p: number): Promise<void> {
     const generation = this.generation;
-    const request = this.fetchPage(generation, p * this.pageSize, this.pageSize).then(
+    const ask = () => this.fetchPage(generation, p * this.pageSize, this.pageSize);
+    const once = ask().catch(async (error: unknown) => {
+      await new Promise((resolve) => setTimeout(resolve, this.retryMs));
+      // Other rows now: nothing to ask again for.
+      if (generation !== this.generation) throw error;
+      return ask();
+    });
+    const request = once.then(
       (page) => {
         if (this.inflight.get(p) === request) this.inflight.delete(p);
         if (page.generation !== this.generation) return; // answered for rows that are gone

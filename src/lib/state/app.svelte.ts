@@ -9,6 +9,7 @@ import { api, CoreError, onEvent } from "../ipc";
 import { applyTheme, nextTheme, onSystemThemeChange, type ThemeSetting } from "../theme";
 import type { CliState, CoreErrorDto, OpenedRepo, Recent, RepoSnapshot, Settings } from "../types";
 import { setLogOpen } from "./commandLog.svelte";
+import { forgetDiff } from "./diff.svelte";
 import { disposeRepoView, findRepoView, repoView } from "./repo.svelte";
 
 export type Tab = { repoId: number; path: string; name: string };
@@ -499,6 +500,8 @@ export async function closeTab(repoId: number): Promise<void> {
   }
   saveSession();
   disposeRepoView(repoId);
+  // The tab's diff view goes with it: the file it showed and its colours are not kept.
+  forgetDiff(repoId);
 }
 
 /**

@@ -1286,7 +1286,7 @@ async fn soft_and_mixed_reset_run_without_confirmation() {
     assert!(
         op_records(&h.log, &out)
             .iter()
-            .any(|r| r.args == ["reset", "--soft", "--end-of-options", first.as_str(), "--"])
+            .any(|r| r.args == ["reset", "--soft", first.as_str(), "--"])
     );
 
     repo.git(&["reset", "-q", "--hard", &second]);
@@ -1375,7 +1375,7 @@ async fn hard_reset_needs_confirmation() {
     assert!(
         op_records(&h.log, &out)
             .iter()
-            .any(|r| r.args == ["reset", "--hard", "--end-of-options", first.as_str(), "--"])
+            .any(|r| r.args == ["reset", "--hard", first.as_str(), "--"])
     );
 }
 
@@ -1868,8 +1868,8 @@ async fn a_branch_deleted_underneath_fails_plainly_and_touches_nothing_else() {
 }
 
 /// A file named exactly like the commit a reset, checkout or cherry-pick names cannot make git
-/// take the hash for a path: it goes after `--end-of-options`, and
-/// before `--` where git takes paths.
+/// take the hash for a path: it goes before `--` where git takes paths (and after
+/// `--end-of-options` where git takes none).
 #[tokio::test]
 async fn a_file_named_like_the_commit_is_no_ambiguity() {
     let repo = TestRepo::new();

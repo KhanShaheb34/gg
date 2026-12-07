@@ -130,6 +130,15 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   if you left it as it was, once the merge is aborted). With nothing ticked (and no conflict),
   **Commit with no changes** makes an empty commit
   (`git commit --allow-empty`), with or without the push. The notice after a commit offers the push.
+  **Amend last commit**, a box under the buttons, makes the commit take the place of the last
+  one instead: the field takes that commit's message (what you had typed comes back if you
+  untick it), the button says **Amend**, the ticked files join that commit's changes, and
+  with none ticked only its message changes. An amend is not pushed from here; when the
+  commit is already on a remote, a red confirmation says so first.
+  Right-click a changed file for **Stash changes…** and **Discard changes…**: of that file,
+  or of every ticked file when it is one of several ticked (the item then says how many).
+  The stash holds only those files; Discard puts them back as the last commit has them
+  (a new file is deleted) after a red confirmation, and its notice offers **Undo**.
   After a commit the tab stays: with nothing left it says "All changes committed", with the
   branch's committed files open under it. Escape in the message moves to the file list (the
   tab stays); Escape there goes to the worktree list. The tab's ⋯ button offers **Stash
@@ -478,13 +487,40 @@ on the selected row) for its menu. Items that cannot run say why when you point 
 
 | On | Items |
 | --- | --- |
-| A commit | Check out this commit · Create branch here… · Create tag here… · Cherry-pick… · Revert… · Reset *current* to here (Soft, Mixed, Hard) · Copy hash · Copy message |
+| A commit | Check out this commit · Create branch here… · Create tag here… · Cherry-pick… · Revert… · Reset *current* to here (Soft, Mixed, Hard) · Edit commit (Edit message…, Squash into the commit before…, Move up, Move down) · Copy hash · Copy message |
 | A local branch | Check out · Rename… · Delete… · Merge *it* into *current*… · Rebase *current* onto *it*… · Push… · Pull · Copy name |
 | A remote branch | Check out as a local branch… · Fetch into a local branch… · Merge *it* into *current*… · Delete from *remote*… · Copy name |
 | A tag | Push… · Delete… · Copy name |
 | A stash | Apply · Pop · Create branch from stash… · Drop… |
 | The uncommitted row | Stash changes… |
+| A changed file in the Commit tab | Show changes · History and blame… · Copy path · Open in editor · Open containing folder · Stash changes… · Discard changes… |
+| A file of a commit, a stash or Committed on branch | Show changes · History and blame… · Copy path · Open in editor · Open containing folder |
 
+- **Edit commit** changes a commit the branch checked out already has. **Edit message…**
+  opens its whole message to rewrite. **Squash into the commit before…** makes the two one
+  commit with the changes of both, under a message you write (it starts as the two
+  messages). **Move up** and **Move down** swap it with the commit after or before it. None
+  of them touches your files or what is staged: the commits from the edited one to the
+  newest are made again with the same changes, authors and dates, and the branch then points
+  at the new ones. They work above the last merge on the branch, up to 200 commits back; a
+  move that would need a conflict resolved is refused, with nothing changed (Move needs git
+  2.40). When any of those commits is already on a remote, a red confirmation says so first
+  (the next push then has to be a force push).
+- **Undo** is on the notice of what can be taken back, for as long as the notice shows: a
+  commit or an amend (its changes are staged again), an edited message, a squash, a move, a
+  merge, a pull, a rebase, a cherry-pick, a revert, a reset, a deleted branch, a dropped
+  stash and discarded changes. It puts the branch back where it was, and runs only if nothing
+  has moved since: after anything else, it says so and changes nothing. A push is never
+  undone.
+- **History and blame…** on a file opens a sheet about that one file. **History** lists the
+  commits that changed it, newest first, through its renames (the commit that renamed it
+  says what it was called before); a click on one, or Enter, goes to that commit in the
+  graph and shows the file's changes in it. **Blame** shows the file's lines with, beside
+  each run of lines, the commit that last changed them (its short hash, author and date;
+  the subject in the tooltip); a click on it goes to that commit. Opened from the Commit
+  tab it is the file as it is on disk, lines not committed yet saying so; from a commit,
+  the file as that commit has it. The newest 500 commits and files up to 50,000 lines are
+  read; a binary file says it has no lines to blame.
 - **Check out** a branch that is behind its upstream asks whether to update it first:
   **Update and switch**, **Switch without updating**, or Cancel.
   Double-clicking a local branch's label checks it out too.
@@ -572,6 +608,8 @@ otherwise, whatever the UI sends:
 | Delete a branch on a remote | Other people's clones lose it at their next fetch. The delete is pinned to the remote commit you were shown: if someone pushed to it since your last fetch, it is refused. |
 | Delete a tag on a remote | Other people's clones lose it at their next fetch. |
 | Drop a stash | Its changes are gone from the stash list. |
+| Discard changes | The files' uncommitted changes go, and a new file is deleted. The confirmation says which; the notice offers Undo while it shows. |
+| Amend, edit, squash or move a pushed commit | The commit is already on a remote: changing it here makes the branch differ from the remote's, and others who have it see their history diverge. |
 | Abort a merge, rebase, cherry-pick or revert | The changes made to resolve its conflicts are lost. |
 | Skip a rebase's commit with other changes | git puts every tracked file back: those changes go too. |
 
@@ -598,6 +636,7 @@ The same list is in the app: press **?** (⌘/ on macOS, F1 on Windows and Linux
 | Ctrl+Tab, Ctrl+Shift+Tab | Next, previous tab |
 | ⌘1…⌘8, ⌘9 | A tab, the last tab |
 | ⌘, | Settings |
+| ⌘+, ⌘−, ⌘0 | Larger text, smaller text, the usual size (also View › Zoom In, Zoom Out, Actual Size); the size is kept |
 | ?, ⌘/ (F1 on Windows and Linux) | Keyboard shortcuts |
 | ⌘F | Search commits (Enter, Shift+Enter: next, previous match) |
 | ↑/↓, Page Up/Down, Home/End | Select commits in the graph |

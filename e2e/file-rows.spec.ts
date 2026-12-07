@@ -6,7 +6,7 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, type GG, makeRepo, openFolder, test } from "./fixtures";
+import { CLIPBOARD, expect, type GG, makeRepo, openFolder, test } from "./fixtures";
 import { replyFiles } from "./inboxData";
 import { answer, comment, view } from "./prDetailsData";
 
@@ -24,7 +24,7 @@ const reveal = process.platform === "darwin" ? "Reveal in Finder" : process.plat
 
 test("a file row's menu in the commit panel: Copy path, Open in editor, Reveal; a deleted file only copies", async ({ gg, context }) => {
   const { page } = gg;
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await context.grantPermissions(CLIPBOARD);
   await page.goto("/");
   const repo = gg.repoPath("commit");
   await open(page, repo);
@@ -63,7 +63,7 @@ test("a file row's menu in the commit panel: Copy path, Open in editor, Reveal; 
 
 test("Committed on branch says binary as the details do, its text selectable, its rows with a menu; a commit's files too", async ({ gg, context }) => {
   const { page } = gg;
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await context.grantPermissions(CLIPBOARD);
   await page.goto("/");
   await open(page, gg.repoPath("branchfiles"));
   await page.keyboard.press("ControlOrMeta+k");
@@ -90,7 +90,7 @@ test("Committed on branch says binary as the details do, its text selectable, it
 
 test("a pull request's files on its page: Copy path only (its repository is not open here)", async ({ gg, context }) => {
   const { page } = gg;
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await context.grantPermissions(CLIPBOARD);
   const { replyInbox, MIX } = await import("./inboxData");
   replyInbox(gg, MIX);
   answer(gg, 42, view(42, { comments: [comment("1", "ada", "Thanks.", 5)], reviews: [] }));

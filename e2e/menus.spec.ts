@@ -4,9 +4,9 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { closeButton, expect, openFolder, runOp, test } from "./fixtures";
+import { CLIPBOARD, closeButton, expect, openFolder, runOp, test } from "./fixtures";
 
-test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+test.use({ permissions: CLIPBOARD });
 
 async function open(page: Page, dir: string) {
   page.once("dialog", (dialog) => dialog.accept(dir));

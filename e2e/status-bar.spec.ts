@@ -4,7 +4,7 @@
 import { existsSync, utimesSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, makeRepo, openFolder, test, viewPopover } from "./fixtures";
+import { CLIPBOARD, expect, makeRepo, openFolder, test, viewPopover } from "./fixtures";
 
 async function open(page: Page, dir: string) {
   page.once("dialog", (dialog) => dialog.accept(dir));
@@ -49,7 +49,7 @@ test("the header names neither the repository nor its folder; the status bar sho
 
 test("the path's menu copies the path and shows the folder in the file manager", async ({ gg, context }) => {
   const { page } = gg;
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await context.grantPermissions(CLIPBOARD);
   await page.goto("/");
   const small = gg.repoPath("small");
   await open(page, small);

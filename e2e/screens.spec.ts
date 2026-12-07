@@ -4,7 +4,7 @@
 import { chmodSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, makeRepo, openFolder, otherClone, runOp, test } from "./fixtures";
+import { CLIPBOARD, expect, makeRepo, openFolder, otherClone, runOp, test } from "./fixtures";
 import { answer, comment, review, run, threads, view } from "./prDetailsData";
 
 const OUT = path.resolve(import.meta.dirname, "..", ".screens");
@@ -777,7 +777,7 @@ for (const [prefix, width, height] of SIZES)
     const { page } = gg;
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: theme });
-    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.context().grantPermissions(CLIPBOARD);
     await page.goto("/");
     const dir = gg.repoPath("branchy");
     await open(page, dir);

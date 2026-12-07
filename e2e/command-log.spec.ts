@@ -4,7 +4,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, type GG, openFolder, runOp, STATUS_BAR_H, test } from "./fixtures";
+import { CLIPBOARD, expect, type GG, openFolder, runOp, STATUS_BAR_H, test } from "./fixtures";
 
 async function open(page: Page, dir: string) {
   page.once("dialog", (dialog) => dialog.accept(dir));
@@ -75,7 +75,7 @@ test("operation_appears_with_its_commands_and_output", async ({ gg }) => {
   await expect(merge.getByRole("region")).toContainText("stdout");
 
   // Copy gives the command line.
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.context().grantPermissions(CLIPBOARD);
   await merge.hover();
   await merge.getByRole("button", { name: "Copy command line" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(

@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { expect, makeRepo, openFolder, STATUS_BAR_H, test } from "./fixtures";
+import { CLIPBOARD, expect, makeRepo, openFolder, STATUS_BAR_H, test } from "./fixtures";
 
 test.use({ timezoneId: "UTC" });
 
@@ -155,7 +155,7 @@ test("clicking a parent selects that commit and scrolls to it", async ({ gg }) =
 
 test("the hash is copied when clicked", async ({ gg, context }) => {
   const { page } = gg;
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await context.grantPermissions(CLIPBOARD);
   await page.goto("/");
   await open(page, gg.repoPath("details"));
   await rowWith(page, "Main work").click();

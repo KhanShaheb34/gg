@@ -113,6 +113,12 @@ export function otherClone(dir: string): string {
   return path.join(path.dirname(dir), `${path.basename(dir)}-other`);
 }
 
+/**
+ * The permissions a test that reads or writes the clipboard grants. WebKit knows no
+ * `clipboard-write` (Playwright refuses the grant: "Unknown permission"), and writes without it.
+ */
+export const CLIPBOARD = process.env.GG_E2E_BROWSER === "webkit" ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"];
+
 /** Subject of commit `i` (1 = oldest) of the `big` fixture. */
 export const bigSubject = (i: number) => `Big commit ${i}`;
 /** Number of commits in the `big` fixture. */

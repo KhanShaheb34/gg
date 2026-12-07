@@ -67,7 +67,10 @@ export type EventName =
   | "menu-new-tab"
   | "menu-push"
   | "menu-pull"
-  | "menu-create-repo";
+  | "menu-create-repo"
+  | "menu-zoom-in"
+  | "menu-zoom-out"
+  | "menu-zoom-reset";
 
 /** The folder picker's title, and the folder it starts in. */
 export type PickFolder = { title?: string; defaultPath?: string };

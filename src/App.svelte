@@ -23,7 +23,8 @@
   import RepoDiff from "./lib/components/RepoDiff.svelte";
   import { diffOf } from "./lib/state/diff.svelte";
   import { api, onEvent, onFolderDrop } from "./lib/ipc";
-  import { isMac } from "./lib/platform";
+  import { isMac, isTauri } from "./lib/platform";
+  import { changeZoom, restoreZoom } from "./lib/zoom";
   import { repeatable, shortcutFor } from "./lib/shortcuts";
   import {
     activateIndex,
@@ -257,6 +258,8 @@
 
   onMount(() => {
     void init();
+    // The text size kept from last time.
+    void restoreZoom();
     // What was being written before gg last quit (commit messages, pull requests, replies).
     void loadDrafts();
     // Looking for a new version of gg: once the first rows are on screen.
@@ -302,6 +305,13 @@
         openRepoCreate(repoView(active.repoId), true);
       }),
     );
+    // The View menu's Zoom In, Zoom Out and Actual Size, as their keys do: with a dialog open
+    // too (the text of a dialog is as much to read).
+    const stopZoomMenu = [
+      onEvent("menu-zoom-in", () => zoom(1)),
+      onEvent("menu-zoom-out", () => zoom(-1)),
+      onEvent("menu-zoom-reset", () => zoom(0)),
+    ];
     // A push the user asked for may show the side panel's Pull request tab (pullRequest.svelte.ts).
     onUserPush(afterPush);
     // The webview's own context menu (Reload, Inspect…) is not the app's; text fields keep
@@ -329,6 +339,7 @@
       stopPushMenu();
       stopPullMenu();
       stopCreateRepoMenu();
+      for (const stop of stopZoomMenu) stop();
       onUserPush(null);
       document.removeEventListener("contextmenu", onContextMenu);
     };
@@ -356,9 +367,29 @@
     activateWorktree(view, wt);
   }
 
+  /**
+   * The text size one step up or down, or as designed. A key that is also a menu item's can
+   * arrive twice (from the menu and from the window): the second of a pair does nothing.
+   */
+  let zoomedAt = { delta: 0, time: -Infinity };
+  function zoom(delta: 1 | -1 | 0) {
+    const now = performance.now();
+    if (zoomedAt.delta === delta && now - zoomedAt.time < 40) return;
+    zoomedAt = { delta, time: now };
+    void changeZoom(delta);
+  }
+
   function onKeydown(e: KeyboardEvent) {
     const shortcut = shortcutFor(e, mac, typing());
     if (!shortcut) return;
+    if (shortcut.kind === "zoom") {
+      // In a browser (the development page) the browser's own zoom does it; in the app's
+      // window, always: with a dialog open, and with git missing, too.
+      if (!isTauri()) return;
+      e.preventDefault();
+      zoom(shortcut.delta);
+      return;
+    }
     // Always: Cmd/Ctrl+R must never reload the page, nor Cmd/Ctrl+F open the browser's find.
     e.preventDefault();
     // Holding Cmd+W must not close one tab after another.

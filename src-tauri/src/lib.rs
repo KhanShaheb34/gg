@@ -221,6 +221,31 @@ const MENU_PULL: &str = "pull";
 /// says why not when the repository has an `origin` already, or none is open).
 const MENU_CREATE_REPO: &str = "create-repo";
 
+/// The View menu's "Zoom In" (Cmd+=), "Zoom Out" (Cmd+-) and "Actual Size" (Cmd+0): the text
+/// size of the whole window; the UI changes and keeps it on the `menu-zoom-in`,
+/// `menu-zoom-out` and `menu-zoom-reset` events, as on their keys.
+const MENU_ZOOM_IN: &str = "zoom-in";
+const MENU_ZOOM_OUT: &str = "zoom-out";
+const MENU_ZOOM_RESET: &str = "zoom-reset";
+
+/// The View menu's text size items (both platforms).
+fn zoom_items<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+) -> tauri::Result<[tauri::menu::MenuItem<R>; 3]> {
+    use tauri::menu::MenuItem;
+    Ok([
+        MenuItem::with_id(app, MENU_ZOOM_IN, "Zoom In", true, Some("CmdOrCtrl+="))?,
+        MenuItem::with_id(app, MENU_ZOOM_OUT, "Zoom Out", true, Some("CmdOrCtrl+-"))?,
+        MenuItem::with_id(
+            app,
+            MENU_ZOOM_RESET,
+            "Actual Size",
+            true,
+            Some("CmdOrCtrl+0"),
+        )?,
+    ])
+}
+
 /// The Repository menu (both platforms).
 fn repository_menu<R: tauri::Runtime>(
     app: &AppHandle<R>,
@@ -276,7 +301,8 @@ const MENU_QUIT: &str = "quit";
 /// The window's menu on Windows and Linux, which have no app menu bar: File with "New Tab…"
 /// (Ctrl+T), "Open Repository…" (Ctrl+O), "Clone Repository…" (Ctrl+Shift+O), "Settings…"
 /// (Ctrl+,), "Install ‘gg’ Command…" and "Quit"; Repository with "Push" (Ctrl+Shift+Up),
-/// "Pull" (Ctrl+Shift+Down) and "Create Repository on GitHub…"; Help with "Keyboard Shortcuts" and "About gg". No item takes Ctrl+W (the UI closes the active tab with it) nor F1 (the UI's own
+/// "Pull" (Ctrl+Shift+Down) and "Create Repository on GitHub…"; View with "Zoom In" (Ctrl+=),
+/// "Zoom Out" (Ctrl+-) and "Actual Size" (Ctrl+0); Help with "Keyboard Shortcuts" and "About gg". No item takes Ctrl+W (the UI closes the active tab with it) nor F1 (the UI's own
 /// shortcut for the shortcuts sheet).
 #[cfg(not(target_os = "macos"))]
 fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
@@ -299,6 +325,7 @@ fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu:
     )?;
     let quit = MenuItem::with_id(app, MENU_QUIT, "Quit", true, None::<&str>)?;
     let [new_tab, open, clone] = file_items(app)?;
+    let [zoom_in, zoom_out, zoom_reset] = zoom_items(app)?;
     let shortcuts = MenuItem::with_id(
         app,
         MENU_SHORTCUTS,
@@ -324,6 +351,7 @@ fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu:
                     &quit,
                 ],
             )?,
+            &Submenu::with_items(app, "View", true, &[&zoom_in, &zoom_out, &zoom_reset])?,
             &repository_menu(app)?,
             &Submenu::with_items(
                 app,
@@ -340,7 +368,8 @@ fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu:
 }
 
 /// The macOS menu bar: Tauri's default with "Settings…" and "Install ‘gg’ Command…" in the
-/// app menu, a File menu with "New Tab…", "Open Repository…" and "Clone Repository…", a
+/// app menu, a File menu with "New Tab…", "Open Repository…" and "Clone Repository…", a View
+/// menu with "Zoom In", "Zoom Out" and "Actual Size" above "Enter Full Screen", a
 /// Repository menu with "Push", "Pull" and "Create Repository on GitHub…", and a Help menu with "Keyboard Shortcuts", minus
 /// "Close Window", whose Cmd+W would close the whole window; the UI uses Cmd+W to close the
 /// active tab instead (the red traffic light still closes the window).
@@ -372,6 +401,7 @@ fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu:
         None::<&str>,
     )?;
     let [new_tab, open, clone] = file_items(app)?;
+    let [zoom_in, zoom_out, zoom_reset] = zoom_items(app)?;
     Menu::with_items(
         app,
         &[
@@ -410,7 +440,18 @@ fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu:
                     &Item::select_all(app, None)?,
                 ],
             )?,
-            &Submenu::with_items(app, "View", true, &[&Item::fullscreen(app, None)?])?,
+            &Submenu::with_items(
+                app,
+                "View",
+                true,
+                &[
+                    &zoom_in,
+                    &zoom_out,
+                    &zoom_reset,
+                    &Item::separator(app)?,
+                    &Item::fullscreen(app, None)?,
+                ],
+            )?,
             &repository_menu(app)?,
             &Submenu::with_items(
                 app,
@@ -582,6 +623,12 @@ pub fn run() {
             let _ = app.emit("menu-pull", ());
         } else if id == MENU_CREATE_REPO {
             let _ = app.emit("menu-create-repo", ());
+        } else if id == MENU_ZOOM_IN {
+            let _ = app.emit("menu-zoom-in", ());
+        } else if id == MENU_ZOOM_OUT {
+            let _ = app.emit("menu-zoom-out", ());
+        } else if id == MENU_ZOOM_RESET {
+            let _ = app.emit("menu-zoom-reset", ());
         }
         #[cfg(not(target_os = "macos"))]
         if id == MENU_QUIT {

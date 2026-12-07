@@ -47,7 +47,8 @@ describe("shortcutFor on macOS (Cmd)", () => {
     expect(mac(key("o"))).toBeNull();
     expect(mac(key("o", { metaKey: true, altKey: true }))).toBeNull();
     expect(mac(key("w", { metaKey: true, shiftKey: true }))).toBeNull();
-    expect(mac(key("0", { metaKey: true }))).toBeNull();
+    // Cmd+0 is no tab's (the text size's).
+    expect(mac(key("0", { metaKey: true }))?.kind).not.toBe("jump");
   });
 
   it("accepts an upper-case key (caps lock)", () => {
@@ -155,6 +156,21 @@ describe("settings, worktree and help shortcuts", () => {
     expect(shortcutFor(key(",", { ctrlKey: true }), false)).toEqual({ kind: "settings" });
     expect(shortcutFor(key(",", { ctrlKey: true }), true)).toBeNull();
     expect(repeatable({ kind: "settings" })).toBe(false);
+  });
+
+  it("Cmd and +, − or 0 change the text size (Ctrl elsewhere), in a text field too, and repeat while held", () => {
+    expect(shortcutFor(key("=", { metaKey: true }), true)).toEqual({ kind: "zoom", delta: 1 });
+    expect(shortcutFor(key("+", { metaKey: true, shiftKey: true }), true)).toEqual({ kind: "zoom", delta: 1 });
+    expect(shortcutFor(key("-", { metaKey: true }), true)).toEqual({ kind: "zoom", delta: -1 });
+    expect(shortcutFor(key("0", { metaKey: true }), true)).toEqual({ kind: "zoom", delta: 0 });
+    expect(shortcutFor(key("=", { ctrlKey: true }), false)).toEqual({ kind: "zoom", delta: 1 });
+    expect(shortcutFor(key("-", { ctrlKey: true }), false, true)).toEqual({ kind: "zoom", delta: -1 });
+    // Not the plain keys, nor with Alt, nor the other platform's modifier.
+    expect(shortcutFor(key("="), true)).toBeNull();
+    expect(shortcutFor(key("0"), false)).toBeNull();
+    expect(shortcutFor(key("-", { metaKey: true, altKey: true }), true)).toBeNull();
+    expect(shortcutFor(key("=", { ctrlKey: true }), true)).toBeNull();
+    expect(repeatable({ kind: "zoom", delta: 1 })).toBe(true);
   });
 
   it("? shows the keyboard shortcuts, unless a text field has the focus", () => {

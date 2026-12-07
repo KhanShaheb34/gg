@@ -2304,12 +2304,13 @@ pub enum OpHint {
     deny_unknown_fields
 )]
 pub enum Undo {
-    /// Puts the branch checked out (or the detached HEAD) back at commit `before`, when it
-    /// is still at `after`.
+    /// Puts local branch `branch` (`None`: the detached HEAD) back at commit `before`, when
+    /// it is checked out and still at `after`.
     Head {
         before: String,
         after: String,
         how: UndoHow,
+        branch: Option<String>,
     },
     /// Makes local branch `name` again at commit `hash`, following `upstream` (a remote
     /// branch, "origin/x") when it had one.
@@ -2710,8 +2711,8 @@ mod tests {
             json!({"op": "move_commit", "hash": "h", "up": true,
                    "expectHead": {"branch": null, "hash": "a"}, "expectWorktree": "/w"}),
             json!({"op": "discard", "paths": ["a b", "-x"], "expectWorktree": "/w"}),
-            json!({"op": "undo", "undo": {"what": "head", "before": "a", "after": "b", "how": "soft"}, "expectWorktree": "/w"}),
-            json!({"op": "undo", "undo": {"what": "head", "before": "a", "after": "b", "how": "keep"}, "expectWorktree": "/w"}),
+            json!({"op": "undo", "undo": {"what": "head", "before": "a", "after": "b", "how": "soft", "branch": "main"}, "expectWorktree": "/w"}),
+            json!({"op": "undo", "undo": {"what": "head", "before": "a", "after": "b", "how": "keep", "branch": null}, "expectWorktree": "/w"}),
             json!({"op": "undo", "undo": {"what": "branch", "name": "n", "hash": "h", "upstream": "origin/n"}, "expectWorktree": "/w"}),
             json!({"op": "undo", "undo": {"what": "branch", "name": "n", "hash": "h", "upstream": null}, "expectWorktree": "/w"}),
             json!({"op": "undo", "undo": {"what": "stash", "hash": "h", "message": "On main: m"}, "expectWorktree": "/w"}),

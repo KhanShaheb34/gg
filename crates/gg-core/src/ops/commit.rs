@@ -1041,7 +1041,9 @@ pub(crate) async fn commit(
     let entries = changed_files(ctx).await?;
     let ticked: BTreeSet<&str> = paths.iter().map(String::as_str).collect();
     let mine: Vec<&FileEntry> = entries.iter().filter(|e| is_ticked(e, &ticked)).collect();
-    if mine.is_empty() && !empty && !amend {
+    // An amend without files changes the message only; one asked for with files that have
+    // no changes by now is not that, and says so like any commit.
+    if mine.is_empty() && !empty && (!amend || !paths.is_empty()) {
         return Err(nothing_to_commit());
     }
     let parent = head_commit(ctx).await?;
@@ -1236,6 +1238,20 @@ pub(crate) async fn commit(
             remote: remote.clone(),
         })
         .collect();
+    // Taking it back puts the branch where it was; the files keep their changes. Not a
+    // merge's conclusion (the merge would be gone with it), nor a first commit, nor once a
+    // push was asked for.
+    let undo = parent
+        .clone()
+        .filter(|_| !in_merge && !push)
+        .map(|before| OpHint::Undo {
+            undo: Undo::Head {
+                before,
+                after: new.clone(),
+                how: UndoHow::Soft,
+                branch: branch.clone(),
+            },
+        });
     if let Some((why, detail)) = trouble {
         let stopped = ctx.runner.is_stopped();
         let title = title_of(&committed);
@@ -1269,7 +1285,7 @@ pub(crate) async fn commit(
             Step::DoneWith {
                 message,
                 detail: Some(detail).filter(|d| !d.trim().is_empty()),
-                hints: Vec::new(),
+                hints: undo.into_iter().collect(),
             }
         });
     }
@@ -1299,25 +1315,17 @@ pub(crate) async fn commit(
             ),
             why,
         );
+        let mut hints = retry;
+        hints.extend(undo);
         return Ok(Step::DoneWith {
             message,
             detail: Some(format!("{}\n\n{output}", hint.command())),
-            hints: retry,
+            hints,
         });
     }
     if !push {
-        // Taking it back puts the branch where it was; the files keep their changes. Not a
-        // merge's conclusion (the merge would be gone with it), nor a first commit.
         let mut hints = retry;
-        if let Some(before) = parent.filter(|_| !in_merge) {
-            hints.push(OpHint::Undo {
-                undo: Undo::Head {
-                    before,
-                    after: new,
-                    how: UndoHow::Soft,
-                },
-            });
-        }
+        hints.extend(undo);
         return Ok(if hints.is_empty() {
             Step::Done(committed)
         } else {

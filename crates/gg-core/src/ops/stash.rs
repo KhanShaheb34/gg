@@ -127,23 +127,15 @@ async fn save_files(ctx: &OpCtx<'_>, message: Option<&str>, paths: &[String]) ->
             Ok(None) => return Err(nothing()),
             Err(step) => return Ok(step),
         };
-    let on = crate::ops::discard::branch_or_none(ctx).await?;
-    let saved = format!("--message=On {on}: {message}");
-    let args = ["stash", "store", saved.as_str(), aside.kept.as_str()];
-    let out = ctx.git(&args).await?;
-    if out.code != 0 {
+    if !crate::ops::discard::store(ctx, &aside.kept, &message).await {
         // The files are back as the last commit has them and the stash is not in the list:
-        // its commit is named, so nothing is lost.
+        // its commit is named, so nothing is lost (whatever kept git from listing it).
         return Ok(Step::Failed {
             message: said(
                 "The stash could not be added to the list",
-                format!(
-                    "Its changes are in commit {}: git stash apply {} puts them back.",
-                    name(short(&aside.kept)),
-                    short(&aside.kept)
-                ),
+                crate::ops::discard::kept_in(&aside.kept),
             ),
-            detail: detail(&out),
+            detail: String::new(),
             hints: Vec::new(),
         });
     }
@@ -199,20 +191,40 @@ pub(crate) async fn drop(ctx: &OpCtx<'_>, hash: &str) -> Result<Step> {
     if out.code != 0 {
         return Ok(failed(&args, &out, None));
     }
+    // git says which commit it dropped ("Dropped stash@{0} (<hash>)"). Had the list shifted
+    // since it was read here (a stash made in a terminal), that is another stash: the one to
+    // name, and to offer back.
+    let dropped = dropped_commit(&out.text()).filter(|hash| *hash != stash.hash);
+    let (hash, subject) = match dropped {
+        Some(other) => {
+            let said = ctx
+                .read(&["log", "-1", "--format=%s", other.as_str(), "--"])
+                .await?;
+            (other, said.text().trim().to_owned())
+        }
+        None => (stash.hash, stash.subject),
+    };
     Ok(Step::DoneWith {
         message: said(
             format!("Dropped {}", name(&stash.selector)),
-            format!("\u{201c}{}\u{201d}", stash.subject),
+            format!("\u{201c}{subject}\u{201d}"),
         ),
         detail: None,
         // Its commit is still there until git cleans up: it can go back in the list.
         hints: vec![OpHint::Undo {
             undo: Undo::Stash {
-                hash: stash.hash,
-                message: stash.subject,
+                hash,
+                message: subject,
             },
         }],
     })
+}
+
+/// The commit `git stash drop` says it dropped ("Dropped stash@{0} (<full hash>)").
+fn dropped_commit(stdout: &str) -> Option<String> {
+    let (_, rest) = stdout.rsplit_once('(')?;
+    let hash = rest.split(')').next()?.trim();
+    (hash.len() >= 40 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hash.to_owned())
 }
 
 /// `stash branch <name> <stash@{n}>`: a new branch at the stash's base, checked out, with
@@ -438,5 +450,16 @@ mod tests {
         let o = out("fatal: log for 'stash' only has 3 entries\n", "");
         let m = message(failed(&["stash", "drop", "stash@{9}"], &o, None));
         assert_eq!(m, "git stash failed. Log for 'stash' only has 3 entries.");
+    }
+
+    #[test]
+    fn the_commit_git_says_it_dropped_is_read() {
+        let hash = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(
+            dropped_commit(&format!("Dropped stash@{{0}} ({hash})\n")).as_deref(),
+            Some(hash)
+        );
+        assert_eq!(dropped_commit("Dropped stash@{0}\n"), None);
+        assert_eq!(dropped_commit("Dropped stash@{0} (a note)\n"), None);
     }
 }

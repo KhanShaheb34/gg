@@ -36,6 +36,9 @@ struct Raw {
     parents: Vec<String>,
     /// The author line's value: `Name <email> <seconds> <zone>`.
     author: String,
+    /// The author line is not UTF-8 (a commit in an older encoding): `author` is not its
+    /// bytes, so the commit cannot be made again with its author kept exactly.
+    author_lossy: bool,
     /// The `encoding` header, if the message is not UTF-8.
     encoding: Option<String>,
     /// The message, byte for byte.
@@ -50,16 +53,20 @@ fn parse_raw(hash: &str, bytes: &[u8]) -> Option<Raw> {
         None => (bytes.strip_suffix(b"\n").unwrap_or(bytes), &b""[..]),
     };
     let (mut tree, mut parents, mut author, mut encoding) = (None, Vec::new(), None, None);
-    for line in head.split(|&b| b == b'\n') {
+    let mut author_lossy = false;
+    for bytes in head.split(|&b| b == b'\n') {
         // A header's further lines (a signature's) start with a space.
-        if line.first() == Some(&b' ') {
+        if bytes.first() == Some(&b' ') {
             continue;
         }
-        let line = String::from_utf8_lossy(line);
+        let line = String::from_utf8_lossy(bytes);
         match line.split_once(' ') {
             Some(("tree", v)) => tree = Some(v.to_owned()),
             Some(("parent", v)) => parents.push(v.to_owned()),
-            Some(("author", v)) => author = Some(v.to_owned()),
+            Some(("author", v)) => {
+                author_lossy = std::str::from_utf8(bytes).is_err();
+                author = Some(v.to_owned());
+            }
             Some(("encoding", v)) => encoding = Some(v.to_owned()),
             _ => {}
         }
@@ -69,6 +76,7 @@ fn parse_raw(hash: &str, bytes: &[u8]) -> Option<Raw> {
         tree: tree?,
         parents,
         author: author?,
+        author_lossy,
         encoding,
         message: message.to_vec(),
     })
@@ -120,12 +128,26 @@ async fn read_raw(ctx: &OpCtx<'_>, hash: &str) -> Result<Raw> {
     if out.code != 0 {
         return Err(unreadable().with_detail(out.stderr));
     }
-    parse_raw(hash, &out.stdout).ok_or_else(unreadable)
+    let raw = parse_raw(hash, &out.stdout).ok_or_else(unreadable)?;
+    if raw.author_lossy {
+        return Err(CoreError::new(
+            ErrorCode::BadRequest,
+            format!(
+                "Nothing was changed: the author of commit {} is not written in UTF-8, which gg \
+                 cannot keep exactly when it makes the commit again. Use git rebase in a \
+                 terminal for this edit.",
+                short(hash)
+            ),
+        ));
+    }
+    Ok(raw)
 }
 
 /// The commit edited and the commits after it up to HEAD (oldest first), which are made
 /// again on it.
 struct Chain {
+    /// The branch checked out (`None`: a detached HEAD): the one that is moved.
+    branch: Option<String>,
     /// HEAD's commit.
     head: String,
     target: Raw,
@@ -151,8 +173,9 @@ async fn chain(
     let Some(head) = head_commit(ctx).await? else {
         return Ok(Err(refused(title, "There is no commit yet.")));
     };
-    let on = match current_branch(ctx).await? {
-        Some(branch) => name(&branch),
+    let branch = current_branch(ctx).await?;
+    let on = match &branch {
+        Some(branch) => name(branch),
         None => "the detached HEAD".to_owned(),
     };
     let inside = ctx
@@ -231,6 +254,7 @@ async fn chain(
         after.push(read_raw(ctx, line[0]).await?);
     }
     Ok(Ok(Chain {
+        branch,
         head,
         target: read_raw(ctx, target).await?,
         after,
@@ -352,21 +376,41 @@ fn not_made(title: &str, out: &GitOutput) -> Step {
     }
 }
 
-/// Moves HEAD (the branch checked out) from `chain`'s tip to `new`, with `what` in the
-/// reflog; the step when it cannot (it moved meanwhile).
+/// Moves the branch the chain was read on (the detached HEAD without one) from its tip to
+/// `new`, with `what` in the reflog; the step when it cannot (it moved meanwhile). The
+/// branch is named, not HEAD: a checkout of another branch at the same commit in between
+/// does not get that branch moved instead. Once moved, a Stop no longer replaces the
+/// outcome (it carries the Undo).
 async fn move_head(
     ctx: &OpCtx<'_>,
-    old: &str,
+    chain: &Chain,
     new: &str,
     what: &str,
     title: &str,
 ) -> Result<Option<Step>> {
     let reflog = format!("gg: {what}");
-    let args = ["update-ref", "-m", reflog.as_str(), "HEAD", new, old];
-    let out = ctx.git(&args).await?;
-    if out.code == 0 {
+    let full = chain.branch.as_ref().map(|b| format!("refs/heads/{b}"));
+    let mut args = vec!["update-ref", "-m", reflog.as_str()];
+    match &full {
+        Some(full) => args.push(full.as_str()),
+        None => args.extend(["--no-deref", "HEAD"]),
+    }
+    args.extend([new, chain.head.as_str()]);
+    let out = ctx.git(&args).await;
+    // git ended (a Stop) as it finished: where the branch is says whether it moved.
+    let moved = match &out {
+        Ok(out) if out.code == 0 => true,
+        _ => {
+            let at = full.as_deref().unwrap_or("HEAD");
+            let now = ctx.read(&["rev-parse", "--verify", "--quiet", at]).await;
+            now.is_ok_and(|now| now.code == 0 && now.text().trim() == new)
+        }
+    };
+    if moved {
+        ctx.keep_outcome_when_stopped();
         return Ok(None);
     }
+    let out = out?;
     let detail = output(&out);
     Ok(Some(Step::Failed {
         message: recognised(&args, &detail).unwrap_or_else(|| {
@@ -380,27 +424,29 @@ async fn move_head(
     }))
 }
 
-/// The done step of an edit that moved HEAD from `old` to `new`: `message`, and its Undo.
-fn edited(message: String, old: &str, new: &str) -> Step {
+/// The done step of an edit that moved `chain`'s branch from its tip to `new`: `message`,
+/// and its Undo.
+fn edited(message: String, chain: &Chain, new: &str) -> Step {
     Step::DoneWith {
         message,
         detail: None,
         hints: vec![OpHint::Undo {
             undo: Undo::Head {
-                before: old.to_owned(),
+                before: chain.head.clone(),
                 after: new.to_owned(),
                 how: UndoHow::Soft,
+                branch: chain.branch.clone(),
             },
         }],
     }
 }
 
 /// "on main", "on the detached HEAD".
-async fn on_branch(ctx: &OpCtx<'_>) -> Result<String> {
-    Ok(match current_branch(ctx).await? {
-        Some(branch) => format!("on {}", name(&branch)),
+fn on_branch(branch: Option<&str>) -> String {
+    match branch {
+        Some(branch) => format!("on {}", name(branch)),
         None => "on the detached HEAD".to_owned(),
-    })
+    }
 }
 
 /// Checks a new message without git: not blank.
@@ -452,16 +498,20 @@ pub(crate) async fn edit_message(ctx: &OpCtx<'_>, hash: &str, message: &str) -> 
         Err(out) => return Ok(not_made(TITLE, &out)),
     };
     let what = format!("edit the message of {}", short(hash));
-    if let Some(step) = move_head(ctx, &chain.head, &tip, &what, TITLE).await? {
+    if let Some(step) = move_head(ctx, &chain, &tip, &what, TITLE).await? {
         return Ok(step);
     }
     *ctx.committed.lock().unwrap_or_else(|e| e.into_inner()) = Some(edited_commit.clone());
     Ok(edited(
         said(
             "Changed the message",
-            format!("{} {}", name(short(&edited_commit)), on_branch(ctx).await?),
+            format!(
+                "{} {}",
+                name(short(&edited_commit)),
+                on_branch(chain.branch.as_deref())
+            ),
         ),
-        &chain.head,
+        &chain,
         &tip,
     ))
 }
@@ -522,16 +572,20 @@ pub(crate) async fn squash(ctx: &OpCtx<'_>, hash: &str, message: &str) -> Result
         Err(out) => return Ok(not_made(TITLE, &out)),
     };
     let what = format!("squash {} into {}", short(hash), short(&before.hash));
-    if let Some(step) = move_head(ctx, &chain.head, &tip, &what, TITLE).await? {
+    if let Some(step) = move_head(ctx, &chain, &tip, &what, TITLE).await? {
         return Ok(step);
     }
     *ctx.committed.lock().unwrap_or_else(|e| e.into_inner()) = Some(one.clone());
     Ok(edited(
         said(
             "Squashed 2 commits into one",
-            format!("{} {}", name(short(&one)), on_branch(ctx).await?),
+            format!(
+                "{} {}",
+                name(short(&one)),
+                on_branch(chain.branch.as_deref())
+            ),
         ),
-        &chain.head,
+        &chain,
         &tip,
     ))
 }
@@ -647,6 +701,22 @@ pub(crate) async fn move_commit(ctx: &OpCtx<'_>, hash: &str, up: bool) -> Result
             hints: Vec::new(),
         });
     }
+    // One of them takes back what the other did (a revert of it): swapped, each would be a
+    // commit that changes nothing.
+    let base_tree = format!("{base}^{{tree}}");
+    let base_tree = ctx
+        .read(&["rev-parse", "--verify", "--quiet", base_tree.as_str()])
+        .await?;
+    if tree == newer.tree || (base_tree.code == 0 && base_tree.text().trim() == tree) {
+        return Ok(refused(
+            TITLE,
+            format!(
+                "{} undoes changes of {}, so one cannot go before the other.",
+                name(short(&newer.hash)),
+                name(short(&older.hash))
+            ),
+        ));
+    }
     let maker = Maker::new(ctx).await?;
     let first = match maker
         .make(
@@ -682,7 +752,7 @@ pub(crate) async fn move_commit(ctx: &OpCtx<'_>, hash: &str, up: bool) -> Result
         Err(out) => return Ok(not_made(TITLE, &out)),
     };
     let what = format!("move {} {}", short(hash), if up { "up" } else { "down" });
-    if let Some(step) = move_head(ctx, &chain.head, &tip, &what, TITLE).await? {
+    if let Some(step) = move_head(ctx, &chain, &tip, &what, TITLE).await? {
         return Ok(step);
     }
     let moved = if up { &second } else { &first };
@@ -690,9 +760,13 @@ pub(crate) async fn move_commit(ctx: &OpCtx<'_>, hash: &str, up: bool) -> Result
     Ok(edited(
         said(
             format!("Moved the commit {}", if up { "up" } else { "down" }),
-            format!("{} {}", name(short(moved)), on_branch(ctx).await?),
+            format!(
+                "{} {}",
+                name(short(moved)),
+                on_branch(chain.branch.as_deref())
+            ),
         ),
-        &chain.head,
+        &chain,
         &tip,
     ))
 }
@@ -731,8 +805,8 @@ pub(crate) async fn pushed(ctx: &OpCtx<'_>, request: &OpRequest) -> Result<Optio
     let out = ctx
         .read(&[
             "for-each-ref",
-            "--count=3",
-            "--format=%(refname)",
+            "--count=8",
+            "--format=%(refname)%00%(symref)",
             "--contains",
             oldest.as_str(),
             "refs/remotes",
@@ -741,8 +815,10 @@ pub(crate) async fn pushed(ctx: &OpCtx<'_>, request: &OpRequest) -> Result<Optio
     let text = out.text();
     let Some(remote) = text
         .lines()
-        .filter_map(|l| l.trim().strip_prefix("refs/remotes/"))
-        .find(|r| !r.ends_with("/HEAD"))
+        // A remote's HEAD points at one of its branches (a symbolic ref): not a branch.
+        .filter_map(|l| l.trim().split_once('\0'))
+        .filter(|(_, symref)| symref.is_empty())
+        .find_map(|(full, _)| full.strip_prefix("refs/remotes/"))
     else {
         return Ok(None);
     };
@@ -762,7 +838,15 @@ pub(crate) async fn pushed(ctx: &OpCtx<'_>, request: &OpRequest) -> Result<Optio
 /// Checks an undo without git: full hashes, a branch name that is one.
 pub(crate) fn check_undo(undo: &Undo) -> Result<()> {
     match undo {
-        Undo::Head { before, after, .. } => {
+        Undo::Head {
+            before,
+            after,
+            branch,
+            ..
+        } => {
+            if let Some(branch) = branch {
+                crate::git::names::check_branch_name(branch)?;
+            }
             crate::ops::check_full_hash(before)?;
             crate::ops::check_full_hash(after)
         }
@@ -797,28 +881,59 @@ const NOT_UNDONE: &str = "Nothing was undone";
 /// Takes back what an operation did, as `undo` describes it.
 pub(crate) async fn undo(ctx: &OpCtx<'_>, undo: &Undo) -> Result<Step> {
     match undo {
-        Undo::Head { before, after, how } => {
+        Undo::Head {
+            before,
+            after,
+            how,
+            branch,
+        } => {
+            // What was done was done to one branch (or a detached HEAD): only that is put back.
+            let now = current_branch(ctx).await?;
+            if now != *branch {
+                return Ok(refused(
+                    NOT_UNDONE,
+                    match branch {
+                        Some(branch) => format!(
+                            "That was done on {}, which is not checked out now.",
+                            name(branch)
+                        ),
+                        None => "That was done on a detached HEAD, and a branch is checked out \
+                                 now."
+                            .to_owned(),
+                    },
+                ));
+            }
             if head_commit(ctx).await?.as_deref() != Some(after.as_str()) {
                 return Ok(refused(
                     NOT_UNDONE,
                     "The branch has moved since, so there is nothing left to take back.",
                 ));
             }
-            let flag = match how {
-                UndoHow::Soft => "--soft",
-                UndoHow::Mixed => "--mixed",
-                UndoHow::Keep => "--keep",
+            let failed = match how {
+                UndoHow::Soft | UndoHow::Mixed => {
+                    let flag = if *how == UndoHow::Soft {
+                        "--soft"
+                    } else {
+                        "--mixed"
+                    };
+                    // No `--end-of-options`: the commit is a full hash, and older git refuses
+                    // the marker here.
+                    let args = ["reset", flag, before.as_str(), "--"];
+                    let out = ctx.git(&args).await?;
+                    (out.code != 0).then(|| undo_failed(&args, &out))
+                }
+                UndoHow::Keep => back_with_files(ctx, before, after).await?,
             };
-            // No `--end-of-options`: the commit is a full hash, and older git refuses the
-            // marker here.
-            let args = ["reset", flag, before.as_str(), "--"];
-            let out = ctx.git(&args).await?;
-            if out.code != 0 {
-                return Ok(undo_failed(&args, &out));
+            if let Some(step) = failed {
+                return Ok(step);
             }
             Ok(Step::Done(said(
                 "Undone",
-                format!("Back at {} {}.", name(short(before)), on_branch(ctx).await?),
+                format!(
+                    "Back at {} {}.",
+                    name(short(before)),
+                    on_branch(branch.as_deref())
+                ),
             )))
         }
         Undo::Branch {
@@ -858,6 +973,20 @@ pub(crate) async fn undo(ctx: &OpCtx<'_>, undo: &Undo) -> Result<Step> {
             let args = ["stash", "apply", kept.as_str()];
             let out = ctx.git(&args).await?;
             if out.code != 0 {
+                // The files changed since in the same places: git put the changes back as
+                // far as it could and marked the rest, which is not "nothing".
+                let detail = output(&out);
+                if detail.lines().any(|l| l.starts_with("CONFLICT")) {
+                    return Ok(Step::Failed {
+                        message: said(
+                            "The changes came back with conflicts",
+                            "The files changed since in the same places. Resolve the conflicts \
+                             in your editor; nothing else was changed.",
+                        ),
+                        detail,
+                        hints: Vec::new(),
+                    });
+                }
                 return Ok(undo_failed(&args, &out));
             }
             Ok(Step::Done(said(
@@ -866,6 +995,79 @@ pub(crate) async fn undo(ctx: &OpCtx<'_>, undo: &Undo) -> Result<Step> {
             )))
         }
     }
+}
+
+/// Puts the branch checked out, at `after`, back at `before` with its files, as a checkout
+/// moves between two commits: files that differ between the two follow, uncommitted changes
+/// elsewhere stay as they are, staged or not, and it is refused where they are in the way.
+/// (`reset --keep` does the same to the files but takes everything staged out of the staging
+/// area, and with it a staged version of a file that was edited again since.) The failed
+/// step when it cannot.
+async fn back_with_files(ctx: &OpCtx<'_>, before: &str, after: &str) -> Result<Option<Step>> {
+    // Which files are unchanged is read afresh first; what it prints is not a failure.
+    ctx.git(&["update-index", "-q", "--refresh"]).await?;
+    let args = ["read-tree", "-m", "-u", after, before];
+    let out = ctx.git(&args).await?;
+    if out.code != 0 {
+        let detail = output(&out);
+        let files = in_the_way(&detail);
+        let message = if files.is_empty() {
+            recognised(&args, &detail).unwrap_or_else(|| {
+                said(
+                    NOT_UNDONE,
+                    telling_line(&detail).unwrap_or_else(|| "git failed.".to_owned()),
+                )
+            })
+        } else {
+            let named: Vec<&str> = files.iter().map(String::as_str).collect();
+            said(
+                NOT_UNDONE,
+                format!(
+                    "Your uncommitted changes to {} are in the way. Commit, stash or discard \
+                     them first.",
+                    file_list(&named)
+                ),
+            )
+        };
+        return Ok(Some(Step::Failed {
+            message,
+            detail,
+            hints: Vec::new(),
+        }));
+    }
+    let args = ["update-ref", "-m", "gg: undo", "HEAD", before, after];
+    let out = ctx.git(&args).await?;
+    Ok((out.code != 0).then(|| undo_failed(&args, &out)))
+}
+
+/// The files `read-tree -m -u` names as in the way of the move, in its output `detail`
+/// ("error: Entry 'a.txt' not uptodate. Cannot merge.", "error: Untracked working tree file
+/// 'b' would be overwritten by merge.").
+fn in_the_way(detail: &str) -> Vec<String> {
+    let mut files: Vec<String> = Vec::new();
+    for line in detail.lines() {
+        let rest = line.trim().trim_start_matches("error: ");
+        let Some(rest) = rest
+            .strip_prefix("Entry '")
+            .or_else(|| rest.strip_prefix("Untracked working tree file '"))
+        else {
+            continue;
+        };
+        let end = [
+            "' not uptodate",
+            "' would be overwritten",
+            "' would be removed",
+        ]
+        .iter()
+        .find_map(|tail| rest.find(tail));
+        if let Some(end) = end {
+            let file = crate::notice::path(&rest[..end]);
+            if !files.contains(&file) {
+                files.push(file);
+            }
+        }
+    }
+    files
 }
 
 fn undo_failed(args: &[&str], out: &GitOutput) -> Step {
@@ -882,10 +1084,15 @@ fn undo_failed(args: &[&str], out: &GitOutput) -> Step {
     }
 }
 
-/// What taking `request` back would do, when it moved HEAD on its branch from `before` to
-/// where it is now: for the operations that say nothing of it themselves (a merge, a pull, a
-/// rebase, a cherry-pick, a revert, a reset).
-pub(crate) fn undo_of_move(request: &OpRequest, before: &str, after: &str) -> Option<Undo> {
+/// What taking `request` back would do, when it moved HEAD on its branch (`branch`; `None`:
+/// detached) from `before` to where it is now: for the operations that say nothing of it
+/// themselves (a merge, a pull, a rebase, a cherry-pick, a revert, a reset).
+pub(crate) fn undo_of_move(
+    request: &OpRequest,
+    before: &str,
+    after: &str,
+    branch: Option<&str>,
+) -> Option<Undo> {
     use crate::dto::ResetMode;
     let how = match request {
         OpRequest::Merge { .. }
@@ -904,6 +1111,7 @@ pub(crate) fn undo_of_move(request: &OpRequest, before: &str, after: &str) -> Op
         before: before.to_owned(),
         after: after.to_owned(),
         how,
+        branch: branch.map(str::to_owned),
     })
 }
 
@@ -962,5 +1170,25 @@ encoding ISO-8859-1\n\nSubject\n\nBody \xe9\n";
         );
         assert_eq!(cleaned("# kept\n"), "# kept\n");
         assert_eq!(cleaned(" \n\t\n"), "");
+    }
+
+    #[test]
+    fn an_author_that_is_not_utf8_is_known_as_one() {
+        let mut bytes = b"tree aaaa\nauthor Jos".to_vec();
+        bytes.push(0xe9);
+        bytes.extend_from_slice(b" <j@b.c> 1 +0000\ncommitter C <c@d.e> 1 +0000\n\nm\n");
+        assert!(parse_raw("h", &bytes).unwrap().author_lossy);
+        let plain = b"tree aaaa\nauthor Jos\xc3\xa9 <j@b.c> 1 +0000\n\nm\n";
+        assert!(!parse_raw("h", plain).unwrap().author_lossy);
+    }
+
+    #[test]
+    fn the_files_in_the_way_of_going_back_are_read_from_gits_lines() {
+        let detail = "error: Entry 'src/a b.txt' not uptodate. Cannot merge.\n\
+                      error: Untracked working tree file 'new.txt' would be overwritten by merge.\n\
+                      error: Untracked working tree file 'old.txt' would be removed by merge.\n\
+                      error: Entry 'src/a b.txt' not uptodate. Cannot merge.\n";
+        assert_eq!(in_the_way(detail).len(), 3);
+        assert!(in_the_way("fatal: something else\n").is_empty());
     }
 }

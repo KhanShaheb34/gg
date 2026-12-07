@@ -112,6 +112,12 @@ fn status(repo: &TestRepo) -> String {
     let out = std::process::Command::new("git")
         .args(["status", "--porcelain"])
         .current_dir(repo.path())
+        // Nothing of this computer's configuration (a `status.*` setting) changes the list.
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
         .output()
         .unwrap();
     String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
@@ -489,6 +495,29 @@ async fn editing_a_pushed_commit_asks_first_and_an_unpushed_one_does_not() {
     let out = h.run(id, squash(&local, "both")).await;
     assert_eq!(out.status, OpStatus::NeedsConfirmation, "{out:?}");
     assert_eq!(subjects(&repo), ["second, reworded", "first"]);
+}
+
+#[tokio::test]
+async fn a_remote_branch_named_head_counts_as_pushed_to() {
+    let repo = TestRepo::new();
+    let first = change(&repo, "a.txt", "one\n", "first");
+    change(&repo, "b.txt", "b\n", "second");
+    // The only remote branch with the commit is one whose name ends in "HEAD"; the remote's
+    // own HEAD (a pointer to one of its branches) is beside it.
+    repo.git(&["update-ref", "refs/remotes/origin/feature/HEAD", &first]);
+    repo.git(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/feature/HEAD",
+    ]);
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let out = h.run(id, edit_message(&first, "first, reworded")).await;
+    assert_eq!(out.status, OpStatus::NeedsConfirmation, "{out:?}");
+    assert!(
+        out.dangers[0].message.contains("origin/feature/HEAD"),
+        "{out:?}"
+    );
 }
 
 // ---- Squash ----
@@ -909,7 +938,8 @@ async fn a_commit_can_be_taken_back_and_keeps_its_changes() {
         Some(Undo::Head {
             before: first.clone(),
             after: made,
-            how: UndoHow::Soft
+            how: UndoHow::Soft,
+            branch: Some("main".into()),
         })
     );
     let back = h.run(id, undo(&out)).await;
@@ -955,7 +985,8 @@ async fn a_merge_a_cherry_pick_and_a_reset_can_be_taken_back() {
         Some(Undo::Head {
             before: first.clone(),
             after: repo.git(&["rev-parse", "HEAD"]),
-            how: UndoHow::Keep
+            how: UndoHow::Keep,
+            branch: Some("main".into()),
         })
     );
     let back = h.run(id, undo(&out)).await;
@@ -1074,6 +1105,13 @@ async fn an_undo_is_checked_before_it_reaches_git() {
             before: "main".into(),
             after: hash.clone(),
             how: UndoHow::Keep,
+            branch: None,
+        },
+        Undo::Head {
+            before: hash.clone(),
+            after: hash.clone(),
+            how: UndoHow::Keep,
+            branch: Some("-D".into()),
         },
         Undo::Branch {
             name: "-D".into(),
@@ -1101,4 +1139,223 @@ async fn an_undo_is_checked_before_it_reaches_git() {
             "{err:?}"
         );
     }
+}
+
+// ---- Edge cases of undo, discard and the history edits ----
+
+#[tokio::test]
+async fn an_undo_is_for_the_branch_it_was_done_on() {
+    let repo = TestRepo::new();
+    let first = change(&repo, "a.txt", "one\n", "first");
+    repo.write("a.txt", "two\n");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let out = h.run(id, commit(&["a.txt"], "second")).await;
+    assert_eq!(out.status, OpStatus::Done, "{out:?}");
+    let made = repo.git(&["rev-parse", "HEAD"]);
+
+    // Another branch at the same commit is checked out: it is not the one to move back.
+    repo.git(&["checkout", "-q", "-b", "other"]);
+    let refused = h.run(id, undo(&out)).await;
+    assert_eq!(refused.status, OpStatus::Failed, "{refused:?}");
+    assert!(
+        refused.message.contains("not checked out now"),
+        "{refused:?}"
+    );
+    assert_eq!(repo.git(&["rev-parse", "other"]), made);
+    assert_eq!(repo.git(&["rev-parse", "main"]), made);
+
+    repo.checkout("main");
+    let back = h.run(id, undo(&out)).await;
+    assert_eq!(back.status, OpStatus::Done, "{back:?}");
+    assert_eq!(repo.git(&["rev-parse", "main"]), first);
+    assert_eq!(repo.git(&["rev-parse", "other"]), made);
+}
+
+#[tokio::test]
+async fn taking_a_merge_back_keeps_what_is_staged_and_refuses_changes_in_the_way() {
+    let repo = TestRepo::new();
+    let first = change(&repo, "a.txt", "one\n", "first");
+    change(&repo, "u.txt", "one\n", "an unrelated file");
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    repo.branch("side");
+    repo.checkout("side");
+    change(&repo, "s.txt", "s\n", "on side");
+    repo.checkout("main");
+    assert_ne!(first, base);
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let out = h.run(id, merge_branch("side")).await;
+    assert_eq!(out.status, OpStatus::Done, "{out:?}");
+
+    // A version of the unrelated file is staged, and the file edited again.
+    repo.write("u.txt", "staged\n");
+    repo.git(&["add", "--", "u.txt"]);
+    repo.write("u.txt", "edited again\n");
+    // A change to a file the merge brought is in the way.
+    repo.write("s.txt", "mine\n");
+    let refused = h.run(id, undo(&out)).await;
+    assert_eq!(refused.status, OpStatus::Failed, "{refused:?}");
+    assert!(refused.message.contains("s.txt"), "{refused:?}");
+    assert_eq!(read(&repo, "s.txt"), "mine\n");
+    assert_ne!(repo.git(&["rev-parse", "HEAD"]), base);
+
+    repo.git(&["checkout", "--", "s.txt"]);
+    let back = h.run(id, undo(&out)).await;
+    assert_eq!(back.status, OpStatus::Done, "{back:?}");
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), base);
+    assert!(!repo.path().join("s.txt").exists());
+    // Both versions of the unrelated file are where they were.
+    assert_eq!(status(&repo), "MM u.txt");
+    assert_eq!(repo.git(&["show", ":u.txt"]), "staged");
+    assert_eq!(read(&repo, "u.txt"), "edited again\n");
+}
+
+#[tokio::test]
+async fn a_commit_is_not_moved_before_the_one_it_undoes() {
+    if !can_move() {
+        return;
+    }
+    let repo = TestRepo::new();
+    change(&repo, "a.txt", "one\n", "first");
+    let second = change(&repo, "a.txt", "two\n", "second");
+    let revert = change(&repo, "a.txt", "one\n", "back to one");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let before = repo.git(&["rev-parse", "HEAD"]);
+    for request in [move_commit(&second, true), move_commit(&revert, false)] {
+        let out = h.run(id, request).await;
+        assert_eq!(out.status, OpStatus::Failed, "{out:?}");
+        assert!(out.message.contains("undoes changes of"), "{out:?}");
+        assert_eq!(repo.git(&["rev-parse", "HEAD"]), before);
+    }
+}
+
+#[tokio::test]
+async fn a_commit_whose_author_is_not_utf8_is_not_made_again() {
+    let repo = TestRepo::new();
+    change(&repo, "a.txt", "one\n", "first");
+    // An author's name in Latin-1, as a commit made with `i18n.commitEncoding` has it.
+    let tree = repo.git(&["rev-parse", "HEAD^{tree}"]);
+    let parent = repo.git(&["rev-parse", "HEAD"]);
+    let mut raw = format!("tree {tree}\nparent {parent}\nauthor Jos").into_bytes();
+    raw.push(0xe9);
+    raw.extend_from_slice(
+        b" <j@example.com> 1700000000 +0000\ncommitter Test <test@example.com> 1700000000 \
+          +0000\nencoding ISO-8859-1\n\nlegacy\n",
+    );
+    let file = repo.path().join("raw-commit");
+    fs::write(&file, raw).unwrap();
+    let legacy = repo.git(&["hash-object", "-t", "commit", "-w", "raw-commit"]);
+    fs::remove_file(&file).unwrap();
+    repo.git(&["reset", "-q", "--soft", &legacy]);
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+
+    let request = edit_message(&legacy, "reworded");
+    let err =
+        h.m.run_op(id, h.at_head(id, request).await, &[])
+            .await
+            .unwrap_err();
+    assert!(err.message.contains("not written in UTF-8"), "{err:?}");
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), legacy);
+}
+
+#[tokio::test]
+async fn an_amend_with_files_that_have_no_changes_is_not_a_message_only_amend() {
+    let repo = TestRepo::new();
+    change(&repo, "a.txt", "one\n", "first");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let before = repo.git(&["rev-parse", "HEAD"]);
+    let request = amend(&["a.txt"], "another message");
+    let err =
+        h.m.run_op(id, h.at_head(id, request).await, &[])
+            .await
+            .unwrap_err();
+    assert_eq!(err.code, ErrorCode::NothingToDo, "{err:?}");
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), before);
+}
+
+#[tokio::test]
+async fn discard_does_not_delete_what_was_not_chosen_to_put_a_file_back() {
+    let repo = TestRepo::new();
+    repo.write("a", "a file\n");
+    repo.write("dir/b.txt", "in a folder\n");
+    repo.commit_all("first");
+    // The file is a folder now, with a file of its own; the folder is a file now.
+    fs::remove_file(repo.path().join("a")).unwrap();
+    repo.write("a/note.txt", "not committed\n");
+    fs::remove_dir_all(repo.path().join("dir")).unwrap();
+    repo.write("dir", "not committed either\n");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+
+    for (file, kept) in [("a", "a/note.txt"), ("dir/b.txt", "dir")] {
+        let out = h
+            .run_confirmed(id, discard(&[file]), &[DangerKind::DiscardChanges])
+            .await;
+        assert_eq!(out.status, OpStatus::Failed, "{out:?}");
+        assert!(out.message.starts_with("Nothing was discarded"), "{out:?}");
+        assert!(repo.path().join(kept).is_file(), "{kept} is gone");
+    }
+    assert_eq!(read(&repo, "a/note.txt"), "not committed\n");
+    assert_eq!(read(&repo, "dir"), "not committed either\n");
+
+    // Chosen with what is in its way, all of it is set aside and comes back.
+    let out = h
+        .run_confirmed(
+            id,
+            discard(&["a", "a/note.txt"]),
+            &[DangerKind::DiscardChanges],
+        )
+        .await;
+    assert_eq!(out.status, OpStatus::Done, "{out:?}");
+    assert_eq!(read(&repo, "a"), "a file\n");
+    let back = h.run(id, undo(&out)).await;
+    assert_eq!(back.status, OpStatus::Done, "{back:?}");
+    assert_eq!(read(&repo, "a/note.txt"), "not committed\n");
+}
+
+#[tokio::test]
+async fn discard_works_where_git_has_not_been_told_who_the_user_is() {
+    let repo = TestRepo::new();
+    change(&repo, "a.txt", "one\n", "first");
+    repo.git(&["config", "--unset", "user.name"]);
+    repo.git(&["config", "--unset", "user.email"]);
+    repo.git(&["config", "user.useConfigOnly", "true"]);
+    repo.write("a.txt", "two\n");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let out = h
+        .run_confirmed(id, discard(&["a.txt"]), &[DangerKind::DiscardChanges])
+        .await;
+    assert_eq!(out.status, OpStatus::Done, "{out:?}");
+    assert_eq!(read(&repo, "a.txt"), "one\n");
+    let back = h.run(id, undo(&out)).await;
+    assert_eq!(back.status, OpStatus::Done, "{back:?}");
+    assert_eq!(read(&repo, "a.txt"), "two\n");
+}
+
+#[tokio::test]
+async fn discarded_changes_that_come_back_with_conflicts_say_so() {
+    let repo = TestRepo::new();
+    change(&repo, "a.txt", "one\n", "first");
+    repo.write("a.txt", "mine\n");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let out = h
+        .run_confirmed(id, discard(&["a.txt"]), &[DangerKind::DiscardChanges])
+        .await;
+    assert_eq!(out.status, OpStatus::Done, "{out:?}");
+    // The same line is committed otherwise since.
+    change(&repo, "a.txt", "theirs\n", "second");
+    let back = h.run(id, undo(&out)).await;
+    assert_eq!(back.status, OpStatus::Failed, "{back:?}");
+    assert!(
+        back.message
+            .starts_with("The changes came back with conflicts"),
+        "{back:?}"
+    );
+    assert!(read(&repo, "a.txt").contains("<<<<<<<"));
 }

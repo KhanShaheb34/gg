@@ -171,14 +171,27 @@ pub(crate) async fn delete_branch(ctx: &OpCtx<'_>, dangers: &[Danger], name: &st
         .await?;
     let upstream = Some(follows.text().trim().to_owned())
         .filter(|u| follows.code == 0 && !u.is_empty() && !u.starts_with('-'));
-    let step = run(
-        ctx,
-        &["branch", flag, "--", name],
-        format!("Deleted branch {}", notice::name(name)),
-    )
-    .await?;
-    Ok(match (step, hash) {
-        (Step::Done(message), Some(hash)) => Step::DoneWith {
+    let args = ["branch", flag, "--", name];
+    let out = ctx.git(&args).await?;
+    if out.code != 0 {
+        return Ok(explain(&args, &out));
+    }
+    let message = format!("Deleted branch {}", notice::name(name));
+    // git says where the branch was when it deleted it ("(was 1a2b3c4)"): had it moved since
+    // it was read here, that is the commit to offer it back at.
+    let was = deleted_at(&out.text());
+    let hash = match (hash, was) {
+        (Some(hash), Some(was)) if !hash.starts_with(&was) => {
+            let rev = format!("{was}^{{commit}}");
+            let at = ctx
+                .read(&["rev-parse", "--verify", "--quiet", rev.as_str()])
+                .await?;
+            (at.code == 0).then(|| at.text().trim().to_owned())
+        }
+        (hash, _) => hash,
+    };
+    Ok(match hash {
+        Some(hash) => Step::DoneWith {
             message,
             detail: None,
             hints: vec![OpHint::Undo {
@@ -189,8 +202,16 @@ pub(crate) async fn delete_branch(ctx: &OpCtx<'_>, dangers: &[Danger], name: &st
                 },
             }],
         },
-        (step, _) => step,
+        None => Step::Done(message),
     })
+}
+
+/// The abbreviated commit `git branch -d` says the branch was at ("Deleted branch x (was
+/// 1a2b3c4)."; git runs with `LC_ALL=C`).
+fn deleted_at(stdout: &str) -> Option<String> {
+    let (_, rest) = stdout.rsplit_once("(was ")?;
+    let was = rest.split(')').next()?.trim();
+    (was.len() >= 4 && was.bytes().all(|b| b.is_ascii_hexdigit())).then(|| was.to_owned())
 }
 
 /// What git is stopped in, in the operation's worktree, if anything (see
@@ -742,7 +763,7 @@ pub(crate) async fn delete_tag(ctx: &OpCtx<'_>, name: &str) -> Result<Step> {
 
 #[cfg(test)]
 mod tests {
-    use super::{autostash_conflicted, refused_as_taken};
+    use super::{autostash_conflicted, deleted_at, refused_as_taken};
 
     #[test]
     fn a_taken_branch_name_is_recognised_in_gits_words() {
@@ -767,5 +788,19 @@ mod tests {
         assert!(!autostash_conflicted(
             "Applied autostash.\nSuccessfully rebased."
         ));
+    }
+
+    #[test]
+    fn where_a_deleted_branch_was_is_read_from_gits_line() {
+        assert_eq!(
+            deleted_at("Deleted branch topic (was 1a2b3c4).\n").as_deref(),
+            Some("1a2b3c4")
+        );
+        // A branch named like the line's own words.
+        assert_eq!(
+            deleted_at("Deleted branch (was x) (was 0123abcd).\n").as_deref(),
+            Some("0123abcd")
+        );
+        assert_eq!(deleted_at("Deleted branch topic.\n"), None);
     }
 }

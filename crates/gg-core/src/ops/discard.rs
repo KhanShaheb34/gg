@@ -280,6 +280,20 @@ async fn keep(
         Some(branch) => branch,
         None => "(no branch)".to_owned(),
     };
+    // Setting changes aside is not committing: where git has not been told who the user is,
+    // the commit that keeps them is made under a stand-in, as git's own stash does.
+    let mut maker = ctx.runner.clone();
+    for who in ["AUTHOR", "COMMITTER"] {
+        let ident = format!("GIT_{who}_IDENT");
+        if ctx.read(&["var", ident.as_str()]).await?.code != 0 {
+            let (name, email): (&'static str, &'static str) = if who == "AUTHOR" {
+                ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL")
+            } else {
+                ("GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
+            };
+            maker = maker.with_env(name, "gg").with_env(email, "gg@localhost");
+        }
+    }
     let head_tree = format!("{head}^{{tree}}");
     // A stash is a commit of the files on two parents: HEAD, and a commit of the staging
     // area (here HEAD's own files: nothing of the staging area is kept or changed back).
@@ -292,7 +306,7 @@ async fn keep(
         index_message.as_str(),
         head_tree.as_str(),
     ];
-    let index_commit = match must(ctx, &ctx.runner, &args, title).await? {
+    let index_commit = match must(ctx, &maker, &args, title).await? {
         Ok(out) => out.text().trim().to_owned(),
         Err(step) => return Ok(Err(step)),
     };
@@ -307,28 +321,119 @@ async fn keep(
         kept_message.as_str(),
         tree.as_str(),
     ];
-    Ok(match must(ctx, &ctx.runner, &args, title).await? {
+    Ok(match must(ctx, &maker, &args, title).await? {
         Ok(out) => Ok(out.text().trim().to_owned()),
         Err(step) => Err(step),
     })
 }
 
+/// How putting files back as HEAD has them went.
+enum Cleared {
+    Done,
+    /// Nothing was changed, and why.
+    Blocked(String),
+    /// A step failed, with some of the files perhaps put back already: why (a sentence), and
+    /// git's output.
+    Failed {
+        why: String,
+        detail: String,
+    },
+}
+
+/// Why git's failed step (`args`, `out`) failed, as [`Cleared::Failed`].
+fn git_failed(args: &[&str], out: &GitOutput) -> Cleared {
+    let detail = output(out);
+    let why = recognised(args, &detail)
+        .map(|known| note_of(&known).to_owned())
+        .or_else(|| telling_line(&detail))
+        .unwrap_or_else(|| "git failed.".to_owned());
+    Cleared::Failed { why, detail }
+}
+
+/// Whether the folder `dir` (named `rel` from the worktree, `/` between its parts) holds a
+/// file that is not one of `chosen`.
+fn holds_another(dir: &std::path::Path, rel: &str, chosen: &BTreeSet<&str>) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return true; // unreadable: not known to be only the chosen files
+    };
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let name = entry.file_name();
+        let rel = format!("{rel}/{}", name.to_string_lossy());
+        let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+        if is_dir {
+            if holds_another(&entry.path(), &rel, chosen) {
+                return true;
+            }
+        } else if !chosen.contains(rel.as_str()) {
+            return true;
+        }
+    }
+    false
+}
+
+/// What is in the way of writing `restored` (files HEAD has) again, that writing them would
+/// delete although it was not chosen (`chosen`: the names set aside): a folder where the
+/// file was, with other files in it, or a file where one of its folders was. git's forced
+/// checkout removes either without a word.
+fn in_the_way(ctx: &OpCtx<'_>, restored: &[&str], chosen: &BTreeSet<&str>) -> Option<String> {
+    for name in restored {
+        let full = ctx.cwd.join(name);
+        if std::fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir())
+            && holds_another(&full, name, chosen)
+        {
+            return Some(format!(
+                "{} is a folder now, with files in it that were not chosen: putting the file \
+                 back would delete them. Move them away first.",
+                path(name)
+            ));
+        }
+        let mut above = name.rsplit_once('/').map(|(dir, _)| dir);
+        while let Some(dir) = above {
+            let there = std::fs::symlink_metadata(ctx.cwd.join(dir));
+            if there.is_ok_and(|m| !m.is_dir()) && !chosen.contains(dir) {
+                return Some(format!(
+                    "{} is a file now, where {} needs a folder: putting it back would delete \
+                     that file. Move it away first.",
+                    path(dir),
+                    path(name)
+                ));
+            }
+            above = dir.rsplit_once('/').map(|(dir, _)| dir);
+        }
+    }
+    None
+}
+
 /// Puts the files of `entries` back as HEAD has them, in the working tree and the staging
 /// area, each by its own name: one HEAD has is written again from it, one it does not have
-/// (a new file, a rename's new name) is removed, with the folders that leaves empty. git's
-/// output when a step fails.
-async fn clear(ctx: &OpCtx<'_>, entries: &[FileEntry]) -> Result<Option<(Vec<String>, GitOutput)>> {
+/// (a new file, a rename's new name) is removed, with the folders that leaves empty.
+async fn clear(ctx: &OpCtx<'_>, entries: &[FileEntry]) -> Result<Cleared> {
     let names = names(entries);
     let committed = in_head(ctx, &names).await?;
     let has: BTreeSet<&str> = committed.iter().map(|(_, _, path)| path.as_str()).collect();
     let gone: Vec<&str> = names.iter().copied().filter(|n| !has.contains(n)).collect();
-    if let Some(failed) = update_index(ctx, &ctx.runner, &["--force-remove"], &gone).await? {
-        return Ok(Some(failed));
+    let restored: Vec<&str> = committed.iter().map(|(_, _, path)| path.as_str()).collect();
+    let chosen: BTreeSet<&str> = names.iter().copied().collect();
+    if let Some(why) = in_the_way(ctx, &restored, &chosen) {
+        return Ok(Cleared::Blocked(why));
+    }
+    if let Some((args, out)) = update_index(ctx, &ctx.runner, &["--force-remove"], &gone).await? {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        return Ok(git_failed(&args, &out));
     }
     for name in &gone {
         let file = ctx.cwd.join(name);
-        if std::fs::symlink_metadata(&file).is_ok_and(|m| !m.is_dir()) {
-            let _ = std::fs::remove_file(&file);
+        if std::fs::symlink_metadata(&file).is_ok_and(|m| !m.is_dir())
+            && let Err(e) = std::fs::remove_file(&file)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Ok(Cleared::Failed {
+                why: format!("{} could not be deleted ({e}).", path(name)),
+                detail: String::new(),
+            });
         }
         // The folders it was alone in go too (a folder with anything left stays).
         let mut folder = file.parent();
@@ -348,19 +453,40 @@ async fn clear(ctx: &OpCtx<'_>, entries: &[FileEntry]) -> Result<Option<(Vec<Str
         }
         let out = ctx.git(&args).await?;
         if out.code != 0 {
-            return Ok(Some((args.iter().map(|a| (*a).to_owned()).collect(), out)));
+            return Ok(git_failed(&args, &out));
         }
     }
-    let restored: Vec<&str> = committed.iter().map(|(_, _, path)| path.as_str()).collect();
     for chunk in path_chunks(&restored) {
         let mut args = vec!["checkout-index", "--force", "--"];
         args.extend_from_slice(chunk);
         let out = ctx.git(&args).await?;
         if out.code != 0 {
-            return Ok(Some((args.iter().map(|a| (*a).to_owned()).collect(), out)));
+            return Ok(git_failed(&args, &out));
         }
     }
-    Ok(None)
+    Ok(Cleared::Done)
+}
+
+/// Puts the commit `kept` (see [`keep`]) in the stash list as "On <branch>: `message`".
+/// Whether it is there now; an error of running git is a no.
+pub(crate) async fn store(ctx: &OpCtx<'_>, kept: &str, message: &str) -> bool {
+    let on = branch_or_none(ctx)
+        .await
+        .unwrap_or_else(|_| "(no branch)".to_owned());
+    let saved = format!("--message=On {on}: {message}");
+    ctx.git(&["stash", "store", saved.as_str(), kept])
+        .await
+        .is_ok_and(|out| out.code == 0)
+}
+
+/// Where the changes kept in commit `kept` are, said when it could not be put in the stash
+/// list: with its name they are not lost.
+pub(crate) fn kept_in(kept: &str) -> String {
+    format!(
+        "Their changes are in commit {}: git stash apply {} puts them back.",
+        crate::notice::name(crate::ops::local::short(kept)),
+        crate::ops::local::short(kept)
+    )
 }
 
 /// Sets the changed files among `paths` aside: their changes are kept in a commit (see
@@ -388,35 +514,42 @@ pub(crate) async fn set_aside(
     if same.code == 0 {
         return Ok(Ok(None));
     }
-    if let Some((args, out)) = clear(ctx, &entries).await? {
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let detail = output(&out);
-        let why = recognised(&args, &detail)
-            .map(|known| note_of(&known).to_owned())
-            .or_else(|| telling_line(&detail))
-            .unwrap_or_else(|| "git failed.".to_owned());
-        let saved = format!("--message=On {}: {message}", branch_or_none(ctx).await?);
-        let stored = ctx
-            .git(&["stash", "store", saved.as_str(), kept.as_str()])
-            .await?;
-        let note = if stored.code == 0 {
-            format!(
-                "{} Some of the files may be back as the last commit has them; all their                  changes are kept as the newest stash.",
-                crate::notice::as_sentence(&why)
-            )
-        } else {
-            crate::notice::as_sentence(&why)
-        };
-        return Ok(Err(Step::Failed {
-            message: said("The files could not all be put back", note),
-            detail,
+    // From here on the files may be gone from the working tree: whatever fails, even git not
+    // running at all, what was kept is said (as a stash, or by its commit).
+    let cleared = match clear(ctx, &entries).await {
+        Ok(cleared) => cleared,
+        Err(e) => Cleared::Failed {
+            why: e.message,
+            detail: e.detail.unwrap_or_default(),
+        },
+    };
+    match cleared {
+        Cleared::Done => Ok(Ok(Some(SetAside {
+            kept,
+            count: entries.len(),
+        }))),
+        Cleared::Blocked(why) => Ok(Err(Step::Failed {
+            message: said(title, why),
+            detail: String::new(),
             hints: Vec::new(),
-        }));
+        })),
+        Cleared::Failed { why, detail } => {
+            let note = if store(ctx, &kept, message).await {
+                format!(
+                    "{} Some of the files may be back as the last commit has them; all their \
+                     changes are kept as the newest stash.",
+                    crate::notice::as_sentence(&why)
+                )
+            } else {
+                format!("{} {}", crate::notice::as_sentence(&why), kept_in(&kept))
+            };
+            Ok(Err(Step::Failed {
+                message: said("The files could not all be put back", note),
+                detail,
+                hints: Vec::new(),
+            }))
+        }
     }
-    Ok(Ok(Some(SetAside {
-        kept,
-        count: entries.len(),
-    })))
 }
 
 /// The branch checked out, as git names it in a stash's message.

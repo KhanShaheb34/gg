@@ -1445,7 +1445,7 @@ impl RepoManager {
             tokio::time::sleep(delay).await;
         }
         // Where HEAD is before an operation that may move it and has an Undo for that.
-        let before = if history::undo_of_move(&request, "", "").is_some() {
+        let before = if history::undo_of_move(&request, "", "", None).is_some() {
             local::head_commit(&ctx).await?
         } else {
             None
@@ -1547,12 +1547,15 @@ impl RepoManager {
         let now_branch = local::current_branch(ctx).await.ok().flatten();
         let now = local::head_commit(ctx).await.ok().flatten();
         let stopped = local::stopped_kind(ctx).await.is_some();
-        let Some(after) =
-            now.filter(|now| now != before && now_branch.as_deref() == head && !stopped)
+        // A pull of a branch that is not checked out moves that branch, not this one.
+        let elsewhere =
+            matches!(request, OpRequest::Pull { branch, .. } if head != Some(branch.as_str()));
+        let Some(after) = now
+            .filter(|now| now != before && now_branch.as_deref() == head && !stopped && !elsewhere)
         else {
             return again(message, detail, hints);
         };
-        if let Some(undo) = history::undo_of_move(request, before, &after) {
+        if let Some(undo) = history::undo_of_move(request, before, &after, head) {
             hints.push(OpHint::Undo { undo });
         }
         again(message, detail, hints)

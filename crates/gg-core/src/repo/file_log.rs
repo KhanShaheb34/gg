@@ -221,13 +221,11 @@ fn parse_history(text: &str) -> Vec<FileCommit> {
             // What follows the format: NUL, a newline, then the file's entry, NUL between
             // its parts (a rename or copy: the letter and score, the old name, the new one).
             let rest = fields.next().unwrap_or("");
-            let mut parts = rest
-                .split('\0')
-                .map(|p| p.trim_start_matches('\n'))
-                .filter(|p| !p.is_empty());
+            // Only the entry's letter has the newline before it: a name is taken as it is.
+            let mut parts = rest.split('\0').skip_while(|p| p.trim().is_empty());
             let (status, path, old_path) = match parts.next() {
                 Some(letter) => {
-                    let status = status_of(letter);
+                    let status = status_of(letter.trim_start_matches('\n'));
                     let first = parts.next().unwrap_or("").to_owned();
                     if matches!(status, EntryStatus::R | EntryStatus::C) {
                         let new = parts.next().unwrap_or("").to_owned();
@@ -282,7 +280,8 @@ async fn blame(
         // The file on the disk is read: no filter of the repository's runs for it.
         args = crate::ai::context::no_filters(runner, cwd).await?;
     }
-    args.extend(["blame", "--porcelain", "--no-progress"].map(str::to_owned));
+    // No conversion program of the user's configuration runs on the file (as for a diff).
+    args.extend(["blame", "--porcelain", "--no-progress", "--no-textconv"].map(str::to_owned));
     if let Some(commit) = commit {
         args.push(commit.to_owned());
     }

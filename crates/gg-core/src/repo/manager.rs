@@ -2649,7 +2649,9 @@ impl RepoManager {
             )
             .await?;
         if out.code != 0 {
-            if out.stderr.contains("dubious ownership") {
+            // "unsafe repository" is how git said it before 2.37.
+            if out.stderr.contains("dubious ownership") || out.stderr.contains("unsafe repository")
+            {
                 return Err(not_owned().with_detail(out.stderr));
             }
             // `--show-toplevel` fails in a bare repository; ask about bareness alone.

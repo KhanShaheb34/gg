@@ -615,7 +615,8 @@ mod tests {
     }
 
     /// Cancel ends a streamed git at once, also one that has written nothing yet (here,
-    /// blocked reading a FIFO no one writes to).
+    /// blocked opening a FIFO no one writes to, as its configuration file: every git opens
+    /// that without looking at what it is first).
     #[cfg(unix)]
     #[tokio::test]
     async fn cancel_ends_a_streamed_git_that_has_written_nothing() {
@@ -633,7 +634,7 @@ mod tests {
             .unwrap()
             .for_op(1, stop.clone());
         let fifo_arg = fifo.to_string_lossy().into_owned();
-        let args = ["diff", "--no-index", "--", "/dev/null", fifo_arg.as_str()];
+        let args = ["config", "--file", fifo_arg.as_str(), "--list"];
         let read = read_capped(&runner, dir.path(), &args, READ_CAP);
         let stopper = async {
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;

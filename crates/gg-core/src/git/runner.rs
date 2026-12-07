@@ -115,7 +115,7 @@ fn config_quoted(text: &str) -> String {
 /// config ones (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`: a user's own `-c` settings,
 /// kept on purpose), and the others of that kind. `GIT_INTERNAL_*` go too (see
 /// [`child_command`]).
-const INHERITED_REPO_VARS: [&str; 18] = [
+const INHERITED_REPO_VARS: [&str; 19] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_IMPLICIT_WORK_TREE",
@@ -127,6 +127,8 @@ const INHERITED_REPO_VARS: [&str; 18] = [
     "GIT_NO_REPLACE_OBJECTS",
     "GIT_REPLACE_REF_BASE",
     "GIT_PREFIX",
+    // Local to a repository until git 2.40, which stopped using it.
+    "GIT_INTERNAL_SUPER_PREFIX",
     "GIT_SHALLOW_FILE",
     "GIT_CONFIG",
     "GIT_NAMESPACE",

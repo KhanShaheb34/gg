@@ -3,7 +3,7 @@
 // text is selected or a field has the focus.
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, openFolder, test } from "./fixtures";
+import { CLIPBOARD, expect, openFolder, test } from "./fixtures";
 
 const toasts = (page: Page) => page.locator("[data-notices] .toast");
 const grid = (page: Page) => page.getByRole("grid", { name: "Commits" });
@@ -33,7 +33,7 @@ test("the same notice again is one, counted; at most three show, the newest", as
 
 test("⌘C with a commit selected copies its hash, said beside it; not while text is selected or in a field", async ({ gg, context }) => {
   const { page } = gg;
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await context.grantPermissions(CLIPBOARD);
   await page.goto("/");
   const dir = gg.repoPath("small");
   page.once("dialog", (d) => d.accept(dir));

@@ -3,7 +3,7 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { BIG_COMMITS, bigSubject, closeButton, expect, openFolder, STATUS_BAR_H, test, viewOption } from "./fixtures";
+import { CLIPBOARD, BIG_COMMITS, bigSubject, closeButton, expect, openFolder, STATUS_BAR_H, test, viewOption } from "./fixtures";
 
 test.use({ timezoneId: "UTC" });
 
@@ -329,7 +329,7 @@ test("switching tabs keeps each graph's scroll and selection without fetching ro
 
 test("clicking the short hash copies the full hash", async ({ gg, context }) => {
   const { page } = gg;
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await context.grantPermissions(CLIPBOARD);
   await page.goto("/");
   await open(page, gg.repoPath("small"));
   const hash = gg.git("small", "rev-parse", "HEAD").trim();

@@ -128,7 +128,7 @@ sh scripts/deploy.sh      # publish to gg.shakirul.com; checks the download is p
   underscore…"), and `click.mp3`, `key.mp3` and `chime.mp3` (Sound Effects v3). `finish.mjs`
   places them on the film's cues, tunes the chime to the music's key, and brings the mix to
   −16 LUFS. If the story's length changes much, the music needs making again at the new length.
-- `og/og.html`: the social preview, with the home page's headline and its 2× graph screenshot,
+- `og/og.html`: the social preview, with the home page's headline and the 2× capture of the graph,
   drawn at twice its size and scaled to 1200×630. Change its words when the hero's change.
 - `node site/scripts/preview.mjs [url]` (site served) screenshots the page at device scale 1
   and 2, 1920 to 375 px wide, both themes, into `.preview/` (git-ignored); prints overflow,

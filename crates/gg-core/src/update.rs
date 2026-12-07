@@ -37,9 +37,6 @@ use crate::{EventSink, lock_ignoring_poison};
 /// The event every change of [`UpdateStatus`] is sent as.
 pub const EVENT: &str = "update-changed";
 
-/// Where gg's downloads are, for a copy that cannot update itself.
-pub const DOWNLOAD_PAGE: &str = crate::launch::HOME_PAGE;
-
 /// A boxed future, as the backend's methods return them.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 

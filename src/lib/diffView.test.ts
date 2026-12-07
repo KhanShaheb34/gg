@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  afterGone,
   changedPart,
   columns,
   copiedText,
@@ -185,13 +184,6 @@ describe("words", () => {
     expect(trailingSpaceAt("x\t")).toBe(1);
     expect(trailingSpaceAt("x")).toBe(1);
     expect(trailingSpaceAt("   ")).toBe(0);
-  });
-
-  it("finds the file in the place of one that went", () => {
-    const files = [{ path: "a" }, { path: "c" }];
-    expect(afterGone(files, 1)).toEqual({ path: "c" });
-    expect(afterGone(files, 5)).toEqual({ path: "c" });
-    expect(afterGone([], 0)).toBeNull();
   });
 });
 

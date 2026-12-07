@@ -52,13 +52,6 @@ export function knownFor(known: KnownRepo[], host: string, owner: string, name: 
   return known.find((k) => same(k) && k.repoId !== null) ?? known.find(same) ?? null;
 }
 
-/** `folder` inside `parent`, with the parent's own separator. */
-export function joinPath(parent: string, folder: string): string {
-  const sep = parent.includes("\\") && !parent.includes("/") ? "\\" : "/";
-  const base = parent.replace(/[\\/]+$/, "");
-  return `${base === "" ? "" : base}${sep}${folder}`;
-}
-
 /** `typed` with a leading `~` read as the home folder `home` (as the folder fields show it). */
 export function expandHome(typed: string, home: string | null): string {
   const t = typed.trim();

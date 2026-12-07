@@ -37,7 +37,6 @@ crop() {
   done
 }
 
-crop graph graph-branchy 1280 800 0 0
 crop graph-narrow graph-branchy 600 640 0 0
 crop search small-search 900 378 0 0 # stops above the details' parent and author lines (an email address)
 crop menu menu-branch 560 370 0 80

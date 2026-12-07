@@ -14,7 +14,7 @@ import { api } from "../ipc";
 import { inboxKey, layoutOf, shownPrs, type Toggle, type Unfolded } from "../inbox";
 import { prRepoOf } from "../prDetails";
 import type { InboxGroupBy, InboxPr, InboxRepoMatch, PrFiles, PrInbox, PullRequest } from "../types";
-import { activate, app, reportError, toast } from "./app.svelte";
+import { activate, app, reportError } from "./app.svelte";
 import { openWebPage } from "./editor";
 import { loadDetailsWith } from "./prDetails.svelte";
 import type { PrTarget } from "./prCompose.svelte";
@@ -459,14 +459,4 @@ export async function checkOutInRepo(match: InboxRepoMatch, plan: Checkout): Pro
 /** Opens `url` (a pull request's page) in the browser, saying why not when it cannot. */
 export function openInBrowser(url: string): void {
   void openWebPage("url", url);
-}
-
-/** Reports a failure of the page's own (the core could not be asked). */
-export function inboxFailed(e: unknown, what: string): void {
-  reportError(e, what);
-}
-
-/** Says `message` as a quiet notice. */
-export function inboxSays(message: string, note?: string): void {
-  toast("info", message, note);
 }

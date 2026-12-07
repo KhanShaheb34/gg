@@ -29,11 +29,8 @@
   --accent: #0a7c6c;
   --accent-hover: #086b5d;
   --accent-ink: #ffffff;
-  --focus: rgba(10, 124, 108, 0.55);
-  --warn: #a35f00;
   --lane-0: #2563eb;
   --lane-1: #c2410c;
-  --lane-5: #a16207;
   --term-bg: #17181c;
   --term-ink: #e7e8ec;
   --term-muted: #878b99;
@@ -53,11 +50,8 @@
     --accent: #3ccbb4;
     --accent-hover: #5ad8c3;
     --accent-ink: #062521;
-    --focus: rgba(60, 203, 180, 0.6);
-    --warn: #f0b232;
     --lane-0: #6b9bff;
     --lane-1: #fb8a4e;
-    --lane-5: #e8b23a;
     --term-bg: #111215;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 24px 60px -16px rgba(0, 0, 0, 0.7);
   }
@@ -75,11 +69,8 @@
   --accent: #3ccbb4;
   --accent-hover: #5ad8c3;
   --accent-ink: #062521;
-  --focus: rgba(60, 203, 180, 0.6);
-  --warn: #f0b232;
   --lane-0: #6b9bff;
   --lane-1: #fb8a4e;
-  --lane-5: #e8b23a;
   --term-bg: #111215;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 24px 60px -16px rgba(0, 0, 0, 0.7);
 }
@@ -617,17 +608,6 @@ kbd {
   box-shadow: var(--shadow);
 }
 
-/* The text column's width, up to the screenshot's own 1280 px (and its border), where it is
-   drawn 1:1; it never sticks out of the column. */
-.shot-hero {
-  max-width: 1282px;
-  margin-top: 56px;
-}
-
-.shot-hero img {
-  width: calc(100% - 2px);
-}
-
 /* The demo video, in the hero screenshot's place: the same frame, held at 16:10 before
    anything loads. The poster picture sits under the video and shows until it has a frame. */
 .demo {
@@ -1103,87 +1083,6 @@ h3 {
   font-size: 14.5px;
 }
 
-/* ---- Coming next: a branch off the lane, not merged yet --------------------------------- */
-
-.next {
-  padding-bottom: 24px;
-}
-
-.branch {
-  position: relative;
-  margin-top: 28px;
-  padding-top: 28px;
-}
-
-/* From the lane to the branch's own lane, beside it. */
-.fork {
-  position: absolute;
-  left: calc(var(--rail) - var(--gutter) - 1px);
-  top: 0;
-  width: 26px;
-  height: 32px;
-  overflow: visible;
-}
-
-.fork path {
-  fill: none;
-  stroke: var(--lane-1);
-  stroke-width: 2px;
-  stroke-dasharray: 4 4;
-  vector-effect: non-scaling-stroke;
-}
-
-.next-list {
-  --branch: calc(var(--rail) - var(--gutter) + 24px);
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
-  max-width: 980px;
-  margin: 0;
-  padding: 4px 0 0;
-  list-style: none;
-}
-
-.next-list::before {
-  content: "";
-  position: absolute;
-  left: calc(var(--branch) - 1px);
-  top: 0;
-  bottom: 20px;
-  border-left: 2px dashed var(--lane-1);
-}
-
-.next-list li {
-  position: relative;
-  padding: 14px 16px;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius);
-  color: var(--muted);
-  font-size: 15px;
-}
-
-.next-list b {
-  display: block;
-  margin-bottom: 2px;
-  color: var(--ink);
-  font-weight: 650;
-  font-size: 16px;
-}
-
-/* The branch's tip: a commit not made yet. */
-.next-list::after {
-  content: "";
-  position: absolute;
-  left: calc(var(--branch) - 6px);
-  bottom: 10px;
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--lane-1);
-  border-radius: 50%;
-  background: var(--paper);
-}
-
 /* ---- Footer: the root commit ------------------------------------------------------------ */
 
 .foot {
@@ -1434,7 +1333,6 @@ h3 {
     line-height: 1.4;
   }
 
-  .shot-hero,
   .demo {
     margin-top: 36px;
   }
@@ -1473,11 +1371,6 @@ h3 {
     padding: 14px 16px;
   }
 
-  .next-list {
-    --branch: calc(var(--rail) - var(--gutter) + 14px);
-    padding-left: 12px;
-  }
-
   .release {
     --node-y: 62px;
     padding-top: 48px;
@@ -1485,10 +1378,6 @@ h3 {
 
   .release .release-lede {
     font-size: 17.5px;
-  }
-
-  .fork {
-    width: 15px;
   }
 }
 

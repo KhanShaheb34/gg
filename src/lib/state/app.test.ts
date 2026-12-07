@@ -194,6 +194,15 @@ describe("closeTab", () => {
     expect(s.app.activeRepoId).toBe(3);
   });
 
+  it("forgets a closed tab's diff view, and keeps the others'", async () => {
+    const { diffOf } = await import("./diff.svelte");
+    const closed = diffOf(2);
+    const kept = diffOf(3);
+    await s.closeTab(2);
+    expect(diffOf(2)).not.toBe(closed);
+    expect(diffOf(3)).toBe(kept);
+  });
+
   it("keeps a tab whose repository is busy, and says why plainly", async () => {
     const busy = "An operation is running in b: close it once it has finished.";
     vi.mocked(ipc.api.closeRepo).mockRejectedValueOnce(coreError("busy", busy));

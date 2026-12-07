@@ -84,8 +84,8 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
 - Opening a folder of another worktree of a repository already open shows that
   repository's tab with that worktree made active (if an action is running there, a notice
   says the tab still works where it was).
-- Git 2.29 or newer is needed. With an older one the app says so once, when it starts, and
-  skips the background fetch; some actions fail until git is updated.
+- Git 2.36 or newer is needed. With an older one the app says so once, when it starts:
+  repositories do not open until git is updated.
 - git is looked up on your login shell's `PATH` (read when the app starts), falling back
   to the app's own `PATH`, so a git your shell finds is the one used even when the app is
   started from the Finder.

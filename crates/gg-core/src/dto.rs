@@ -2244,7 +2244,7 @@ pub struct AppState {
     /// The file settings are kept in (`state.json` in the config folder; it may not exist
     /// until something is saved).
     pub settings_file: String,
-    /// Why the git found is too old for the app (older than 2.29), said once; `None` when it
+    /// Why the git found is too old for the app (older than 2.36), said once; `None` when it
     /// is new enough or could not be read.
     pub git_problem: Option<String>,
     /// The `gg` terminal command.

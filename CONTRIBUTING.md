@@ -8,7 +8,7 @@ before you spend time on it.
 
 You need [rustup](https://rustup.rs) (it installs the Rust release pinned in
 `rust-toolchain.toml` by itself), [Node.js](https://nodejs.org) 24, [pnpm](https://pnpm.io)
-10, git 2.29 or later, and the platform's build tools: Xcode's command line tools on macOS,
+10, git 2.36 or later, and the platform's build tools: Xcode's command line tools on macOS,
 Tauri's system libraries on Linux, the C++ build tools and WebView2 on Windows (the README's
 "Build from source" lists them).
 

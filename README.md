@@ -431,7 +431,7 @@ On Windows and Linux, Ctrl stands for ⌘. Press **?** in the app for the full l
 ## Requirements
 
 - macOS 12 or later. (Windows and Linux builds exist; see [Install](#windows-and-linux).)
-- git 2.29 or later. With an older git, gg says so once and skips the background fetch.
+- git 2.36 or later. With an older git, gg says so once: repositories do not open with it.
 - Optional: the GitHub CLI `gh`, signed in, for pull requests and for creating a repository on
   GitHub.
 - Optional: Claude Code or Codex, signed in, for Generate with AI.

@@ -368,3 +368,37 @@ test("Settings → Cloning: the default location, chosen, kept across a relaunch
   await expect(page.getByTestId("settings-clone-dir")).toHaveValue(`~/${DEFAULT}`);
   await expect(page.getByTestId("settings-clone-dir-note")).toHaveText(`The default: ${DEFAULT} in your home folder.`);
 });
+
+test("Enter clones even while the folder is still being checked again", async ({ gg }) => {
+  const { page } = gg;
+  remote(gg, "hub", "dog");
+  gg.gh.reply("gql-repos", 0, reposAnswer(REPOS));
+  // The folder's checks, counted as they are answered; they answer late once `late` is set.
+  let answered = 0;
+  let late = false;
+  await page.route("**/invoke", async (route) => {
+    if (route.request().postDataJSON()?.cmd !== "clone_dest") return route.continue();
+    if (late) await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+    answered++;
+  });
+  await openDialog(page);
+  const filter = dialog(page).getByTestId("clone-filter");
+  await filter.fill("dog");
+  await expect(dialog(page).getByTestId("clone-folder")).toHaveValue("dog");
+  // dog's check is in: wait for its answer, then well past the 80 ms the dialog waits before asking.
+  await page.waitForTimeout(400);
+  await expect.poll(() => answered).toBeGreaterThan(0);
+  const before = answered;
+  await page.waitForTimeout(200);
+  expect(answered).toBe(before);
+  late = true;
+  // No repository, so no folder; then the same one again, and Enter before its check is back.
+  await filter.fill("zebra");
+  await expect(dialog(page).getByTestId("clone-folder")).toHaveValue("");
+  await filter.fill("dog");
+  await expect(dialog(page).getByTestId("clone-folder")).toHaveValue("dog");
+  await filter.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "dog", exact: true })).toHaveAttribute("aria-selected", "true");
+});

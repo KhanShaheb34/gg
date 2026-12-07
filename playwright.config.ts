@@ -16,7 +16,8 @@ export default defineConfig({
   // Each test runs its own gg-devserver and git; keep the load on the machine modest.
   workers: 2,
   reporter: process.env.CI ? "github" : "list",
-  use: { baseURL },
+  // On CI a failed test keeps its trace (uploaded by the workflow), so a failure can be read afterwards.
+  use: { baseURL, trace: process.env.CI ? "retain-on-failure" : "off" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
     command: port === 1420 ? "pnpm dev" : `pnpm dev --port ${port}`,

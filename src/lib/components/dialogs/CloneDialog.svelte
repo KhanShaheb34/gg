@@ -130,7 +130,9 @@
     const asked = ++destAsked;
     clearTimeout(destTimer);
     if (p === "" || f === "") {
+      // No answer is kept for a folder no longer shown: the same name typed again is asked again.
       dest = null;
+      destFor = "";
       return;
     }
     destTimer = setTimeout(() => {
@@ -197,7 +199,7 @@
 
   /** Asks the core about the folder now, unless its answer for it is in; whether it can be cloned into. */
   async function destOk(): Promise<boolean> {
-    if (destFor !== destNow) {
+    if (destFor !== destNow || dest === null) {
       const [p, f] = [parent.trim(), folder.trim()];
       const asked = ++destAsked;
       clearTimeout(destTimer);

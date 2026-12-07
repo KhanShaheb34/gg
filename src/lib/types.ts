@@ -792,7 +792,7 @@ export type OpHint =
  * goes back in the list. `discard`: discarded changes, kept in commit `kept`, are put back.
  */
 export type Undo =
-  | { what: "head"; before: string; after: string; how: "soft" | "mixed" | "keep" }
+  | { what: "head"; before: string; after: string; how: "soft" | "mixed" | "keep"; branch: string | null }
   | { what: "branch"; name: string; hash: string; upstream: string | null }
   | { what: "stash"; hash: string; message: string }
   | { what: "discard"; kept: string };

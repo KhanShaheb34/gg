@@ -107,6 +107,8 @@
   let amend = $state(false);
   /** The last commit's message as put in the field when Amend was ticked (null: none was). */
   let amendMessage: string | null = null;
+  /** The last commit's message is being read for the tick: no amend until it is in the field. */
+  let amendReading = $state(false);
   /** What the field held before that. */
   let beforeAmend = "";
   let switching = $state(false);
@@ -298,8 +300,9 @@
     if (!kept.loaded) return;
     const text = message;
     // git's merge message as offered, and the last commit's as offered for an amend, are not
-    // the user's drafts.
-    keepDraft(draftKey.commit(path), text === offeredMergeMessage || text === amendMessage ? "" : text);
+    // the user's drafts: under the amend's, what was typed before the tick still is.
+    const draft = text === amendMessage ? beforeAmend : text;
+    keepDraft(draftKey.commit(path), draft === offeredMergeMessage ? "" : draft);
     if (text === "") {
       restored = false;
       restoredFrom.delete(path);
@@ -533,6 +536,7 @@
         return { why: "Conflicted files cannot be committed: resolve them in your editor, then stage them (git add).", said: true };
       if (chosen.length === 0) return { why: "Tick the files to commit.", said: true };
     }
+    if (amending && amendReading) return { why: "Reading the last commit's message…", said: false };
     if (message.trim() === "") return { why: writing !== null ? "Writing the message…" : "Write a commit message.", said: true };
     return null;
   });
@@ -595,6 +599,7 @@
     amend = on;
     const n = ++amendAsked;
     if (!on) {
+      amendReading = false;
       if (amendMessage !== null && message === amendMessage) message = beforeAmend;
       amendMessage = null;
       return;
@@ -602,6 +607,7 @@
     const hash = snap.head.hash;
     if (hash === null) return;
     beforeAmend = message;
+    amendReading = true;
     try {
       const last = (await api.commitDetails(view.repoId, hash)).message.trimEnd();
       // Still ticked, and the field as it was when it was: the answer is for this tick.
@@ -610,17 +616,22 @@
       message = last;
     } catch {
       // The message stays as typed: the amend then carries it.
+    } finally {
+      if (n === amendAsked) amendReading = false;
     }
   }
-  // The last commit is another one (a commit, a checkout): an amend asked for before is not
-  // carried over to it.
-  let amendHead = untrack(() => snap.head.hash);
+  // The last commit is another one, or the same one on another branch (a commit, a checkout):
+  // an amend asked for before is not carried over to it. While a commit is on its way the
+  // tick stays as sent; it is looked at again once that has ended (made: unticked there;
+  // refused because the branch moved: unticked here).
+  const amendAt = () => `${snap.head.branch ?? ""}\n${snap.head.hash ?? ""}`;
+  let amendHead = untrack(amendAt);
   $effect(() => {
-    const hash = snap.head.hash;
-    if (hash === amendHead) return;
-    amendHead = hash;
+    const at = amendAt();
+    if (at === amendHead || pending !== null) return;
+    amendHead = at;
     untrack(() => {
-      if (amend && pending === null) void setAmend(false);
+      if (amend) void setAmend(false);
     });
   });
 

@@ -29,8 +29,11 @@ const file = (page: Page, p: string) => files(page).locator(`[role="option"][dat
 const message = (page: Page) => page.getByTestId("commit-message");
 const commitButton = (page: Page) => page.getByTestId("commit-button");
 const amend = (page: Page) => page.getByTestId("commit-amend");
-/** A red button takes no click just after its dialog opens (see Dialog): wait that out. */
-const armed = (page: Page) => page.waitForTimeout(450);
+/** A red button takes no click just after its dialog opens (see Dialog): wait that out, from when it shows. */
+const armed = async (page: Page) => {
+  await expect(confirm(page)).toBeVisible();
+  await page.waitForTimeout(450);
+};
 
 /** Subjects of `main`, newest first. */
 const subjects = (gg: GG, repo = "tools") => gg.git(repo, "log", "--format=%s", "main").trim().split("\n");

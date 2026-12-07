@@ -89,7 +89,9 @@
     }
     close();
     await view.selectRow(index, true, { hash });
-    if (file && view.selectedHash === hash) {
+    // The row was found, so the file's changes in it show even where the selection is still
+    // on its way (the graph reading its rows again).
+    if (file) {
       const shown: DiffFile = { path: file.path, oldPath: file.oldPath, status: file.status };
       openDiff(diffOf(repoId), { kind: "commit", commit: hash, parents: file.parents }, [shown], shown);
     }
@@ -128,19 +130,23 @@
 
   const body = $derived(blame.data?.body ?? null);
   const lines = $derived(body?.kind === "lines" ? body : null);
-  const first = $derived(Math.max(0, Math.floor(scrollTop / LINE_H) - OVERSCAN));
+  /** The first line in view. */
+  const top = $derived(Math.max(0, Math.floor(scrollTop / LINE_H)));
+  const first = $derived(Math.max(0, top - OVERSCAN));
   const last = $derived(lines ? Math.min(lines.lines.length, Math.ceil((scrollTop + viewH) / LINE_H) + OVERSCAN) : 0);
   const drawn = $derived.by(() => {
     if (!lines) return [];
-    const rows: { n: number; text: string; commit: BlameCommit; starts: boolean; alt: boolean }[] = [];
+    const rows: { n: number; text: string; commit: BlameCommit; starts: boolean; says: boolean; alt: boolean }[] = [];
     for (let i = first; i < last; i++) {
       const owner = lines.owners[i];
       rows.push({
         n: i + 1,
         text: lines.lines[i],
         commit: lines.commits[owner],
-        // A run's commit is said on its first line, and on the first line drawn.
         starts: i === 0 || lines.owners[i - 1] !== owner,
+        // A run's commit is said on its first line, and on the first line in view (a long
+        // run scrolled past its start still says whose it is).
+        says: i === 0 || lines.owners[i - 1] !== owner || i === top,
         alt: bands[i] === 1,
       });
     }
@@ -163,6 +169,8 @@
   $effect(() => {
     if (!scroller) return;
     const el = scroller;
+    // Shown again after History was: where it was scrolled to, which the rows drawn go by.
+    el.scrollTop = untrack(() => scrollTop);
     const observer = new ResizeObserver(() => (viewH = el.clientHeight));
     observer.observe(el);
     return () => observer.disconnect();
@@ -293,7 +301,7 @@
           <div class="window" style:transform="translateY({first * LINE_H}px)">
             {#each drawn as row (row.n)}
               <div class="line" class:alt={row.alt} class:starts={row.starts} data-line={row.n}>
-                {#if !row.starts}
+                {#if !row.says}
                   <span class="who"></span>
                 {:else if row.commit.uncommitted}
                   <span class="who uncommitted">Not committed yet</span>

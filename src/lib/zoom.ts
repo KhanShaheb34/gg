@@ -33,6 +33,13 @@ export function storedZoom(): number {
 }
 
 let current = 1;
+/** The change under way: the next waits for it, so each steps from where the last one ended. */
+let last: Promise<unknown> = Promise.resolve();
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const mine = last.then(run, run);
+  last = mine.catch(() => undefined);
+  return mine;
+}
 
 async function apply(factor: number): Promise<boolean> {
   try {
@@ -46,10 +53,12 @@ async function apply(factor: number): Promise<boolean> {
 }
 
 /** Puts the kept size back, when the app starts. */
-export async function restoreZoom(): Promise<void> {
-  if (!isTauri()) return;
-  const kept = storedZoom();
-  if (kept !== 1 && (await apply(kept))) current = kept;
+export function restoreZoom(): Promise<void> {
+  return inTurn(async () => {
+    if (!isTauri()) return;
+    const kept = storedZoom();
+    if (kept !== 1 && (await apply(kept))) current = kept;
+  });
 }
 
 /**
@@ -57,16 +66,29 @@ export async function restoreZoom(): Promise<void> {
  * time. Resolves to the size now, as a percentage, or null when nothing changed (already at
  * that end, or it could not be set).
  */
-export async function changeZoom(delta: 1 | -1 | 0): Promise<number | null> {
-  if (!isTauri()) return null;
-  const next = steppedZoom(current, delta);
-  if (next === current || !(await apply(next))) return null;
-  current = next;
+export function changeZoom(delta: 1 | -1 | 0): Promise<number | null> {
+  return inTurn(async () => {
+    if (!isTauri()) return null;
+    const next = steppedZoom(current, delta);
+    if (next === current) {
+      // Already the designed size, and a size kept that could not be put back at the start:
+      // "the usual size" forgets it.
+      if (delta === 0) keep(1);
+      return null;
+    }
+    if (!(await apply(next))) return null;
+    current = next;
+    keep(next);
+    return Math.round(next * 100);
+  });
+}
+
+/** Keeps `size` for next time (the designed size is kept as nothing). */
+function keep(size: number) {
   try {
-    if (next === 1) localStorage.removeItem(STORAGE_KEY);
-    else localStorage.setItem(STORAGE_KEY, String(next));
+    if (size === 1) localStorage.removeItem(STORAGE_KEY);
+    else localStorage.setItem(STORAGE_KEY, String(size));
   } catch {
     // Not kept: it holds until the app quits.
   }
-  return Math.round(next * 100);
 }

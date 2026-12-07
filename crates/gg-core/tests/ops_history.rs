@@ -764,18 +764,20 @@ async fn discard_says_what_happens_to_one_file_and_takes_names_as_they_are() {
     repo.commit_all("first");
     repo.write("a.txt", "two\n");
     repo.write("b.txt", "two\n");
-    // A name that is a pattern matching the others: only it goes.
-    repo.write("*.txt", "new\n");
+    // A name that is a pattern matching the others: only it goes. (Windows takes no `*` in
+    // a file's name.)
+    let pattern = if cfg!(windows) { "[ab].txt" } else { "*.txt" };
+    repo.write(pattern, "new\n");
     let h = harness().await;
     let id = h.open(repo.path()).await.repo_id;
 
-    let asked = h.run(id, discard(&["*.txt"])).await;
+    let asked = h.run(id, discard(&[pattern])).await;
     assert_eq!(
         asked.dangers[0].message,
-        "\u{201c}*.txt\u{201d} is a new file: discarding it deletes it."
+        format!("\u{201c}{pattern}\u{201d} is a new file: discarding it deletes it.")
     );
     let out = h
-        .run_confirmed(id, discard(&["*.txt"]), &[DangerKind::DiscardChanges])
+        .run_confirmed(id, discard(&[pattern]), &[DangerKind::DiscardChanges])
         .await;
     assert_eq!(out.status, OpStatus::Done, "{out:?}");
     assert_eq!(status(&repo), " M a.txt\n M b.txt");

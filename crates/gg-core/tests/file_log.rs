@@ -257,7 +257,12 @@ async fn a_binary_file_and_an_empty_one_say_what_they_are() {
 #[tokio::test]
 async fn odd_names_are_taken_as_they_are() {
     let repo = TestRepo::new();
-    let name = "dir with space/-x *[a] \u{e9}.txt";
+    // (Windows takes no `*` in a file's name.)
+    let name = if cfg!(windows) {
+        "dir with space/-x [a] \u{e9}.txt"
+    } else {
+        "dir with space/-x *[a] \u{e9}.txt"
+    };
     repo.write(name, "one\n");
     repo.write("dir with space/-x other.txt", "other\n");
     let first = repo.commit_all("Add odd names");

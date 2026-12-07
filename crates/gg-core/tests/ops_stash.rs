@@ -16,6 +16,7 @@ fn save(message: Option<&str>, include_untracked: bool) -> OpRequest {
     OpRequest::StashSave {
         message: message.map(str::to_owned),
         include_untracked,
+        paths: Vec::new(),
         expect_worktree: here_wt(),
     }
 }

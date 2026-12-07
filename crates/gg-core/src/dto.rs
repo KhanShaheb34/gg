@@ -753,6 +753,85 @@ pub struct CommitDetails {
     pub shallow_boundary: bool,
 }
 
+/// Where a file is looked at for its history and blame (`file_history`, `file_blame`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum FileAt {
+    /// In worktree `worktree` (one of the repository's): its history from that worktree's
+    /// HEAD, its blame of the file as it is on the disk.
+    #[serde(rename_all = "camelCase")]
+    Worktree { worktree: std::path::PathBuf },
+    /// In commit `commit` (a full object name): its history from there, its blame as the
+    /// commit has it.
+    #[serde(rename_all = "camelCase")]
+    Commit { commit: String },
+}
+
+/// One commit that changed a file (`file_history`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileCommit {
+    pub hash: String,
+    pub parents: Vec<String>,
+    pub author: String,
+    /// Author time, unix seconds.
+    pub time: i64,
+    pub subject: String,
+    /// The file's name in this commit (it may have had another: history follows renames).
+    pub path: String,
+    /// Its name before, when this commit renamed or copied it.
+    pub old_path: Option<String>,
+    pub status: EntryStatus,
+}
+
+/// What `file_history` gives: the commits that changed the file, newest first. `truncated`:
+/// there are more than are listed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHistory {
+    pub commits: Vec<FileCommit>,
+    pub truncated: bool,
+}
+
+/// A commit a blame's lines are from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlameCommit {
+    /// All zeros for lines not committed yet.
+    pub hash: String,
+    pub uncommitted: bool,
+    pub author: String,
+    /// Author time, unix seconds.
+    pub time: i64,
+    pub subject: String,
+}
+
+/// What a blame holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum BlameBody {
+    /// The file's lines (without their line ends) and, for each, the index in `commits` of
+    /// the commit it is from.
+    Lines {
+        commits: Vec<BlameCommit>,
+        lines: Vec<String>,
+        owners: Vec<u32>,
+    },
+    Binary,
+    /// Past what gg reads for a blame.
+    TooLarge,
+    /// The file is not there (not in that commit, or never committed).
+    Missing,
+}
+
+/// One file's blame (`file_blame`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileBlame {
+    pub path: String,
+    pub body: BlameBody,
+}
+
 /// What `file_diff` compares one file in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -1615,9 +1694,13 @@ pub enum OpRequest {
         remote: String,
         branch: String,
     },
+    /// Stashes the uncommitted changes; with `paths` (relative to the worktree, as
+    /// `worktree_files` lists them; either side of a rename stands for both), only those
+    /// files' changes, an untracked one among them too.
     StashSave {
         message: Option<String>,
         include_untracked: bool,
+        paths: Vec<String>,
         /// The active worktree the UI showed (`activeWorktree`): it runs only there.
         expect_worktree: String,
     },
@@ -1705,13 +1788,66 @@ pub enum OpRequest {
     /// progress, it concludes the merge, and `paths` must then be every changed file.
     /// With `empty`, `paths` must be empty: a commit that changes nothing
     /// (`git commit --allow-empty`), whatever is changed or staged; not while a merge is
-    /// concluded.
+    /// concluded. With `amend`, the commit takes the place of the one HEAD is at (its
+    /// changes and `paths`' together, with `message`; `paths` may then be empty, which
+    /// changes the message alone): not with `push` or `empty`, not while a merge is concluded,
+    /// and only once the `rewrite_pushed` danger is confirmed when a remote has that commit.
     Commit {
         paths: Vec<String>,
         message: String,
         push: bool,
         empty: bool,
+        amend: bool,
         expect_head: HeadInfo,
+        /// The active worktree the UI showed (`activeWorktree`): it runs only there.
+        expect_worktree: String,
+    },
+    /// Gives commit `hash` the message `message`. The commit is one of the branch checked
+    /// out (or of the detached HEAD), with no merge after it: it and the commits after it are
+    /// made again (same changes, authors and dates), and the branch moved to them. Files and
+    /// the staging area are not touched. Asks first (`rewrite_pushed`) when a remote has the
+    /// commit.
+    EditMessage {
+        hash: String,
+        message: String,
+        expect_head: HeadInfo,
+        /// The active worktree the UI showed (`activeWorktree`): it runs only there.
+        expect_worktree: String,
+    },
+    /// Makes commit `hash` and the commit before it one commit, with `message` and the
+    /// earlier one's author and date. Where it applies and what it touches: as
+    /// `edit_message`; neither of the two may be a merge.
+    SquashCommit {
+        hash: String,
+        message: String,
+        expect_head: HeadInfo,
+        /// The active worktree the UI showed (`activeWorktree`): it runs only there.
+        expect_worktree: String,
+    },
+    /// Swaps commit `hash` with the commit after it (`up`) or before it. Where it applies
+    /// and what it touches: as `edit_message`; neither of the two may be a merge, and it is
+    /// refused when the two change the same lines.
+    MoveCommit {
+        hash: String,
+        up: bool,
+        expect_head: HeadInfo,
+        /// The active worktree the UI showed (`activeWorktree`): it runs only there.
+        expect_worktree: String,
+    },
+    /// Discards the uncommitted changes of `paths` (relative to the worktree, as
+    /// `worktree_files` lists them; either side of a rename stands for both): a changed or
+    /// deleted file is as HEAD has it again, a new one is removed. Only once the
+    /// `discard_changes` danger is confirmed. What is discarded is kept in a commit no branch
+    /// has, which the outcome's Undo puts back.
+    Discard {
+        paths: Vec<String>,
+        /// The active worktree the UI showed (`activeWorktree`): it runs only there.
+        expect_worktree: String,
+    },
+    /// Takes back what an operation did, as its outcome's `undo` hint describes it; refused
+    /// when the repository is no longer as that operation left it.
+    Undo {
+        undo: Undo,
         /// The active worktree the UI showed (`activeWorktree`): it runs only there.
         expect_worktree: String,
     },
@@ -1888,6 +2024,21 @@ impl OpRequest {
             | Self::Commit {
                 expect_worktree, ..
             }
+            | Self::EditMessage {
+                expect_worktree, ..
+            }
+            | Self::SquashCommit {
+                expect_worktree, ..
+            }
+            | Self::MoveCommit {
+                expect_worktree, ..
+            }
+            | Self::Discard {
+                expect_worktree, ..
+            }
+            | Self::Undo {
+                expect_worktree, ..
+            }
             | Self::RemoveIndexLock { expect_worktree } => Some(expect_worktree),
             Self::DeleteTag { .. }
             | Self::PushTag { .. }
@@ -1974,6 +2125,21 @@ impl OpRequest {
             | Self::Commit {
                 expect_worktree, ..
             }
+            | Self::EditMessage {
+                expect_worktree, ..
+            }
+            | Self::SquashCommit {
+                expect_worktree, ..
+            }
+            | Self::MoveCommit {
+                expect_worktree, ..
+            }
+            | Self::Discard {
+                expect_worktree, ..
+            }
+            | Self::Undo {
+                expect_worktree, ..
+            }
             | Self::RemoveIndexLock { expect_worktree } => Some(expect_worktree),
             Self::DeleteTag { .. }
             | Self::PushTag { .. }
@@ -2041,6 +2207,12 @@ pub enum DangerKind {
     /// Removing a stale `index.lock`: another git or an editor may still be using the
     /// repository. Red; its token is the file as seen (path, modification time, size).
     RemoveIndexLock,
+    /// Changing a commit a remote has already (amend, edit message, squash, move): the
+    /// branch then needs a force push, and whoever has the commit has to catch up. Red; its
+    /// token is the commit HEAD is at and the remote branch that has the commit.
+    RewritePushed,
+    /// Discarding files' uncommitted changes. Red; its token is the files as seen.
+    DiscardChanges,
 }
 
 /// What would be lost, said plainly, for the confirmation.
@@ -2116,6 +2288,55 @@ pub enum OpHint {
         path: String,
         worktree: String,
     },
+    /// Take back what the operation did (`OpRequest::Undo` with `undo`).
+    Undo {
+        undo: Undo,
+    },
+}
+
+/// What taking an operation back does. Each is refused, running nothing, when the
+/// repository is no longer as the operation left it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "what",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Undo {
+    /// Puts the branch checked out (or the detached HEAD) back at commit `before`, when it
+    /// is still at `after`.
+    Head {
+        before: String,
+        after: String,
+        how: UndoHow,
+    },
+    /// Makes local branch `name` again at commit `hash`, following `upstream` (a remote
+    /// branch, "origin/x") when it had one.
+    Branch {
+        name: String,
+        hash: String,
+        upstream: Option<String>,
+    },
+    /// Puts the dropped stash whose commit is `hash` back in the list, with `message`.
+    Stash { hash: String, message: String },
+    /// Puts discarded changes back: those kept in commit `kept`.
+    Discard { kept: String },
+}
+
+/// How [`Undo::Head`] moves HEAD back. Serialized lowercase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UndoHow {
+    /// Only the branch moves; files and the staging area stay as they are (a commit, an
+    /// amend, a history edit, a soft reset).
+    Soft,
+    /// The branch moves and the staging area follows; files stay (a mixed reset).
+    Mixed,
+    /// The branch moves and the files follow; uncommitted changes are kept, and it is
+    /// refused where they are in the way (a merge, a pull, a rebase, a cherry-pick, a revert,
+    /// a hard reset).
+    Keep,
 }
 
 /// How an operation ended. Serialized snake_case.
@@ -2459,7 +2680,8 @@ mod tests {
                    "expectHead": {"branch": null, "hash": "h"}, "expectWorktree": "/w"}),
             json!({"op": "fetch_into_local", "remoteBranch": "origin/b", "localName": "b"}),
             json!({"op": "delete_remote_branch", "remote": "origin", "branch": "b"}),
-            json!({"op": "stash_save", "message": "m", "includeUntracked": true, "expectWorktree": "/w"}),
+            json!({"op": "stash_save", "message": "m", "includeUntracked": true, "paths": [], "expectWorktree": "/w"}),
+            json!({"op": "stash_save", "message": null, "includeUntracked": false, "paths": ["a b", "-x"], "expectWorktree": "/w"}),
             json!({"op": "stash_apply", "stash": "h", "expectHead": {"branch": "main", "hash": "a"}, "expectWorktree": "/w"}),
             json!({"op": "stash_pop", "stash": "h", "expectHead": {"branch": "main", "hash": "a"}, "expectWorktree": "/w"}),
             json!({"op": "stash_drop", "stash": "h", "expectWorktree": "/w"}),
@@ -2475,10 +2697,25 @@ mod tests {
                    "expectHead": {"branch": null, "hash": "abc"}}),
             json!({"op": "worktree_prune"}),
             json!({"op": "commit", "paths": ["a b", "-x"], "message": "m", "push": true,
-                   "empty": false, "expectHead": {"branch": "main", "hash": null},
+                   "empty": false, "amend": false, "expectHead": {"branch": "main", "hash": null},
                    "expectWorktree": "/w"}),
-            json!({"op": "commit", "paths": [], "message": "m", "push": false, "empty": true,
+            json!({"op": "commit", "paths": [], "message": "m", "push": false, "empty": true, "amend": false,
                    "expectHead": {"branch": "main", "hash": null}, "expectWorktree": "/w"}),
+            json!({"op": "commit", "paths": [], "message": "m", "push": false, "empty": false, "amend": true,
+                   "expectHead": {"branch": "main", "hash": "a"}, "expectWorktree": "/w"}),
+            json!({"op": "edit_message", "hash": "h", "message": "m",
+                   "expectHead": {"branch": "main", "hash": "a"}, "expectWorktree": "/w"}),
+            json!({"op": "squash_commit", "hash": "h", "message": "m",
+                   "expectHead": {"branch": "main", "hash": "a"}, "expectWorktree": "/w"}),
+            json!({"op": "move_commit", "hash": "h", "up": true,
+                   "expectHead": {"branch": null, "hash": "a"}, "expectWorktree": "/w"}),
+            json!({"op": "discard", "paths": ["a b", "-x"], "expectWorktree": "/w"}),
+            json!({"op": "undo", "undo": {"what": "head", "before": "a", "after": "b", "how": "soft"}, "expectWorktree": "/w"}),
+            json!({"op": "undo", "undo": {"what": "head", "before": "a", "after": "b", "how": "keep"}, "expectWorktree": "/w"}),
+            json!({"op": "undo", "undo": {"what": "branch", "name": "n", "hash": "h", "upstream": "origin/n"}, "expectWorktree": "/w"}),
+            json!({"op": "undo", "undo": {"what": "branch", "name": "n", "hash": "h", "upstream": null}, "expectWorktree": "/w"}),
+            json!({"op": "undo", "undo": {"what": "stash", "hash": "h", "message": "On main: m"}, "expectWorktree": "/w"}),
+            json!({"op": "undo", "undo": {"what": "discard", "kept": "h"}, "expectWorktree": "/w"}),
             json!({"op": "pr_create", "branch": "b", "base": "main", "baseRemote": "up",
                    "title": "t", "body": "x\ny", "draft": true, "comparePage": false}),
             json!({"op": "pr_create", "branch": "b", "base": "main", "baseRemote": null,
@@ -2530,9 +2767,13 @@ mod tests {
             json!({"op": "worktree_add", "path": "/w", "branch": {"create": "b"}}),
             json!({"op": "worktree_add", "path": "/w", "branch": "b"}),
             // A commit says where and on which HEAD it was asked for.
-            json!({"op": "commit", "paths": ["a"], "message": "m", "push": false, "empty": false, "expectHead": {"branch": "main", "hash": null}}),
-            json!({"op": "commit", "paths": ["a"], "message": "m", "push": false, "empty": false, "expectWorktree": "/w"}),
-            json!({"op": "commit", "paths": ["a"], "message": "m", "empty": false, "expectHead": {"branch": "main", "hash": null}, "expectWorktree": "/w"}),
+            json!({"op": "commit", "paths": ["a"], "message": "m", "push": false, "empty": false, "amend": false, "expectHead": {"branch": "main", "hash": null}}),
+            json!({"op": "commit", "paths": ["a"], "message": "m", "push": false, "empty": false, "amend": false, "expectWorktree": "/w"}),
+            json!({"op": "commit", "paths": ["a"], "message": "m", "empty": false, "amend": false, "expectHead": {"branch": "main", "hash": null}, "expectWorktree": "/w"}),
+            // An undo is one of the known kinds, with nothing more.
+            json!({"op": "undo", "undo": {"what": "head", "before": "a", "after": "b", "how": "hard"}, "expectWorktree": "/w"}),
+            json!({"op": "undo", "undo": {"what": "head", "before": "a", "after": "b", "how": "soft", "force": true}, "expectWorktree": "/w"}),
+            json!({"op": "undo", "undo": {"what": "run", "command": "x"}, "expectWorktree": "/w"}),
         ] {
             assert_eq!(
                 serde_json::from_value::<OpRequest>(bad.clone()).ok(),

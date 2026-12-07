@@ -3,7 +3,7 @@
 //! done, stopped on conflicts, or failed (with an explanation where one is known).
 
 use crate::dto::{
-    Danger, DangerKind, InProgressKind, MergeTarget, MergeTargetKind, OpHint, ResetMode,
+    Danger, DangerKind, InProgressKind, MergeTarget, MergeTargetKind, OpHint, ResetMode, Undo,
 };
 use crate::error::{CoreError, ErrorCode, Result};
 use crate::git::progress::{incoming_commit, read_kind};
@@ -160,12 +160,37 @@ pub(crate) async fn delete_branch(ctx: &OpCtx<'_>, dangers: &[Danger], name: &st
         .iter()
         .any(|d| d.kind == DangerKind::DeleteUnmergedBranch);
     let flag = if unmerged { "-D" } else { "-d" };
-    run(
+    // Where it is and what it follows, to offer it back.
+    let full = format!("refs/heads/{name}");
+    let at = ctx
+        .read(&["rev-parse", "--verify", "--quiet", full.as_str()])
+        .await?;
+    let hash = (at.code == 0).then(|| at.text().trim().to_owned());
+    let follows = ctx
+        .read(&["for-each-ref", "--format=%(upstream:short)", full.as_str()])
+        .await?;
+    let upstream = Some(follows.text().trim().to_owned())
+        .filter(|u| follows.code == 0 && !u.is_empty() && !u.starts_with('-'));
+    let step = run(
         ctx,
         &["branch", flag, "--", name],
         format!("Deleted branch {}", notice::name(name)),
     )
-    .await
+    .await?;
+    Ok(match (step, hash) {
+        (Step::Done(message), Some(hash)) => Step::DoneWith {
+            message,
+            detail: None,
+            hints: vec![OpHint::Undo {
+                undo: Undo::Branch {
+                    name: name.to_owned(),
+                    hash,
+                    upstream,
+                },
+            }],
+        },
+        (step, _) => step,
+    })
 }
 
 /// What git is stopped in, in the operation's worktree, if anything (see

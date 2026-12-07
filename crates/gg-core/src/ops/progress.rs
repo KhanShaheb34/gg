@@ -45,7 +45,12 @@ pub(crate) fn changes_head_or_tree(request: &OpRequest, head: Option<&str>) -> b
         | OpRequest::Revert { .. }
         | OpRequest::StashApply { .. }
         | OpRequest::StashPop { .. }
-        | OpRequest::StashBranch { .. } => true,
+        | OpRequest::StashBranch { .. }
+        | OpRequest::EditMessage { .. }
+        | OpRequest::SquashCommit { .. }
+        | OpRequest::MoveCommit { .. }
+        | OpRequest::Discard { .. }
+        | OpRequest::Undo { .. } => true,
         OpRequest::CreateBranch { checkout, .. } => *checkout,
         // Pulling a branch that is not checked out only fetches into it.
         OpRequest::Pull { branch, .. } => head == Some(branch.as_str()),
@@ -474,6 +479,7 @@ mod tests {
             refused(OpRequest::StashSave {
                 message: None,
                 include_untracked: false,
+                paths: Vec::new(),
                 expect_worktree: String::new()
             })
             .is_some()

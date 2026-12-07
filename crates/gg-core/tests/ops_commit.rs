@@ -28,6 +28,7 @@ fn commit(paths: &[&str], message: &str, push: bool) -> OpRequest {
         message: message.to_owned(),
         push,
         empty: false,
+        amend: false,
         expect_head: here(),
         expect_worktree: here_wt(),
     }
@@ -40,6 +41,7 @@ fn empty_commit(message: &str, push: bool) -> OpRequest {
         message: message.to_owned(),
         push,
         empty: true,
+        amend: false,
         expect_head: here(),
         expect_worktree: here_wt(),
     }
@@ -887,14 +889,14 @@ async fn a_commit_without_the_push_offers_it() {
     let id = h.open(repo.path()).await.repo_id;
     let out = h.run(id, commit(&["a.txt"], "no remote", false)).await;
     assert_eq!(out.status, OpStatus::Done, "{out:#?}");
-    assert!(out.hints.is_empty(), "nowhere to push: {:?}", out.hints);
+    assert!(offers(&out).is_empty(), "nowhere to push: {:?}", out.hints);
 
     let origin = repo.clone_as_remote();
     repo.git(&["checkout", "-q", "-b", "topic"]);
     let out = h.run(id, commit(&["b.txt"], "kept here", false)).await;
     assert_eq!(out.status, OpStatus::Done, "{out:#?}");
     assert_eq!(
-        out.hints,
+        offers(&out),
         [OpHint::Push {
             branch: "topic".into(),
             remote: "origin".into()
@@ -911,7 +913,7 @@ async fn a_commit_without_the_push_offers_it() {
     repo.git(&["checkout", "-q", "--detach"]);
     let out = h.run(id, commit(&["c.txt"], "detached", false)).await;
     assert_eq!(out.status, OpStatus::Done, "{out:#?}");
-    assert!(out.hints.is_empty(), "{:?}", out.hints);
+    assert!(offers(&out).is_empty(), "{:?}", out.hints);
 }
 
 /// The commit is made; the push fails: said apart, with a push to try again.

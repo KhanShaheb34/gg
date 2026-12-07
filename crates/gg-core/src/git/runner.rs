@@ -656,6 +656,9 @@ pub struct GitRunner {
     /// commit of chosen files builds its tree in a temporary index (see
     /// [`GitRunner::with_index_file`]).
     index_file: Option<PathBuf>,
+    /// Variables set for every git child of this runner beside the above (a rewritten
+    /// commit's author: see [`GitRunner::with_env`]).
+    extra_env: Vec<(&'static str, String)>,
     /// `GIT_SSH_COMMAND` for every git child, if the app sets one (see
     /// [`batch_ssh_command`]).
     ssh_command: Option<&'static str>,
@@ -716,6 +719,7 @@ impl GitRunner {
                 stop: None,
                 version: None,
                 index_file: None,
+                extra_env: Vec::new(),
                 ssh_command: None,
                 program,
             };
@@ -732,6 +736,7 @@ impl GitRunner {
             stop: None,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: git_program(None)?,
         };
@@ -830,6 +835,18 @@ impl GitRunner {
         let mut runner = self.clone();
         runner.index_file = Some(index.to_path_buf());
         runner
+    }
+
+    /// This runner, with `var` set to `value` for git and what it runs.
+    pub(crate) fn with_env(&self, var: &'static str, value: &str) -> Self {
+        let mut runner = self.clone();
+        runner.extra_env.push((var, value.to_owned()));
+        runner
+    }
+
+    /// The git version found at start (major, minor), when it could be read.
+    pub(crate) fn version(&self) -> Option<(u32, u32)> {
+        self.version.map(|(major, minor, _)| (major, minor))
     }
 
     /// Why the git found is too old for the app, if it is; checked once, at start.
@@ -1180,6 +1197,9 @@ impl GitRunner {
         }
         if let Some(ssh) = self.ssh_command {
             cmd.env("GIT_SSH_COMMAND", ssh);
+        }
+        for (var, value) in &self.extra_env {
+            cmd.env(var, value);
         }
         // Test builds only (the app refuses `testutil` in a release build): the developer's
         // global and system config must not change what tests see.
@@ -2008,6 +2028,7 @@ mod tests {
             stop: None,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         };
@@ -2055,6 +2076,7 @@ mod tests {
             stop,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         };
@@ -2073,6 +2095,7 @@ mod tests {
             stop: None,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         };
@@ -2148,6 +2171,7 @@ mod tests {
             stop: None,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         }
@@ -2362,6 +2386,7 @@ mod tests {
             stop: None,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         };
@@ -2411,6 +2436,7 @@ mod tests {
             stop: Some(stop.clone()),
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         };
@@ -2485,6 +2511,7 @@ mod tests {
             stop: None,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         }
@@ -2570,6 +2597,7 @@ mod tests {
             stop: None,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         };
@@ -2642,6 +2670,7 @@ mod tests {
             stop: None,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         }
@@ -2665,6 +2694,7 @@ mod tests {
             stop: None,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         };
@@ -2721,6 +2751,7 @@ mod tests {
             stop: None,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         };
@@ -2888,6 +2919,7 @@ mod tests {
             stop: None,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         };
@@ -2909,6 +2941,7 @@ mod tests {
             stop: None,
             version: None,
             index_file: None,
+            extra_env: Vec::new(),
             ssh_command: None,
             program: None,
         };

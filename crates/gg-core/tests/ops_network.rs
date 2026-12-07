@@ -1469,7 +1469,7 @@ async fn merge_outcome_hints_push() {
         branch: "main".into(),
         remote: "origin".into(),
     };
-    assert_eq!(out.hints, std::slice::from_ref(&hint));
+    assert_eq!(offers(&out), std::slice::from_ref(&hint));
 
     // The hint is a push that works as offered.
     let OpHint::Push { branch, remote } = hint else {

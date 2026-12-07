@@ -164,6 +164,15 @@ impl Harness {
 
 /// Stands for "HEAD as it is when the request is sent" in requests the harness sends (see
 /// [`Harness::at_head`]): what the UI would send, having shown the repository as it is.
+/// What `out` offers next beside taking it back: its hints without the Undo.
+pub fn offers(out: &OpOutcome) -> Vec<gg_core::dto::OpHint> {
+    out.hints
+        .iter()
+        .filter(|h| !matches!(h, gg_core::dto::OpHint::Undo { .. }))
+        .cloned()
+        .collect()
+}
+
 pub fn here() -> HeadInfo {
     HeadInfo {
         branch: Some("\u{0}here".to_owned()),
@@ -212,7 +221,10 @@ pub fn expect_head_mut(request: &mut OpRequest) -> Option<&mut HeadInfo> {
         | OpRequest::Continue { expect_head, .. }
         | OpRequest::Abort { expect_head, .. }
         | OpRequest::Skip { expect_head, .. }
-        | OpRequest::Commit { expect_head, .. } => Some(expect_head),
+        | OpRequest::Commit { expect_head, .. }
+        | OpRequest::EditMessage { expect_head, .. }
+        | OpRequest::SquashCommit { expect_head, .. }
+        | OpRequest::MoveCommit { expect_head, .. } => Some(expect_head),
         _ => None,
     }
 }

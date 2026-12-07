@@ -8,7 +8,7 @@
 //! git has no in-progress state for a stash: one that applies with conflicts leaves them in
 //! the working tree and keeps the stash, and the outcome says so (`failed`).
 
-use crate::dto::{Danger, DangerKind};
+use crate::dto::{Danger, DangerKind, OpHint, Undo};
 use crate::error::{CoreError, ErrorCode, Result};
 use crate::git::runner::GitOutput;
 use crate::git::stash::{Stash, read_stashes};
@@ -60,7 +60,11 @@ pub(crate) async fn save(
     ctx: &OpCtx<'_>,
     message: Option<&str>,
     include_untracked: bool,
+    paths: &[String],
 ) -> Result<Step> {
+    if !paths.is_empty() {
+        return save_files(ctx, message, paths).await;
+    }
     let mut args = vec!["stash".to_owned(), "push".to_owned()];
     if include_untracked {
         args.push("--include-untracked".to_owned());
@@ -100,6 +104,53 @@ pub(crate) async fn save(
         "Stashed your changes"
     };
     Ok(Step::Done(said(what, format!("As {}.", name("stash@{0}")))))
+}
+
+/// Stashes only the changed files among `paths` (an untracked one among them too), by
+/// name. Without a message, git's own would not say that it is some files only, so it says
+/// how many.
+async fn save_files(ctx: &OpCtx<'_>, message: Option<&str>, paths: &[String]) -> Result<Step> {
+    let nothing = || {
+        CoreError::new(
+            ErrorCode::NothingToDo,
+            "Nothing to stash: those files have no changes now.",
+        )
+    };
+    let typed = message.map(str::trim).filter(|m| !m.is_empty());
+    let message = match typed {
+        Some(message) => message.to_owned(),
+        None => format!("{} of the changes", crate::ops::commit::files(paths.len())),
+    };
+    let aside =
+        match crate::ops::discard::set_aside(ctx, paths, &message, "Nothing was stashed").await? {
+            Ok(Some(aside)) => aside,
+            Ok(None) => return Err(nothing()),
+            Err(step) => return Ok(step),
+        };
+    let on = crate::ops::discard::branch_or_none(ctx).await?;
+    let saved = format!("--message=On {on}: {message}");
+    let args = ["stash", "store", saved.as_str(), aside.kept.as_str()];
+    let out = ctx.git(&args).await?;
+    if out.code != 0 {
+        // The files are back as the last commit has them and the stash is not in the list:
+        // its commit is named, so nothing is lost.
+        return Ok(Step::Failed {
+            message: said(
+                "The stash could not be added to the list",
+                format!(
+                    "Its changes are in commit {}: git stash apply {} puts them back.",
+                    name(short(&aside.kept)),
+                    short(&aside.kept)
+                ),
+            ),
+            detail: detail(&out),
+            hints: Vec::new(),
+        });
+    }
+    Ok(Step::Done(said(
+        format!("Stashed {}", crate::ops::commit::files(aside.count)),
+        format!("As {}.", name("stash@{0}")),
+    )))
 }
 
 /// How a stash is put back.
@@ -148,10 +199,20 @@ pub(crate) async fn drop(ctx: &OpCtx<'_>, hash: &str) -> Result<Step> {
     if out.code != 0 {
         return Ok(failed(&args, &out, None));
     }
-    Ok(Step::Done(said(
-        format!("Dropped {}", name(&stash.selector)),
-        format!("\u{201c}{}\u{201d}", stash.subject),
-    )))
+    Ok(Step::DoneWith {
+        message: said(
+            format!("Dropped {}", name(&stash.selector)),
+            format!("\u{201c}{}\u{201d}", stash.subject),
+        ),
+        detail: None,
+        // Its commit is still there until git cleans up: it can go back in the list.
+        hints: vec![OpHint::Undo {
+            undo: Undo::Stash {
+                hash: stash.hash,
+                message: stash.subject,
+            },
+        }],
+    })
 }
 
 /// `stash branch <name> <stash@{n}>`: a new branch at the stash's base, checked out, with

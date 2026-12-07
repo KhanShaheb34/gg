@@ -368,3 +368,36 @@ test("Settings → Cloning: the default location, chosen, kept across a relaunch
   await expect(page.getByTestId("settings-clone-dir")).toHaveValue(`~/${DEFAULT}`);
   await expect(page.getByTestId("settings-clone-dir-note")).toHaveText(`The default: ${DEFAULT} in your home folder.`);
 });
+
+test("Enter clones even while the folder is still being checked again", async ({ gg }) => {
+  const { page } = gg;
+  remote(gg, "hub", "dog");
+  gg.gh.reply("gql-repos", 0, reposAnswer(REPOS));
+  // The folder's checks answer late once `late` is set; `dogAnswered` once the page has dog's answer.
+  let dogAnswered = false;
+  let late = false;
+  await page.route("**/invoke", async (route) => {
+    const body = route.request().postDataJSON() as { cmd?: string; args?: { folder?: string } } | null;
+    if (body?.cmd !== "clone_dest") return route.continue();
+    if (late) await new Promise((r) => setTimeout(r, 1500));
+    const response = await route.fetch();
+    await route.fulfill({ response });
+    if (body.args?.folder === "dog") dogAnswered = true;
+  });
+  await openDialog(page);
+  const filter = dialog(page).getByTestId("clone-filter");
+  await filter.fill("dog");
+  await expect(dialog(page).getByTestId("clone-folder")).toHaveValue("dog");
+  // dog's check is answered and the page has taken it, before the folder is emptied.
+  await expect.poll(() => dogAnswered).toBe(true);
+  await page.waitForTimeout(100);
+  late = true;
+  // No repository, so no folder; then the same one again, and Enter before its check is back.
+  await filter.fill("zebra");
+  await expect(dialog(page).getByTestId("clone-folder")).toHaveValue("");
+  await filter.fill("dog");
+  await expect(dialog(page).getByTestId("clone-folder")).toHaveValue("dog");
+  await filter.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "dog", exact: true })).toHaveAttribute("aria-selected", "true");
+});

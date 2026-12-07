@@ -8,9 +8,19 @@ before you spend time on it.
 
 You need [rustup](https://rustup.rs) (it installs the Rust release pinned in
 `rust-toolchain.toml` by itself), [Node.js](https://nodejs.org) 24, [pnpm](https://pnpm.io)
-10, git 2.29 or later, and the platform's build tools: Xcode's command line tools on macOS,
-Tauri's system libraries on Linux, the C++ build tools and WebView2 on Windows (the README's
-"Build from source" lists them).
+10 (the exact version is in `package.json`; `corepack enable` provides it), git 2.29 or later,
+and the platform's build tools:
+
+- macOS: Xcode's command line tools (`xcode-select --install`).
+- Linux: Tauri's system libraries. On Debian or Ubuntu:
+
+  ```sh
+  sudo apt-get install build-essential pkg-config file libssl-dev libxdo-dev libdbus-1-dev \
+    libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+  ```
+
+- Windows: the Microsoft C++ build tools and WebView2 (see Tauri's
+  [prerequisites](https://v2.tauri.app/start/prerequisites/)).
 
 ```sh
 pnpm install          # JavaScript dependencies

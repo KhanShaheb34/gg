@@ -451,15 +451,21 @@ async fn history_edits_are_refused_where_they_cannot_apply() {
     let merge = repo.git(&["rev-parse", "HEAD^"]);
     let tip_now = repo.git(&["rev-parse", "HEAD"]);
     assert_ne!(tip_now, tip);
-    for request in [
-        squash(&merge, "x"),
-        squash(&tip_now, "x"),
-        move_commit(&merge, true),
-        move_commit(&tip_now, false),
+    // (A git too old to move a commit at all says that first.)
+    let move_refusal = if can_move() {
+        "a merge"
+    } else {
+        "needs git 2.40"
+    };
+    for (request, why) in [
+        (squash(&merge, "x"), "a merge"),
+        (squash(&tip_now, "x"), "a merge"),
+        (move_commit(&merge, true), move_refusal),
+        (move_commit(&tip_now, false), move_refusal),
     ] {
         let out = h.run(id, request).await;
         assert_eq!(out.status, OpStatus::Failed, "{out:?}");
-        assert!(out.message.contains("a merge"), "{}", out.message);
+        assert!(out.message.contains(why), "{}", out.message);
     }
     assert_eq!(repo.git(&["rev-parse", "HEAD"]), tip_now);
 }

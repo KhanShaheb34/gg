@@ -502,9 +502,18 @@ fn spans_land_on_their_lines_old_and_new() {
     new_lines[5] = "// changed at the top".into();
     new_lines.drain(40..44);
     new_lines.insert(100, "export const added = \"a new line\";".into());
-    new_lines.insert(200, "/* a comment opened here".into());
-    new_lines.insert(260, "   and closed here */".into());
-    new_lines[230] = format!("{} // edited inside the comment", new_lines[230]);
+    // Where the file has no comment of its own for sixty lines (wherever that is as the file
+    // grows), so that nothing closes the one opened here before the line edited inside it.
+    let open = (200..new_lines.len() - 60)
+        .find(|&i| {
+            new_lines[i..i + 60]
+                .iter()
+                .all(|l| !l.contains("*/") && !l.contains("/*"))
+        })
+        .expect("sixty lines of ipc.ts with no block comment");
+    new_lines.insert(open, "/* a comment opened here".into());
+    new_lines.insert(open + 60, "   and closed here */".into());
+    new_lines[open + 30] = format!("{} // edited inside the comment", new_lines[open + 30]);
     new_lines[400] = "export function replaced(): number { return 1; }".into();
     let new = new_lines.join("\n") + "\n";
     let hunks = hunks_of("ipc.ts", &old, &new);

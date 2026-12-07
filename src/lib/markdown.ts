@@ -697,10 +697,3 @@ export function renderMarkdown(body: string, max = MAX_BODY): Rendered {
   }
   return { blocks: blocks(tokens, 0), cut };
 }
-
-/** How many lines a body takes at most, roughly (to tell a long one before it is drawn). */
-export function roughLines(body: string): number {
-  let lines = 1;
-  for (let i = body.indexOf("\n"); i >= 0 && lines < 1000; i = body.indexOf("\n", i + 1)) lines++;
-  return lines;
-}

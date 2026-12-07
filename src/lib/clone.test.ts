@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cloneLocation, expandHome, filterRepos, joinPath, knownFor, listCaption, looksLikeLink, newTabRows, readProgress } from "./clone";
+import { cloneLocation, expandHome, filterRepos, knownFor, listCaption, looksLikeLink, newTabRows, readProgress } from "./clone";
 import type { KnownRepo, ListedRepo, Recent } from "./types";
 
 const repo = (owner: string, name: string, description: string | null = null): ListedRepo => ({
@@ -61,12 +61,6 @@ describe("knownFor", () => {
 });
 
 describe("paths", () => {
-  it("joins a folder to its parent with the parent's separator", () => {
-    expect(joinPath("/h/Developer", "cat")).toBe("/h/Developer/cat");
-    expect(joinPath("/h/Developer/", "cat")).toBe("/h/Developer/cat");
-    expect(joinPath("C:\\Users\\ada\\Projects", "cat")).toBe("C:\\Users\\ada\\Projects\\cat");
-  });
-
   it("reads ~ as the home folder", () => {
     expect(expandHome("~/Developer", "/h")).toBe("/h/Developer");
     expect(expandHome(" ~ ", "/h/")).toBe("/h");

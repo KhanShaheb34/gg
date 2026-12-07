@@ -12,8 +12,6 @@ const read = (name: string) => JSON.parse(readFileSync(path.join(FIXTURES, name)
 export const VIEW_22 = read("pr22-view.json");
 /** Its captured review threads: one resolved, CodeRabbit's with the owner's reply. */
 export const THREADS_22 = read("pr22-threads.json");
-/** The captured `gh pr view` of a pull request whose three checks run. */
-export const VIEW_25 = read("pr25-view-pending.json");
 
 /** `ms` from now, as GitHub writes a time. */
 export const ago = (ms: number) => new Date(Date.now() - ms).toISOString().replace(/\.\d+Z$/, "Z");

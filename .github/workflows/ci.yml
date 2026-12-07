@@ -1,7 +1,8 @@
 # Builds and tests gg on macOS, Linux and Windows: formatting, clippy, the Rust tests, the
 # UI's checks and tests, the end-to-end tests (Chromium against the dev server), and the
-# app's own bundles for each platform, kept for a week. No secrets: nothing is signed or
-# published here (release.yml does releases).
+# app's own bundles for each platform, kept for a week; then the core's tests once more with
+# the oldest git gg accepts, and the end-to-end tests in WebKit (for information). No secrets:
+# nothing is signed or published here (release.yml does releases).
 name: CI
 
 # A branch with a pull request is tested by the pull_request run alone (a push to it would
@@ -120,4 +121,118 @@ jobs:
           name: gg-${{ runner.os }}
           path: target/release/bundle/
           if-no-files-found: error
+          retention-days: 7
+
+  # The core's tests with the oldest git gg accepts (MIN_GIT in
+  # crates/gg-core/src/git/runner.rs), built from git's own sources: the jobs above have only
+  # the runner's recent git, so a command an older git reads differently (or does not know)
+  # would otherwise be found by a user. Changing MIN_GIT means changing the version and the
+  # checksum here (the first step checks that the two agree).
+  oldest-git:
+    name: oldest git
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OLDEST_GIT: "2.36.0"
+      # Of git-<version>.tar.gz, from kernel.org's sha256sums.asc.
+      OLDEST_GIT_SHA256: 9785f8c99daea037b8443d2f7397ac6aafbf8d5ff21fbfe2e5c0d443d126e211
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The version here is MIN_GIT
+        run: |
+          minor=${OLDEST_GIT%.*}
+          want="pub const MIN_GIT: (u32, u32) = (${minor%.*}, ${minor#*.});"
+          if ! grep -qF "$want" crates/gg-core/src/git/runner.rs; then
+            echo "::error::ci.yml tests git $OLDEST_GIT, which is not MIN_GIT in crates/gg-core/src/git/runner.rs"
+            exit 1
+          fi
+
+      # What git's build needs (no translations, Perl, Python, Tcl or XML: none is used here).
+      # C17 is asked for: sources of that age are not written for a newer compiler's default.
+      - name: Build that git
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential zlib1g-dev libssl-dev libcurl4-openssl-dev
+          curl --fail --silent --show-error --location --retry 3 \
+            --output git.tar.gz "https://mirrors.edge.kernel.org/pub/software/scm/git/git-$OLDEST_GIT.tar.gz"
+          echo "$OLDEST_GIT_SHA256  git.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/git-src"
+          tar -xzf git.tar.gz -C "$RUNNER_TEMP/git-src" --strip-components=1
+          rm git.tar.gz
+          make -C "$RUNNER_TEMP/git-src" -j"$(nproc)" prefix="$HOME/oldest-git" \
+            CFLAGS="-O2 -std=gnu17" \
+            NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_EXPAT=1 install > "$RUNNER_TEMP/git-build.log" 2>&1 \
+            || { tail -n 60 "$RUNNER_TEMP/git-build.log"; exit 1; }
+          echo "$HOME/oldest-git/bin" >> "$GITHUB_PATH"
+
+      - name: It is the git on the PATH
+        run: |
+          git --version
+          test "$(git --version)" = "git version $OLDEST_GIT"
+
+      - name: Rust
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: The core's tests
+        run: cargo test -p gg-core --no-fail-fast
+
+  # The end-to-end tests in WebKit, the engine the app's window has on macOS (WKWebView) and
+  # Linux (WebKitGTK); the job above runs them in Chromium, which only Windows' WebView2 is.
+  # For information until it is green: a failure here does not fail the run (the job shows
+  # red, and its traces are kept), so that what WebKit does differently can be worked through.
+  e2e-webkit:
+    name: end-to-end in WebKit (informational)
+    runs-on: macos-latest
+    timeout-minutes: 120
+    continue-on-error: true
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install the UI's packages
+        run: pnpm install --frozen-lockfile
+
+      - name: Playwright's WebKit
+        run: pnpm exec playwright install webkit
+
+      - name: End-to-end tests in WebKit
+        run: pnpm e2e
+        env:
+          GG_E2E_BROWSER: webkit
+
+      - name: Keep the failed tests' traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-traces-webkit
+          path: test-results/
+          if-no-files-found: ignore
           retention-days: 7

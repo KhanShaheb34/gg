@@ -373,25 +373,24 @@ test("Enter clones even while the folder is still being checked again", async ({
   const { page } = gg;
   remote(gg, "hub", "dog");
   gg.gh.reply("gql-repos", 0, reposAnswer(REPOS));
-  // The folder's checks, counted as they are answered; they answer late once `late` is set.
-  let answered = 0;
+  // The folder's checks answer late once `late` is set; `dogAnswered` once the page has dog's answer.
+  let dogAnswered = false;
   let late = false;
   await page.route("**/invoke", async (route) => {
-    if (route.request().postDataJSON()?.cmd !== "clone_dest") return route.continue();
+    const body = route.request().postDataJSON() as { cmd?: string; args?: { folder?: string } } | null;
+    if (body?.cmd !== "clone_dest") return route.continue();
     if (late) await new Promise((r) => setTimeout(r, 1500));
-    await route.continue();
-    answered++;
+    const response = await route.fetch();
+    await route.fulfill({ response });
+    if (body.args?.folder === "dog") dogAnswered = true;
   });
   await openDialog(page);
   const filter = dialog(page).getByTestId("clone-filter");
   await filter.fill("dog");
   await expect(dialog(page).getByTestId("clone-folder")).toHaveValue("dog");
-  // dog's check is in: wait for its answer, then well past the 80 ms the dialog waits before asking.
-  await page.waitForTimeout(400);
-  await expect.poll(() => answered).toBeGreaterThan(0);
-  const before = answered;
-  await page.waitForTimeout(200);
-  expect(answered).toBe(before);
+  // dog's check is answered and the page has taken it, before the folder is emptied.
+  await expect.poll(() => dogAnswered).toBe(true);
+  await page.waitForTimeout(100);
   late = true;
   // No repository, so no folder; then the same one again, and Enter before its check is back.
   await filter.fill("zebra");

@@ -1238,6 +1238,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn reset_that_cannot_save_keeps_saving_off() {
+        if crate::testutil::is_root() {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("state.json");
@@ -1418,6 +1421,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn unreadable_file_is_never_overwritten_and_changes_apply_in_memory() {
+        if crate::testutil::is_root() {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("state.json");
@@ -1450,6 +1456,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn corrupt_file_that_cannot_be_moved_aside_reports_why() {
+        if crate::testutil::is_root() {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config");
@@ -1470,6 +1479,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn reset_moves_the_unreadable_file_aside_and_saving_resumes() {
+        if crate::testutil::is_root() {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("state.json");
@@ -1501,6 +1513,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn reset_that_cannot_move_the_file_changes_nothing() {
+        if crate::testutil::is_root() {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config");
@@ -2433,6 +2448,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn migrate_config_that_cannot_write_is_io() {
+        if crate::testutil::is_root() {
+            return;
+        }
         use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
         let (old, new) = old_and_new(root.path(), "old");

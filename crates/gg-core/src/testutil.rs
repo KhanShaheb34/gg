@@ -26,6 +26,22 @@ use crate::EventSink;
 pub static AUTOSTASH_BY_STATE_ONLY: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// Whether the tests run as root (a container, say), which may read and write whatever a
+/// file's permissions say: a test of a file or folder gg may not read or write returns at
+/// once then, for nothing can be made unreadable to it. Never so off Unix.
+#[must_use]
+pub fn is_root() -> bool {
+    #[cfg(unix)]
+    {
+        // SAFETY: geteuid has no preconditions.
+        unsafe { libc::geteuid() == 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
 /// Date of the first commit in every `TestRepo` (unix seconds).
 const FIRST_COMMIT_TIME: i64 = 1_700_000_000;
 /// Seconds between consecutive commits.

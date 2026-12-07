@@ -1240,6 +1240,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn candidates_are_writable_folders_on_the_path_outside_repositories() {
+        if crate::testutil::is_root() {
+            return;
+        }
         let root = tempfile::tempdir().unwrap();
         let home = mkdir(&root.path().join("home"));
         let local = mkdir(&home.join(".local/bin"));

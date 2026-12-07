@@ -5,7 +5,7 @@
 // read; what the page says when it has no list, and when its list is out of date.
 
 import { clockTime, formatClock, relativeTime, type DateFormat } from "./format";
-import type { InboxChecks, InboxGroup, InboxGroupBy, InboxHost, InboxPr, InboxProblem, PrInbox, ReviewDecision } from "./types";
+import type { InboxGroup, InboxGroupBy, InboxHost, InboxPr, InboxProblem, PrInbox, ReviewDecision } from "./types";
 
 /** A section's heading row, a pull request's row, and a "Show N more" row, in pixels. */
 export const HEAD_H = 34;
@@ -275,20 +275,6 @@ export function moveTo(current: number | null, key: string, count: number, page:
 }
 
 export type Tone = "success" | "warning" | "danger" | "neutral";
-
-/** How a row's checks read: a word and a tone; null when it has none. */
-export function checksOf(checks: InboxChecks): { text: string; tone: Tone } | null {
-  switch (checks) {
-    case "passing":
-      return { text: "Checks passing", tone: "success" };
-    case "failing":
-      return { text: "Checks failing", tone: "danger" };
-    case "running":
-      return { text: "Checks running", tone: "warning" };
-    default:
-      return null;
-  }
-}
 
 /** How a row's review decision reads; null when there is none. */
 export function reviewOf(review: ReviewDecision): { text: string; short: string; tone: Tone } | null {

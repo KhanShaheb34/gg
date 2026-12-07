@@ -235,12 +235,6 @@ export function submoduleWords(old: string | null, now: string | null): string {
   return `Submodule moved from ${short(old)} to ${short(now)}.`;
 }
 
-/** The file of `files` to show once `path` is gone from it, `was` its place before: the one there now, else the one before it, else none. */
-export function afterGone<T extends { path: string }>(files: T[], was: number): T | null {
-  if (files.length === 0) return null;
-  return files[Math.min(Math.max(0, was), files.length - 1)] ?? null;
-}
-
 /**
  * The token classes of syntax colouring, by their letter on the wire (`a` the first): each a
  * CSS class (`syn-<name>`) coloured in `app.css`, in both themes. "plain" has no class.

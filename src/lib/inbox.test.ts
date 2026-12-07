@@ -10,7 +10,6 @@ import {
   layoutOf,
   lookOf,
   statusOf,
-  checksOf,
   commentsOf,
   hostNotes,
   inboxKey,
@@ -225,9 +224,7 @@ describe("the Pull requests page's list", () => {
     expect(moveTo(null, "ArrowDown", 0, 8)).toBeNull();
   });
 
-  it("says checks and reviews in words, and why a pull request is mentioned", () => {
-    expect(checksOf("failing")).toEqual({ text: "Checks failing", tone: "danger" });
-    expect(checksOf("none")).toBeNull();
+  it("says reviews in words, and why a pull request is mentioned", () => {
     expect(reviewOf("changes_requested")?.text).toBe("Changes requested");
     expect(reviewOf("none")).toBeNull();
     expect(involvedWhy(pr(1, "involved", { mentioned: true, assigned: true }))).toBe("Mentioned, assigned");

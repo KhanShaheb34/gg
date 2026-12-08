@@ -197,7 +197,8 @@ jobs:
   # It takes a macOS runner for half an hour or more, so it does not run beside the macOS
   # build (it waits for the builds, and is skipped when one fails), and not for every push to
   # a pull request: on main, when the workflow is run by hand, and for a pull request
-  # labelled `webkit` (the label is read when the run starts: push or re-run after adding it).
+  # labelled `webkit` (the labels are those the pull request had when the run's event was
+  # sent, and a re-run keeps that event: push after adding the label).
   e2e-webkit:
     name: end-to-end in WebKit (informational)
     needs: build

@@ -2,7 +2,10 @@
 # it ("The job was not acquired by Runner of type hosted even after multiple attempts": it
 # happens to macOS jobs when runners are short). At most two more attempts of a run, and
 # never when a newer run of the same branch exists (an older run started again would cancel
-# it: see ci.yml's concurrency).
+# it: see ci.yml's concurrency). "The same branch" is the branch of the same repository (a
+# fork's `main` is not this one's), among pull request runs for a pull request's run and
+# among the others (a push, a run by hand) otherwise, which is as near to ci.yml's
+# concurrency groups as a run's own record says.
 #
 # It runs with the repository's own token for every CI run, a fork's pull request included,
 # so nothing of the repository is checked out or run here: it reads the run's jobs and their
@@ -35,6 +38,7 @@ jobs:
           WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
           EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.id }}
         run: |
           set -euo pipefail
           # Jobs of the latest attempt that were cancelled with no runner's name on them.
@@ -52,9 +56,12 @@ jobs:
             echo "No job of run $RUN_ID was left without a runner: nothing to do."
             exit 0
           fi
+          if [ "$EVENT" = "pull_request" ]; then of_a_pr=true; else of_a_pr=false; fi
           newer=$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs" \
-            -f branch="$BRANCH" -f event="$EVENT" -F per_page=30 \
-            --jq "[.workflow_runs[] | select(.run_number > $RUN_NUMBER)] | length")
+            -f branch="$BRANCH" -F per_page=50 \
+            --jq "[.workflow_runs[] | select(.run_number > $RUN_NUMBER
+                    and .head_repository.id == $HEAD_REPO
+                    and ((.event == \"pull_request\") == $of_a_pr))] | length")
           if [ "$newer" != "0" ]; then
             echo "A newer run of this branch exists: run $RUN_ID is left as it is."
             exit 0

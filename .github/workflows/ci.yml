@@ -235,6 +235,13 @@ jobs:
       - name: Playwright's WebKit
         run: pnpm exec playwright install webkit
 
+      # As a Mac with "Keyboard navigation" on (System Settings › Keyboard) has it: Tab reaches
+      # every control. Off, which a new Mac is, WebKit's Tab stops only at text fields and lists
+      # (the app's window does the same), and the tests that walk the buttons with Tab are for
+      # the other.
+      - name: Keyboard navigation on
+        run: defaults write -g AppleKeyboardUIMode -int 2
+
       - name: End-to-end tests in WebKit
         run: pnpm e2e
         env:

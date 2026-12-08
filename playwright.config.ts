@@ -21,7 +21,8 @@ export default defineConfig({
   use: { baseURL, trace: process.env.CI ? "retain-on-failure" : "off" },
   // Chromium, as always; GG_E2E_BROWSER=webkit runs the tests in WebKit instead, the engine
   // the app's window has on macOS and Linux (CI's own job for it; `playwright install webkit`
-  // first).
+  // first). On a Mac they want "Keyboard navigation" on (System Settings › Keyboard), so that
+  // Tab reaches buttons, as CI's job sets it.
   projects: [
     process.env.GG_E2E_BROWSER === "webkit"
       ? { name: "webkit", use: { ...devices["Desktop Safari"] } }

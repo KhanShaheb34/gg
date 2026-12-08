@@ -60,7 +60,9 @@ test("shows the commit: full hash, parents, author, date and the whole message",
   expect(await p.getByTestId("details-message").innerText()).toContain("    Indented line keeps   its spacing.");
 
   // Content is selectable, chrome is not.
-  const userSelect = (l: Locator) => l.evaluate((el) => getComputedStyle(el).userSelect);
+  // As the engine applies it: WebKit says it under its prefixed name (where the other reads
+  // "auto" for what takes it from around it), and the others answer to both names alike.
+  const userSelect = (l: Locator) => l.evaluate((el) => getComputedStyle(el).webkitUserSelect || getComputedStyle(el).userSelect);
   expect(await userSelect(p.getByTestId("details-message"))).toBe("text");
   expect(await userSelect(p.getByTestId("details-hash"))).toBe("text");
   expect(await userSelect(fileRow(p, "app/routes/r.py").locator(".name"))).toBe("text");

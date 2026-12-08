@@ -218,6 +218,39 @@ test("a dialog over the settings gives the focus back, and Tab never leaves the 
   await expect(page.locator('[data-testid="app-root"] > .behind').first()).toHaveAttribute("inert", "");
 });
 
+// WebKit on macOS gives a clicked button no focus. The app gives it one (clickFocus.ts), so
+// what the button opens can give the focus back to it. A press and click made by hand here
+// moves no focus in any engine, as a real one moves none there.
+test("a clicked button has the focus where the engine gives it none: its dialog gives the focus back to it", async ({ gg }) => {
+  const { page } = gg;
+  await page.goto("/");
+  await page.getByTestId("open-settings").click();
+  await expect(sheet(page)).toBeVisible();
+  const press = (el: Element, cancel: boolean) => {
+    for (const type of ["pointerdown", "mousedown"]) {
+      const down = new MouseEvent(type, { bubbles: true, cancelable: true });
+      if (cancel) el.addEventListener(type, (e) => e.preventDefault(), { once: true });
+      el.dispatchEvent(down);
+    }
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  };
+  const opener = sheet(page).getByTestId("settings-reset");
+  await sheet(page).getByTestId("settings-editor").focus();
+  await opener.evaluate(press, false);
+  const box = page.getByRole("dialog", { name: "Reset all settings?" });
+  await expect(box).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  // A press told to leave the focus where it is leaves it there.
+  await sheet(page).getByTestId("settings-editor").focus();
+  await opener.evaluate(press, true);
+  await expect(box).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect(sheet(page).getByTestId("settings-editor")).toBeFocused();
+});
+
 // A Test button that cannot be pressed says why, in words on the
 // sheet that the button is described by (not only in a tooltip).
 test("a disabled Test button says why, visibly", async ({ gg }) => {

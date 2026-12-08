@@ -343,7 +343,7 @@ export function piecesOf(text: string, word: [number, number] | null, ws: number
 // A line or paragraph separator (U+2028, U+2029) is kept too, in a box of its own (`.sep`,
 // an inline block in the view): WebKit breaks the line at one even where the text keeps its
 // white space, and the row is one line high whatever its text. The break stays inside the box.
-// (A line with a NUL is drawn piece by piece, its separators bare: see drawnAsHtml.)
+// (A line with a NUL is drawn piece by piece, and boxes them the same way: `separated`.)
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
   "<": "&lt;",
@@ -364,6 +364,15 @@ const escapeHtml = (text: string) => text.replace(/[&<>"'\r\u2028\u2029]/g, (c) 
  * (`&#0;` is U+FFFD). Such a line (a file git is told is text) is drawn piece by piece.
  */
 export const drawnAsHtml = (pieces: Piece[]): boolean => pieces.every((p) => !p.text.includes("\0"));
+
+/**
+ * `text` in parts, each line or paragraph separator a part of its own: what a line drawn
+ * piece by piece (see `drawnAsHtml`) boxes as `piecesHtml` does.
+ */
+export const separated = (text: string): string[] => (/[\u2028\u2029]/.test(text) ? text.split(/([\u2028\u2029])/).filter((part) => part !== "") : [text]);
+
+/** Whether `part` (of `separated`) is a line or paragraph separator. */
+export const isSeparator = (part: string): boolean => part === "\u2028" || part === "\u2029";
 
 /** The class of piece `p`: its mark, where a changed part cut in pieces is, and its syntax colour. */
 export function pieceClass(p: Piece): string {

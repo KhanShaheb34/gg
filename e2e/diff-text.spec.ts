@@ -27,7 +27,8 @@ const FILES: Record<string, [string, string]> = {
   ],
   "crlf.ts": ["export const gone = 0;\r\n", 'export const a = 1;\r\nexport const b = "two";\r\n// three\r\n'],
   "mixed.ts": ["export const gone = 0;\n", 'export const a = 1;\r\nexport const b = "two";\n// three\r\nlet d = 4;\n'],
-  "nul.ts": ["export const gone = 0;\n", 'export const z = "a\u0000b";\nexport const y = 2;\n'],
+  // A line with a NUL is drawn another way (piece by piece): one with separators as well.
+  "nul.ts": ["export const gone = 0;\n", 'export const z = "a\u0000b";\nexport const y = 2;\nconst both = "\u0000\u2028\u2029";\n'],
 };
 
 const repo: RepoScript = (git, write) => {

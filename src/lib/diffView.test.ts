@@ -8,6 +8,8 @@ import {
   pairsOf,
   pieceClass,
   drawnAsHtml,
+  isSeparator,
+  separated,
   piecesHtml,
   piecesOf,
   rowsOf,
@@ -288,6 +290,14 @@ describe("a line's HTML", () => {
     // The text the parser gives back is the line's own.
     expect(html.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"')).toBe(text);
     expect(drawnAsHtml([{ text }])).toBe(true);
+  });
+
+  it("gives a line drawn piece by piece its separators as parts of their own", () => {
+    expect(separated("plain")).toEqual(["plain"]);
+    expect(separated("a\u2028b\u2029")).toEqual(["a", "\u2028", "b", "\u2029"]);
+    expect(separated("\u2028\u2028").every(isSeparator)).toBe(true);
+    expect(separated("a\0\u2029b").join("")).toBe("a\0\u2029b");
+    expect(isSeparator("a")).toBe(false);
   });
 
   it("is not used for a line with a NUL, which the parser drops", () => {

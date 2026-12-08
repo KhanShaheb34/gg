@@ -339,10 +339,24 @@ export function piecesOf(text: string, word: [number, number] | null, ws: number
 // What the HTML parser would change in a line's text if it came as itself: the markup
 // characters, and a carriage return (the parser makes CR, and CR LF, a line feed, which breaks
 // the row). As a character reference a CR stays a CR, as it is in a text node.
-const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "\r": "&#13;" };
+//
+// A line or paragraph separator (U+2028, U+2029) is kept too, in a box of its own (`.sep`,
+// an inline block in the view): WebKit breaks the line at one even where the text keeps its
+// white space, and the row is one line high whatever its text. The break stays inside the box.
+// (A line with a NUL is drawn piece by piece, its separators bare: see drawnAsHtml.)
+const ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+  "\r": "&#13;",
+  "\u2028": '<span class="sep">\u2028</span>',
+  "\u2029": '<span class="sep">\u2029</span>',
+};
 
 /** `text` safe as HTML text, every character kept as it is. */
-const escapeHtml = (text: string) => text.replace(/[&<>"'\r]/g, (c) => ESCAPES[c]);
+const escapeHtml = (text: string) => text.replace(/[&<>"'\r\u2028\u2029]/g, (c) => ESCAPES[c]);
 
 /**
  * Whether a line's pieces can be drawn as HTML (`piecesHtml`) with exactly their text: not

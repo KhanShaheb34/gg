@@ -981,6 +981,12 @@
     word-break: break-all;
   }
 
+  /* A line or paragraph separator in the text (see piecesHtml): WebKit breaks the line at one,
+     and inside this box the break changes nothing of the row. */
+  .text :global(.sep) {
+    display: inline-block;
+  }
+
   /* The part of the line that changed, against the line that replaced it. */
   .text :global(.word) {
     border-radius: 2px;

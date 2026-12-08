@@ -275,9 +275,18 @@ describe("a line's HTML", () => {
     expect(html).toContain('<span class="syn-string">&quot;c&#13;&quot;</span>');
   });
 
-  it("leaves every other control character as it is: tab, form feed, line and paragraph separators, bidi controls, C1", () => {
-    const text = "\t\f\v\u2028\u2029\u202e\u2066\u200f\u0085\u001b\ufeff";
+  it("leaves every other control character as it is: tab, form feed, bidi controls, C1", () => {
+    const text = "\t\f\v\u202e\u2066\u200f\u0085\u001b\ufeff";
     expect(piecesHtml([{ text }])).toBe(text);
+    expect(drawnAsHtml([{ text }])).toBe(true);
+  });
+
+  it("keeps a line or paragraph separator, in a box of its own so that no engine breaks the row at it", () => {
+    const text = 'ls = "\u2028", ps = "\u2029";';
+    const html = piecesHtml([{ text }]);
+    expect(html).toBe('ls = &quot;<span class="sep">\u2028</span>&quot;, ps = &quot;<span class="sep">\u2029</span>&quot;;');
+    // The text the parser gives back is the line's own.
+    expect(html.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"')).toBe(text);
     expect(drawnAsHtml([{ text }])).toBe(true);
   });
 

@@ -817,7 +817,8 @@
     color: var(--accent);
   }
 
-  .sep {
+  /* The toolbar's divider only: a line's separator character has the same class (`.text .sep`). */
+  .tools .sep {
     width: 1px;
     height: 16px;
     margin: 0 4px;

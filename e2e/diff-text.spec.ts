@@ -60,6 +60,11 @@ const drawn = (page: Page) =>
           boxes: cell.getClientRects().length,
           h: r.getBoundingClientRect().height,
           cr: r.classList.contains("cr"),
+          // A separator character's box is its own alone: no bar, no room around it.
+          styled: [...cell.querySelectorAll<HTMLElement>(".sep")].filter((s) => {
+            const c = getComputedStyle(s);
+            return c.marginLeft !== "0px" || c.marginRight !== "0px" || c.backgroundColor !== "rgba(0, 0, 0, 0)";
+          }).length,
         };
       }),
     );
@@ -119,6 +124,7 @@ for (const coloured of [true, false]) {
         for (const r of rows) {
           expect(r.boxes, `${file}: ${JSON.stringify(r.text)} on one line`).toBe(1);
           expect(r.h, `${file}: ${JSON.stringify(r.text)} one row high`).toBe(height);
+          expect(r.styled, `${file}: ${JSON.stringify(r.text)} separators drawn bare`).toBe(0);
         }
         // The CR is marked only where changed lines' endings mix.
         const crs = rows.filter((r) => r.cr).length;

@@ -1,8 +1,12 @@
 # Builds and tests gg on macOS, Linux and Windows: formatting, clippy, the Rust tests, the
 # UI's checks and tests, the end-to-end tests (Chromium against the dev server), and the
 # app's own bundles for each platform, kept for a week; then the core's tests once more with
-# the oldest git gg accepts, and the end-to-end tests in WebKit (for information). No secrets:
-# nothing is signed or published here (release.yml does releases).
+# the oldest git gg accepts, and, on main, the end-to-end tests in WebKit (for information).
+# No secrets: nothing is signed or published here (release.yml does releases).
+#
+# macOS runners are the scarce ones: when several runs want one at once GitHub cancels a job
+# no runner took within a quarter of an hour. So a pull request asks for one only (the
+# macOS build), and rerun-unstarted.yml starts a job that was cancelled that way again.
 name: CI
 
 # A branch with a pull request is tested by the pull_request run alone (a push to it would
@@ -189,8 +193,15 @@ jobs:
   # Linux (WebKitGTK); the job above runs them in Chromium, which only Windows' WebView2 is.
   # For information until it is green: a failure here does not fail the run (the job shows
   # red, and its traces are kept), so that what WebKit does differently can be worked through.
+  #
+  # It takes a macOS runner for half an hour or more, so it does not run beside the macOS
+  # build (it waits for the builds, and is skipped when one fails), and not for every push to
+  # a pull request: on main, when the workflow is run by hand, and for a pull request
+  # labelled `webkit` (the label is read when the run starts: push or re-run after adding it).
   e2e-webkit:
     name: end-to-end in WebKit (informational)
+    needs: build
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'webkit')
     runs-on: macos-latest
     timeout-minutes: 120
     continue-on-error: true

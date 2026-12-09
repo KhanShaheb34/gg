@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { expect, makeRepo, openFolder, STATUS_BAR_H, test } from "./fixtures";
+import { CLIPBOARD, expect, makeRepo, openFolder, STATUS_BAR_H, test } from "./fixtures";
 
 test.use({ timezoneId: "UTC" });
 
@@ -60,7 +60,9 @@ test("shows the commit: full hash, parents, author, date and the whole message",
   expect(await p.getByTestId("details-message").innerText()).toContain("    Indented line keeps   its spacing.");
 
   // Content is selectable, chrome is not.
-  const userSelect = (l: Locator) => l.evaluate((el) => getComputedStyle(el).userSelect);
+  // As the engine applies it: WebKit says it under its prefixed name (where the other reads
+  // "auto" for what takes it from around it), and the others answer to both names alike.
+  const userSelect = (l: Locator) => l.evaluate((el) => getComputedStyle(el).webkitUserSelect || getComputedStyle(el).userSelect);
   expect(await userSelect(p.getByTestId("details-message"))).toBe("text");
   expect(await userSelect(p.getByTestId("details-hash"))).toBe("text");
   expect(await userSelect(fileRow(p, "app/routes/r.py").locator(".name"))).toBe("text");
@@ -153,7 +155,7 @@ test("clicking a parent selects that commit and scrolls to it", async ({ gg }) =
 
 test("the hash is copied when clicked", async ({ gg, context }) => {
   const { page } = gg;
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await context.grantPermissions(CLIPBOARD);
   await page.goto("/");
   await open(page, gg.repoPath("details"));
   await rowWith(page, "Main work").click();

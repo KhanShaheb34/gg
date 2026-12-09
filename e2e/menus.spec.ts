@@ -4,9 +4,9 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { closeButton, expect, openFolder, runOp, test } from "./fixtures";
+import { CLIPBOARD, closeButton, expect, openFolder, runOp, test } from "./fixtures";
 
-test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+test.use({ permissions: CLIPBOARD });
 
 async function open(page: Page, dir: string) {
   page.once("dialog", (dialog) => dialog.accept(dir));
@@ -314,7 +314,8 @@ test("the menu closes on scroll, an outside click and the window losing focus, a
   await expect(page.locator('[data-region="side-panel"]')).toHaveCount(0);
   const viewport = page.viewportSize()!;
   const area = (await grid(page).boundingBox())!; // above the details panel, now open
-  await page.mouse.click(viewport.width - 10, area.y + area.height - 12, { button: "right" });
+  // Clear of the graph's scrollbar, where the engine draws one that takes room: a click on it is no click on a row.
+  await page.mouse.click(viewport.width - 28, area.y + area.height - 12, { button: "right" });
   await expect(menu(page)).toBeVisible();
   const shown = (await menu(page).boundingBox())!;
   expect(shown.x).toBeGreaterThanOrEqual(0);

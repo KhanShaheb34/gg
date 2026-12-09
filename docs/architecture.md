@@ -201,7 +201,8 @@ Reads follow the same path without the queue: `get_snapshot`, `get_rows`,
   same version), and the end-to-end tests in WebKit on macOS (`GG_E2E_BROWSER=webkit`; for
   information until it is green: its failures do not fail the run; it runs on main, by
   hand, and for a pull request labelled `webkit`, after the builds, so that a pull request
-  asks for one macOS runner only). macOS runners are scarce: a job GitHub cancels because
+  asks for one macOS runner only; the job turns macOS's "Keyboard navigation" on, without
+  which WebKit's Tab stops only at text fields and lists). macOS runners are scarce: a job GitHub cancels because
   no runner took it is started again by `rerun-unstarted.yml`, twice at most. On CI a failed
   end-to-end test is tried once more; one that passed only then is named in a warning and in
   the job's summary (`e2e/flaky-reporter.ts`).

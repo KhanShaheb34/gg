@@ -1340,9 +1340,17 @@ async fn an_ignored_folder_above_the_old_bound_is_looked_through_and_deleted() {
     }
     let h = harness().await;
     let id = h.open(repo.path()).await.repo_id;
-    let danger = asked(&h, id, &wt, DangerKind::RemoveWorktreeIgnoredFiles).await;
+    // Both steps walk the 210,000 files, so their time is the disk's: a loaded macOS runner
+    // has taken longer over one than the 20 s other operations get.
+    let slow = std::time::Duration::from_secs(180);
+    let out = h.run_within(slow, id, remove(&wt, false), &[]).await;
+    assert_eq!(out.status, OpStatus::NeedsConfirmation, "{out:#?}");
+    assert_eq!(out.dangers.len(), 1, "{:#?}", out.dangers);
+    assert_eq!(out.dangers[0].kind, DangerKind::RemoveWorktreeIgnoredFiles);
+    assert!(wt.is_dir(), "nothing removed yet");
+    assert_eq!(out.log_from, 0, "nothing written");
     let out = h
-        .run_with(id, remove(&wt, false), &confirmed(&[danger]))
+        .run_within(slow, id, remove(&wt, false), &confirmed(&out.dangers))
         .await;
     assert_eq!(out.status, OpStatus::Done, "{out:#?}");
     assert!(!wt.exists());

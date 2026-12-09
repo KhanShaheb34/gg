@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, type GG, openFolder, test } from "./fixtures";
+import { CLIPBOARD, expect, type GG, openFolder, test } from "./fixtures";
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -607,7 +607,7 @@ test("gh missing: pull requests are not listed, and a push leaves the side panel
 
 test("a pull request's view: state, number, the title in full, base ← head, Open in browser, Copy link, Refresh, and as of when once stale", async ({ gg }) => {
   const { page } = gg;
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.context().grantPermissions(CLIPBOARD);
   await page.clock.install();
   gg.git("prs", "switch", "-q", "fix/typo");
   const long = "Fix the typo in the README's first line, which said teh where it meant the, and the one in the parser's error message";

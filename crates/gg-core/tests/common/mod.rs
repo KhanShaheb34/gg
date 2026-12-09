@@ -117,8 +117,21 @@ impl Harness {
         request: OpRequest,
         confirmed: &[Confirmed],
     ) -> OpOutcome {
+        self.run_within(TIMEOUT, id, request, confirmed).await
+    }
+
+    /// As [`Harness::run_with`], waited for as long as `limit`: for an operation whose time is
+    /// the disk's (one that walks hundreds of thousands of files), which a loaded machine can
+    /// take longer over than [`TIMEOUT`].
+    pub async fn run_within(
+        &self,
+        limit: Duration,
+        id: u32,
+        request: OpRequest,
+        confirmed: &[Confirmed],
+    ) -> OpOutcome {
         let request = self.at_head(id, request).await;
-        tokio::time::timeout(TIMEOUT, self.m.run_op(id, request, confirmed))
+        tokio::time::timeout(limit, self.m.run_op(id, request, confirmed))
             .await
             .expect("the operation ends")
             .expect("run_op")

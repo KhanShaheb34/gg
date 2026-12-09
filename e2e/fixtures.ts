@@ -113,6 +113,12 @@ export function otherClone(dir: string): string {
   return path.join(path.dirname(dir), `${path.basename(dir)}-other`);
 }
 
+/**
+ * The permissions a test that reads or writes the clipboard grants. WebKit knows no
+ * `clipboard-write` (Playwright refuses the grant: "Unknown permission"), and writes without it.
+ */
+export const CLIPBOARD = process.env.GG_E2E_BROWSER === "webkit" ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"];
+
 /** Subject of commit `i` (1 = oldest) of the `big` fixture. */
 export const bigSubject = (i: number) => `Big commit ${i}`;
 /** Number of commits in the `big` fixture. */
@@ -1180,8 +1186,10 @@ export function startDevserver(
       ...(binary === DEVSERVER ? ["--fake-updates", updatesDir(home)] : []),
       // The Pull requests page: no floor between its loads, and clones from local folders
       // (`<home>/remotes/<owner>/<name>.git`), never the network, through CLONE_HOOK.
+      // A diff's colours: 20 s to arrive in, not the app's 1.5 s, which this unoptimised build
+      // on a busy machine can take over a small file (the diff would stay plain).
       ...(binary === DEVSERVER
-        ? ["--inbox-every-ms", "0", "--clone-source", path.join(home, "remotes"), "--clone-hook", path.join(home, "tools", "clone-hook")]
+        ? ["--syntax-budget-ms", "20000", "--inbox-every-ms", "0", "--clone-source", path.join(home, "remotes"), "--clone-hook", path.join(home, "tools", "clone-hook")]
         : []),
       ...extraArgs,
     ],

@@ -31,7 +31,7 @@ export function openFileMenu(
   const history = repoId !== null && historyAt ? { repoId, at: historyAt } : null;
   openMenu(at, fileMenu(target, showChanges !== undefined, uncommitted, history !== null), (id) => {
     if (id === "file.diff") showChanges?.();
-    else if (id === "file.history" && history) showDialog(FileHistorySheet, { repoId: history.repoId, path: file.path, at: history.at });
+    else if (id === "file.history" && history) showDialog(FileHistorySheet, { repoId: history.repoId, path: file.path, headPath: file.headPath, at: history.at });
     else if (id === "file.stash") uncommitted?.stash();
     else if (id === "file.discard") uncommitted?.discard();
     else if (id === "file.copy") void copyText(file.path, "path", row);

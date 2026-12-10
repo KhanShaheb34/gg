@@ -18,6 +18,8 @@ export type FileTarget = {
    * active one, of a repository that is not open.
    */
   notHere?: string;
+  /** The name HEAD has it under, for its History, where that is another (a rename staged, not committed yet). */
+  headPath?: string;
 };
 
 /** What Stash and Discard of a Commit tab row act on, and why they cannot now (if they cannot). */

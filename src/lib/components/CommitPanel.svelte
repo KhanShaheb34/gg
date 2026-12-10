@@ -281,8 +281,11 @@
   // folder; not git's merge message left as offered). One kept from before fills an empty
   // field once read, and says so, with Discard.
   $effect(() => {
-    if (message === "") commitDrafts.delete(path);
-    else commitDrafts.set(path, message);
+    // Under the amend's message, the draft is what was typed before the tick (as kept below):
+    // the panel opened again starts unticked, with that.
+    const draft = message === amendMessage ? beforeAmend : message;
+    if (draft === "") commitDrafts.delete(path);
+    else commitDrafts.set(path, draft);
   });
   let restored = $state(untrack(() => restoredFrom.has(path)));
   $effect(() => {
@@ -411,8 +414,10 @@
               ? "A commit is under way"
               : undefined;
     const repoId = view.repoId;
+    // A rename not committed yet: HEAD has the file under its old name, whose History it is.
+    const headPath = f.status === "R" && f.origPath !== null ? f.origPath : undefined;
     // Found again by its path when chosen: the list may have been read again meanwhile.
-    openFileMenu(repoId, { path: f.path, notHere }, at, row, keyboard, () => showChangesOf(f.path), {
+    openFileMenu(repoId, { path: f.path, notHere, headPath }, at, row, keyboard, () => showChangesOf(f.path), {
       count: paths.length,
       disabledReason,
       stash: () => showDialog(StashSaveDialog, { repoId, untracked: 0, worktree: path, paths }),
@@ -633,6 +638,14 @@
     untrack(() => {
       if (amend) void setAmend(false);
     });
+  });
+
+  // Amend no longer offered (a conflict came, a stash applied elsewhere): the tick goes, and
+  // the message typed before it comes back, so a commit never takes the last one's message
+  // without amending it.
+  $effect(() => {
+    if (!amend || amendOffered || files === null || pending !== null) return;
+    untrack(() => void setAmend(false));
   });
 
   // ---- Generate with AI ----

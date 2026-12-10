@@ -121,3 +121,20 @@ test("history follows a rename, from Committed on branch; a commit's file has it
   await sheet(page).getByRole("button", { name: "Close" }).click();
   await expect(sheet(page)).toHaveCount(0);
 });
+
+test("a rename staged, not committed yet: its History is the old name's; its Blame the new file's", async ({ gg }) => {
+  const { page } = gg;
+  gg.git("tools", "mv", "src/parser.ts", "src/reader.ts");
+  await page.goto("/");
+  await open(page, gg.repoPath("tools"));
+  await page.keyboard.press("ControlOrMeta+k");
+
+  await historyOf(page, changed(page, "src/reader.ts"));
+  await expect(sheet(page).getByTestId("file-history-path")).toHaveText("src/reader.ts");
+  await expect(commits(page)).toHaveCount(1);
+  await expect(commits(page).first()).toContainText("Add the parser");
+  await tab(page, "Blame").click();
+  await expect(sheet(page).getByTestId("file-blame")).toContainText("export const parse = 2;");
+  await page.keyboard.press("Escape");
+  await expect(sheet(page)).toHaveCount(0);
+});

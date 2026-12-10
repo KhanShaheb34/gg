@@ -30,11 +30,13 @@
     path: string;
     /** Where it is looked at: a worktree's file, or a commit's. */
     at: FileAt;
+    /** The name HEAD has it under, where that is another (a rename staged, not committed yet): its History is read by that. */
+    headPath?: string;
     tab?: Tab;
     close: () => void;
   };
 
-  let { repoId, path, at, tab: firstTab = "history", close }: Props = $props();
+  let { repoId, path, at, headPath, tab: firstTab = "history", close }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   let tab = $state<Tab>(firstTab);
@@ -61,7 +63,7 @@
       into.slow = false;
     }
   }
-  const readHistory = () => read(history, () => api.fileHistory(repoId, `history-${repoId}`, at, path));
+  const readHistory = () => read(history, () => api.fileHistory(repoId, `history-${repoId}`, at, headPath ?? path));
   const readBlame = () => read(blame, () => api.fileBlame(repoId, `blame-${repoId}`, at, path));
 
   // Each is read when first shown.
@@ -73,24 +75,44 @@
     });
   });
 
-  /** Goes to commit `hash` in the graph; with `file`, shows its changes there. False: it is not shown in the graph. */
+  /** The latest click's turn: an earlier one still on its way does nothing once it lands. */
+  let going = 0;
+  /** The sheet was closed (by the user, or by a click that went): nothing still on its way acts. */
+  let closed = false;
+  function dismiss() {
+    closed = true;
+    close();
+  }
+
+  /**
+   * Goes to commit `hash` in the graph; with `file`, shows its changes there. The sheet closes
+   * once the graph has the commit selected; it stays open (to try again) when the commit is
+   * not shown in the graph as filtered, or could not be looked up or selected.
+   */
   async function goTo(hash: string, file?: FileCommit) {
     const view = findRepoView(repoId);
     if (!view) return;
+    const turn = ++going;
+    const current = () => turn === going && !closed;
     let index: number | null;
     try {
       index = await api.findRow(repoId, hash);
-    } catch {
-      index = null;
+    } catch (e) {
+      if (current()) toast("error", `That commit could not be looked for in the graph: ${e instanceof Error ? e.message : String(e)}`);
+      return;
     }
+    if (!current()) return;
     if (index === null) {
       toast("info", "That commit is not shown in the graph as filtered.");
       return;
     }
-    close();
-    await view.selectRow(index, true, { hash });
-    // The row was found, so the file's changes in it show even where the selection is still
-    // on its way (the graph reading its rows again).
+    const selected = await view.selectRow(index, true, { hash });
+    if (!current()) return;
+    if (!selected) {
+      toast("error", "The graph could not show that commit. Try again.");
+      return;
+    }
+    dismiss();
     if (file) {
       const shown: DiffFile = { path: file.path, oldPath: file.oldPath, status: file.status };
       openDiff(diffOf(repoId), { kind: "commit", commit: hash, parents: file.parents }, [shown], shown);
@@ -163,6 +185,23 @@
     }
     return out;
   });
+  /**
+   * The blame scrolled: a commit's button that has the focus and stops being drawn (a run's
+   * commit is said on its first line in view only) gives the focus to the region first, so it
+   * stays in the sheet.
+   */
+  function onBlameScroll(e: Event) {
+    const el = e.currentTarget as HTMLDivElement;
+    const next = el.scrollTop;
+    const now = document.activeElement;
+    if (lines && now instanceof HTMLElement && now !== el && el.contains(now)) {
+      const i = Number(now.closest<HTMLElement>("[data-line]")?.dataset.line ?? 1) - 1;
+      const says = i === 0 || lines.owners[i - 1] !== lines.owners[i] || i === Math.max(0, Math.floor(next / LINE_H));
+      if (!says) el.focus({ preventScroll: true });
+    }
+    scrollTop = next;
+  }
+
   /** Columns the line numbers need. */
   const digits = $derived(String(lines?.lines.length ?? 1).length);
 
@@ -189,7 +228,7 @@
   const whenLong = (secs: number) => formatDateLong(secs, app.settings.dateFormat);
 </script>
 
-<Sheet title={visibleText(name)} width={920} onClose={close} testid="file-history">
+<Sheet title={visibleText(name)} width={920} onClose={dismiss} testid="file-history">
   {#snippet aside()}
     <Segmented
       label="What to show of the file"
@@ -295,7 +334,7 @@
         tabindex="0"
         data-autofocus
         bind:this={scroller}
-        onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
+        onscroll={onBlameScroll}
         style:--digits={digits}
         data-testid="file-blame"
       >
@@ -484,6 +523,12 @@
     outline: none;
     font-family: var(--font-mono);
     font-size: var(--fs-sm);
+  }
+
+  /* Where the arrows and Page Down scroll, from the keyboard. */
+  .blame:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
 
   .lines {

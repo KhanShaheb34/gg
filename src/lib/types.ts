@@ -851,7 +851,9 @@ export type BlameBody =
   | { kind: "lines"; commits: BlameCommit[]; lines: string[]; owners: number[] }
   | { kind: "binary" }
   | { kind: "tooLarge" }
-  | { kind: "missing" };
+  | { kind: "missing" }
+  /** A worktree's file that is deleted on the disk. */
+  | { kind: "deleted" };
 export type FileBlame = { path: string; body: BlameBody };
 
 /**

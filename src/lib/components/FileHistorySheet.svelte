@@ -274,6 +274,8 @@
             A binary file has no lines to blame.
           {:else if body.kind === "tooLarge"}
             This file is too large to blame here.
+          {:else if body.kind === "deleted"}
+            This file is deleted on the disk: there are no lines to blame.
           {:else if at.kind === "worktree"}
             This file is not committed yet: there is nothing to blame.
           {:else}

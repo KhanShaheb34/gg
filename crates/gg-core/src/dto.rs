@@ -822,6 +822,8 @@ pub enum BlameBody {
     TooLarge,
     /// The file is not there (not in that commit, or never committed).
     Missing,
+    /// A worktree's file that is deleted on the disk (it may still be committed).
+    Deleted,
 }
 
 /// One file's blame (`file_blame`).

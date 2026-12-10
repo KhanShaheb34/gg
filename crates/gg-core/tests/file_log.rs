@@ -347,3 +347,125 @@ async fn a_worktrees_blame_runs_no_filter_of_the_repository() {
     assert_eq!(lines, ["one", "two"]);
     assert!(!marker.exists(), "a filter ran for a blame");
 }
+
+#[tokio::test]
+async fn a_merge_that_resolved_the_file_anew_is_in_its_history_and_the_first_commit_always_is() {
+    let repo = TestRepo::new();
+    // The first commit's files are listed whatever the user's configuration says.
+    repo.git(&["config", "log.showRoot", "false"]);
+    repo.write("f.txt", body(&[]));
+    repo.commit_all("Add f");
+    repo.branch("side");
+    repo.checkout("side");
+    repo.write("f.txt", body(&[(5, "side five")]));
+    let side = repo.commit_all("Side changes five");
+    repo.checkout("main");
+    repo.write("f.txt", body(&[(5, "main five")]));
+    repo.commit_all("Main changes five");
+    assert!(!repo.git_succeeds(&["merge", "-q", "--no-edit", "side"]));
+    repo.write("f.txt", body(&[(5, "both fives")]));
+    repo.git(&["add", "f.txt"]);
+    repo.git(&["commit", "-q", "--no-edit"]);
+    let resolved = repo.git(&["rev-parse", "HEAD"]).trim().to_owned();
+    // A merge that only takes a side's version is not listed: the side's commit is.
+    repo.branch("side2");
+    repo.checkout("side2");
+    repo.write("f.txt", body(&[(5, "both fives"), (9, "nine")]));
+    repo.commit_all("Side changes nine");
+    repo.checkout("main");
+    repo.write("other.txt", "other\n");
+    repo.commit_all("Something else");
+    repo.git(&["merge", "-q", "--no-edit", "side2"]);
+    let h = harness().await;
+    let snap = h.open(repo.path()).await;
+    let got = history(&h.m, snap.repo_id, &worktree(repo.path()), "f.txt")
+        .await
+        .unwrap();
+    // (The merge's date is its own: the order is not checked.)
+    let mut subjects: Vec<&str> = got.commits.iter().map(|c| c.subject.as_str()).collect();
+    subjects.sort_unstable();
+    assert_eq!(
+        subjects,
+        [
+            "Add f",
+            "Main changes five",
+            "Merge branch 'side'",
+            "Side changes five",
+            "Side changes nine",
+        ]
+    );
+    let merge = got.commits.iter().find(|c| c.hash == resolved).unwrap();
+    assert_eq!(merge.parents.len(), 2);
+    assert_eq!(merge.status, EntryStatus::M);
+    assert_eq!(merge.path, "f.txt");
+    assert!(got.commits.iter().any(|c| c.hash == side));
+    let first = got.commits.last().unwrap();
+    assert_eq!(
+        (first.subject.as_str(), first.status),
+        ("Add f", EntryStatus::A)
+    );
+}
+
+#[tokio::test]
+async fn a_name_with_the_historys_separators_or_a_replacement_character_is_its_own() {
+    let repo = TestRepo::new();
+    // (Windows takes no control character in a file's name.)
+    let odd = if cfg!(windows) {
+        "r file.txt"
+    } else {
+        "r\u{1e}fi\u{1f}le.txt"
+    };
+    let literal = "x\u{FFFD}y.txt";
+    repo.write(odd, "one\n");
+    repo.write(literal, "one\n");
+    repo.commit_all("Add them");
+    // A neighbour the lossy name's glob would take.
+    repo.write("xay.txt", "a\n");
+    repo.commit_all("Add a neighbour");
+    repo.write(literal, "one\ntwo\n");
+    let second = repo.commit_all("Two");
+    let h = harness().await;
+    let snap = h.open(repo.path()).await;
+    let got = history(&h.m, snap.repo_id, &worktree(repo.path()), odd)
+        .await
+        .unwrap();
+    assert_eq!(got.commits.len(), 1);
+    assert_eq!(got.commits[0].path, odd);
+    let got = history(&h.m, snap.repo_id, &worktree(repo.path()), literal)
+        .await
+        .unwrap();
+    let subjects: Vec<&str> = got.commits.iter().map(|c| c.subject.as_str()).collect();
+    assert_eq!(subjects, ["Two", "Add them"]);
+    let got = blame(&h.m, snap.repo_id, &worktree(repo.path()), literal)
+        .await
+        .unwrap();
+    let BlameBody::Lines {
+        commits,
+        lines,
+        owners,
+    } = got.body
+    else {
+        panic!("lines expected: {:?}", got.body);
+    };
+    assert_eq!(lines, ["one", "two"]);
+    assert_eq!(commits[owners[1] as usize].hash, second);
+}
+
+#[tokio::test]
+async fn a_file_deleted_on_the_disk_says_so_for_its_blame() {
+    let repo = TestRepo::new();
+    repo.write("a.txt", "one\n");
+    repo.commit_all("Add a");
+    std::fs::remove_file(repo.path().join("a.txt")).unwrap();
+    let h = harness().await;
+    let snap = h.open(repo.path()).await;
+    let got = blame(&h.m, snap.repo_id, &worktree(repo.path()), "a.txt")
+        .await
+        .unwrap();
+    assert_eq!(got.body, BlameBody::Deleted);
+    // Its history is still there.
+    let got = history(&h.m, snap.repo_id, &worktree(repo.path()), "a.txt")
+        .await
+        .unwrap();
+    assert_eq!(got.commits.len(), 1);
+}

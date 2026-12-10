@@ -148,12 +148,28 @@ fn release_view(repo: &Repo, view: &str, stop: &Arc<Stop>) {
 }
 
 async fn history(runner: &GitRunner, cwd: &Path, rev: &str, path: &str) -> Result<FileHistory> {
+    let mut got = log(runner, cwd, rev, &format!(":(literal){path}"), true).await?;
+    if got.commits.is_empty() && path.contains('\u{FFFD}') {
+        // A name git gave with bytes that are not UTF-8 reached the UI with U+FFFD for them:
+        // a glob finds it, which `--follow` does not take (its history without its renames,
+        // then). The glob may name other files: only the commits of the one whose name reads
+        // the same are kept.
+        got = log(runner, cwd, rev, &pathspec(path), false).await?;
+        got.commits.retain(|c| c.path == path);
+    }
+    Ok(got)
+}
+
+/// `git log` of the files `spec` names, from `rev`, following renames with `follow`.
+async fn log(
+    runner: &GitRunner,
+    cwd: &Path,
+    rev: &str,
+    spec: &str,
+    follow: bool,
+) -> Result<FileHistory> {
     // One more than is listed says whether there are more.
     let count = format!("--max-count={}", HISTORY_COMMITS + 1);
-    let spec = pathspec(path);
-    // A name read lossily is a glob, which `--follow` does not take: its history without
-    // its renames, then.
-    let follow = !path.contains('\u{FFFD}');
     let mut args = vec!["log"];
     if follow {
         args.push("--follow");
@@ -162,19 +178,27 @@ async fn history(runner: &GitRunner, cwd: &Path, rev: &str, path: &str) -> Resul
         "-M",
         "-z",
         "--name-status",
+        // The first commit's files are listed whatever `log.showRoot` says.
+        "--root",
+        // A merge that resolved the file to something neither side had is listed (one that
+        // only took a side's version is not: that side's commits are).
+        "--diff-merges=dense-combined",
         "--no-show-signature",
         "--no-color",
         HISTORY_FORMAT,
         count.as_str(),
         rev,
         "--",
-        spec.as_str(),
+        spec,
     ]);
     let cap = Cap {
         bytes: 8 * 1024 * 1024,
         lines: usize::MAX,
     };
     let read = read_capped(runner, cwd, &args, cap).await?;
+    if runner.is_stopped() {
+        return Err(CoreError::new(ErrorCode::Io, STOPPED));
+    }
     if !read.over && read.code != 0 {
         // Before the first commit there is no HEAD: no history yet.
         if is_unborn(&read.stderr) {
@@ -203,51 +227,69 @@ fn is_unborn(stderr: &str) -> bool {
         || stderr.contains("bad revision 'HEAD'")
 }
 
-/// The commits of [`HISTORY_FORMAT`]'s output with `-z --name-status`.
+/// The commits of [`HISTORY_FORMAT`]'s output with `-z --name-status`, read in order: a
+/// commit's fields up to the format's end (its last separator and a NUL), then its entry for
+/// the file, NUL after each of its parts (a rename or copy: the letter and score, the old
+/// name, the new one), so a name is taken whole whatever characters it has. A merge's entry
+/// has two letters; one with no entry (a merge that only took a side's version) is left out.
 fn parse_history(text: &str) -> Vec<FileCommit> {
-    text.split(RECORD)
-        .filter(|r| !r.is_empty())
-        .filter_map(|record| {
-            let mut fields = record.splitn(6, FIELD);
-            let hash = fields.next()?.to_owned();
-            let parents = fields
-                .next()?
-                .split_whitespace()
-                .map(str::to_owned)
-                .collect();
-            let author = fields.next()?.to_owned();
-            let time = fields.next()?.parse().unwrap_or(0);
-            let subject = fields.next()?.to_owned();
-            // What follows the format: NUL, a newline, then the file's entry, NUL between
-            // its parts (a rename or copy: the letter and score, the old name, the new one).
-            let rest = fields.next().unwrap_or("");
-            // Only the entry's letter has the newline before it: a name is taken as it is.
-            let mut parts = rest.split('\0').skip_while(|p| p.trim().is_empty());
-            let (status, path, old_path) = match parts.next() {
-                Some(letter) => {
-                    let status = status_of(letter.trim_start_matches('\n'));
-                    let first = parts.next().unwrap_or("").to_owned();
-                    if matches!(status, EntryStatus::R | EntryStatus::C) {
-                        let new = parts.next().unwrap_or("").to_owned();
-                        (status, new, Some(first))
-                    } else {
-                        (status, first, None)
-                    }
-                }
-                None => (EntryStatus::M, String::new(), None),
-            };
-            (!hash.is_empty()).then_some(FileCommit {
-                hash,
-                parents,
-                author,
-                time,
-                subject,
-                path,
-                old_path,
-                status,
-            })
-        })
-        .collect()
+    const END: &str = "\u{1f}\0";
+    let mut commits = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(RECORD) {
+        rest = &rest[start + RECORD.len_utf8()..];
+        let Some(end) = rest.find(END) else { break };
+        let header = &rest[..end];
+        rest = &rest[end + END.len()..];
+        let mut fields = header.splitn(5, FIELD);
+        let (Some(hash), Some(parents), Some(author), Some(time), Some(subject)) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) else {
+            continue;
+        };
+        // Before the entry's letter: a newline, or (a merge's) a NUL.
+        rest = rest.trim_start_matches(['\n', '\0']);
+        if rest.is_empty() || rest.starts_with(RECORD) {
+            continue;
+        }
+        let mut part = || {
+            let (p, after) = rest.split_once('\0').unwrap_or((rest, ""));
+            rest = after;
+            p.to_owned()
+        };
+        let letters = part();
+        // A merge's (combined) entry has a letter for each parent and names the file once.
+        let combined = letters.len() > 1 && !letters.as_bytes()[1].is_ascii_digit();
+        let status = if combined {
+            EntryStatus::M
+        } else {
+            status_of(&letters)
+        };
+        let first = part();
+        let (path, old_path) = if matches!(status, EntryStatus::R | EntryStatus::C) {
+            (part(), Some(first))
+        } else {
+            (first, None)
+        };
+        if hash.is_empty() {
+            continue;
+        }
+        commits.push(FileCommit {
+            hash: hash.to_owned(),
+            parents: parents.split_whitespace().map(str::to_owned).collect(),
+            author: author.to_owned(),
+            time: time.parse().unwrap_or(0),
+            subject: subject.to_owned(),
+            path,
+            old_path,
+            status,
+        });
+    }
+    commits
 }
 
 fn status_of(letter: &str) -> EntryStatus {
@@ -271,10 +313,6 @@ async fn blame(
         path: path.to_owned(),
         body,
     };
-    // `git blame` takes the path itself, not a pathspec: a name read lossily cannot be given.
-    if path.contains('\u{FFFD}') {
-        return Ok(body(BlameBody::Missing));
-    }
     let mut args: Vec<String> = Vec::new();
     if commit.is_none() {
         // The file on the disk is read: no filter of the repository's runs for it.
@@ -287,11 +325,11 @@ async fn blame(
     }
     args.extend(["--".to_owned(), path.to_owned()]);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // The file's lines are counted as they are read (each comes with a header line or a
+    // dozen, so git's lines say little of the file's).
     let cap = Cap {
         bytes: BLAME_BYTES,
-        // Each line of the file is a header line and its own, the first of a commit a dozen
-        // more.
-        lines: BLAME_LINES * 4,
+        lines: usize::MAX,
     };
     let read = read_capped(runner, cwd, &args, cap).await?;
     if runner.is_stopped() {
@@ -301,9 +339,15 @@ async fn blame(
         return Ok(body(BlameBody::TooLarge));
     }
     if read.code != 0 {
-        // Not in that commit (deleted there, or new and not committed yet).
+        // Not in that commit (deleted there, or new and not committed yet). `git blame` takes
+        // the path itself, not a pathspec: a name read lossily (U+FFFD for bytes that are not
+        // UTF-8) is not found either.
         if read.stderr.contains("no such path") || read.stderr.contains("no such ref") {
             return Ok(body(BlameBody::Missing));
+        }
+        // A worktree's file that is deleted on the disk.
+        if commit.is_none() && read.stderr.contains("Cannot lstat") {
+            return Ok(body(BlameBody::Deleted));
         }
         return Err(git_failed(&args, read.code, &read.stderr));
     }
@@ -410,6 +454,22 @@ mod tests {
         assert_eq!(commits[0].subject, "Say \"hi\"\tthere");
         assert_eq!(commits[0].status, EntryStatus::A);
         assert_eq!(commits[0].path, "a b.txt");
+    }
+
+    #[test]
+    fn a_merges_entry_names_the_file_once_and_one_without_an_entry_is_left_out() {
+        let text = format!(
+            "\u{1e}{A}\u{1f}{B} {B}\u{1f}Ada\u{1f}1\u{1f}Took a side\u{1f}\0\0\
+             \u{1e}{B}\u{1f}{A} {A}\u{1f}Ada\u{1f}1\u{1f}Resolved\u{1f}\0\0MM\0b\u{1e}.txt\0\
+             \u{1e}{A}\u{1f}\u{1f}Ada\u{1f}1\u{1f}Add\u{1f}\0\nA\0a.txt\0"
+        );
+        let commits = parse_history(&text);
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0].subject, "Resolved");
+        assert_eq!(commits[0].status, EntryStatus::M);
+        assert_eq!(commits[0].path, "b\u{1e}.txt");
+        assert_eq!(commits[0].old_path, None);
+        assert_eq!(commits[1].path, "a.txt");
     }
 
     #[test]

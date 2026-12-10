@@ -6,6 +6,7 @@ mod branch_files;
 pub mod clone;
 mod diff;
 mod fetch;
+mod file_log;
 mod inbox;
 mod loader;
 mod manager;

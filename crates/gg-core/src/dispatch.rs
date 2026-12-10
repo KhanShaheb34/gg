@@ -256,6 +256,18 @@ struct RevealFileArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FileLogArgs {
+    repo_id: u32,
+    /// The UI's name for the view it is shown in: a newer request for the same view stops
+    /// this one.
+    view: String,
+    at: crate::dto::FileAt,
+    /// Relative to the top of the worktree.
+    path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FileDiffArgs {
     repo_id: u32,
     /// The UI's name for the view it is shown in: a newer request for the same view stops
@@ -862,6 +874,22 @@ impl Core {
                             a.anyway,
                             self.store.settings().diff_syntax,
                         )
+                        .await?,
+                )
+            }
+            "file_history" => {
+                let a: FileLogArgs = parse(cmd, args)?;
+                to_json(
+                    self.repos()?
+                        .file_history(a.repo_id, &a.view, &a.at, &a.path)
+                        .await?,
+                )
+            }
+            "file_blame" => {
+                let a: FileLogArgs = parse(cmd, args)?;
+                to_json(
+                    self.repos()?
+                        .file_blame(a.repo_id, &a.view, &a.at, &a.path)
                         .await?,
                 )
             }

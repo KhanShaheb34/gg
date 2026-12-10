@@ -25,7 +25,7 @@ export interface SearchHost {
    * Scrolls row `index` into view (in the middle, with `center`) and selects it, unless the
    * rows are no longer those of `of.generation`.
    */
-  selectRow(index: number, center?: boolean, of?: { generation?: number }): Promise<void>;
+  selectRow(index: number, center?: boolean, of?: { generation?: number }): Promise<unknown>;
   /** Shows `e` to the user as "<message>". */
   notice(e: unknown, message: string): void;
 }

@@ -187,7 +187,10 @@ function report(repoId: number, outcome: OpOutcome, request: OpRequest): void {
   const showLog = (): ToastAction => ({ label: "Show log", keepOpen: true, run: () => showLog_(repoId, outcome.logFrom) });
   const { title: message, note } = outcome.notice;
   // A notice that offers what to do next waits for the user, until the next operation there.
+  // One whose only offer is to take it back does not wait: it leaves like any notice with a
+  // button (and at the next operation there, when that comes first).
   const until = actions.length > 0 ? { repoId, opId: outcome.opId } : undefined;
+  const waits = outcome.hints.some((h) => h.kind !== "undo" && h.kind !== "choose_pull_mode");
   // A Skip applies while git is stopped on the commit it is for.
   const skip = outcome.hints.find((h) => h.kind === "skip");
   const holds = skip ? () => findRepoView(repoId)?.snapshot.inProgress?.commit === skip.commit : undefined;
@@ -196,7 +199,7 @@ function report(repoId: number, outcome: OpOutcome, request: OpRequest): void {
   const shownAlready = CHECKOUTS.has(request.op) && actions.length === 0 && !outcome.detail;
   if (outcome.status === "done" && shownAlready) return;
   if (outcome.status === "done") {
-    notify({ kind: "success", message, note, detail, foldDetail: true, actions, persistent: !!until, until, holds });
+    notify({ kind: "success", message, note, detail, foldDetail: true, actions, persistent: waits, until, holds });
   } else if (outcome.status === "failed") {
     notify({
       kind: "error",
@@ -281,6 +284,9 @@ function hintActions(repoId: number, hint: OpHint, worktree: string): ToastActio
       const { url, label } = hint;
       return [{ label, run: () => void openExternal(repoId, { target: "url", url }) }];
     }
+    case "undo":
+      // Refused by the core when the repository is no longer as the operation left it.
+      return [{ label: "Undo", run: () => followUp(repoId, { op: "undo", undo: hint.undo, expectWorktree: worktree }) }];
     case "remove_index_lock":
       // The core asks to confirm, in red, naming the file and its age.
       return [

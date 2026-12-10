@@ -6,14 +6,14 @@
   colours. With `onopen`, a row shows the file's changes where the graph is (a click, or Enter
   on the row the keys are on; arrows move, and while the changes show they follow), the row
   whose changes show marked as the current one; its text can still be selected, and its menu
-  (a right-click) shows its changes, copies its path, or opens it in the editor or the file
+  (a right-click) shows its changes, its history and blame (with `historyAt`), copies its path, or opens it in the editor or the file
   manager when it is in the active worktree of `repoId`. `more`: how many more there are than
   listed ("and N more").
 -->
 <script lang="ts">
   import { groupDigits, visibleText } from "../format";
   import { openFileMenu } from "../state/fileMenu";
-  import type { FileChange } from "../types";
+  import type { FileAt, FileChange } from "../types";
 
   type Props = {
     id?: string;
@@ -36,9 +36,11 @@
     current?: string | null;
     /** The list the diff view hands the focus back to (DiffOrigin's kind). */
     diffList?: string;
+    /** Where the files are looked at for History and blame (a commit of the open repository); without it, no such item. */
+    historyAt?: FileAt | null;
   };
 
-  let { id, label, files, more = 0, testid, listTestid, moreTestid, repoId = null, notHere, onopen, onhover, current = null, diffList }: Props = $props();
+  let { id, label, files, more = 0, testid, listTestid, moreTestid, repoId = null, notHere, onopen, onhover, current = null, diffList, historyAt = null }: Props = $props();
 
   const uid = Math.random().toString(36).slice(2, 8);
   /** The row the keys are on (-1: none yet). */
@@ -63,7 +65,7 @@
             if (now) onopen(now, files);
           }
         : undefined;
-    openFileMenu(repoId, { path, notHere: notHere ?? deleted }, at, row, keyboard, show);
+    openFileMenu(repoId, { path, notHere: notHere ?? deleted }, at, row, keyboard, show, undefined, historyAt);
   }
 
   function onContextMenu(e: MouseEvent) {

@@ -2205,7 +2205,7 @@ async fn worktree_files_and_commit_via_dispatch() {
             json!({
                 "repoId": id, "clientId": "t", "clientSeq": 1, "confirmed": [],
                 "request": {
-                    "op": "commit", "paths": ["new file.txt"], "message": "add it", "push": false, "empty": false,
+                    "op": "commit", "paths": ["new file.txt"], "message": "add it", "push": false, "empty": false, "amend": false,
                     "expectHead": first["head"], "expectWorktree": wt,
                 },
             }),
@@ -2379,6 +2379,77 @@ async fn drafts_are_kept_in_the_config_folder_across_a_restart_and_go_when_empti
             .code,
         ErrorCode::BadRequest
     );
+}
+
+/// A file's history and blame through the boundary: from a worktree and from a commit, an
+/// unknown field and a path outside the worktree refused.
+#[tokio::test]
+async fn file_history_and_file_blame_via_dispatch() {
+    let repo = TestRepo::new();
+    repo.write("a.txt", "one\n");
+    let first = repo.commit_all("Add a");
+    repo.write("a.txt", "one\ntwo\n");
+    let second = repo.commit_all("Add two");
+    repo.write("a.txt", "one\ntwo\nthree\n");
+    let h = harness().await;
+    let snap = h.open_loaded(repo.path()).await;
+    let id = snap["repoId"].clone();
+    let at = json!({"kind": "worktree", "worktree": repo.path()});
+    let got = h
+        .call(
+            "file_history",
+            json!({"repoId": id, "view": "history", "path": "a.txt", "at": at}),
+        )
+        .await;
+    assert_eq!(got["truncated"], false);
+    assert_eq!(got["commits"][0]["hash"], second.as_str());
+    assert_eq!(got["commits"][0]["subject"], "Add two");
+    assert_eq!(got["commits"][0]["status"], "M");
+    assert_eq!(got["commits"][0]["oldPath"], Value::Null);
+    assert_eq!(got["commits"][0]["parents"][0], first.as_str());
+    assert_eq!(got["commits"][1]["status"], "A");
+    let got = h
+        .call(
+            "file_blame",
+            json!({"repoId": id, "view": "blame", "path": "a.txt", "at": at}),
+        )
+        .await;
+    assert_eq!(got["path"], "a.txt");
+    assert_eq!(got["body"]["kind"], "lines");
+    assert_eq!(got["body"]["lines"], json!(["one", "two", "three"]));
+    let owners = got["body"]["owners"].as_array().unwrap();
+    let commit_of = |line: usize| &got["body"]["commits"][owners[line].as_u64().unwrap() as usize];
+    assert_eq!(commit_of(0)["hash"], first.as_str());
+    assert_eq!(commit_of(1)["subject"], "Add two");
+    assert_eq!(commit_of(2)["uncommitted"], true);
+    let got = h
+        .call(
+            "file_blame",
+            json!({"repoId": id, "view": "blame", "path": "a.txt",
+                   "at": {"kind": "commit", "commit": first}}),
+        )
+        .await;
+    assert_eq!(got["body"]["lines"], json!(["one"]));
+    let got = h
+        .call(
+            "file_blame",
+            json!({"repoId": id, "view": "blame", "path": "gone.txt",
+                   "at": {"kind": "commit", "commit": first}}),
+        )
+        .await;
+    assert_eq!(got["body"]["kind"], "missing");
+    for bad in [
+        json!({"repoId": id, "view": "v", "path": "a.txt", "at": at, "extra": 1}),
+        json!({"repoId": id, "view": "v", "path": "../a.txt", "at": at}),
+        json!({"repoId": id, "view": "v", "path": "a.txt", "at": {"kind": "commit", "commit": "HEAD"}}),
+        json!({"repoId": id, "view": "v", "path": "a.txt", "at": {"kind": "commit", "commit": first, "x": 1}}),
+    ] {
+        assert_eq!(
+            h.fail("file_history", bad.clone()).await.code,
+            ErrorCode::BadRequest
+        );
+        assert_eq!(h.fail("file_blame", bad).await.code, ErrorCode::BadRequest);
+    }
 }
 
 /// The diff view's commands through the boundary: a worktree's file and a commit's by name,

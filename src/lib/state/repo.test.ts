@@ -270,6 +270,25 @@ describe("RepoView.applySnapshot", () => {
     expect(view.selectedIndex).toBe(601);
   });
 
+  it("selectRow for a commit that the new rows have where no row is loaded yet: looked up there and selected", async () => {
+    const view = await openView(0);
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const getRows = vi.mocked(ipc.api.getRows).getMockImplementation()!;
+    vi.mocked(ipc.api.getRows).mockImplementation(async (...args) => {
+      if (args[1] === 1) await held;
+      return getRows(...args);
+    });
+    const pending = view.selectRow(600, true, { hash: "c600" });
+    // Many commits arrive on top meanwhile: c600 moves far below the rows loaded.
+    commitOnTop(1500);
+    release();
+    await view.applySnapshot(snapshot());
+    expect(await pending).toBe(true);
+    expect(view.selectedHash).toBe("c600");
+    expect(view.selectedIndex).toBe(2100);
+  });
+
   it("selectRow for a commit that the new rows do not show where it was: dropped, never another commit", async () => {
     const view = await openView(0);
     let release: () => void = () => {};

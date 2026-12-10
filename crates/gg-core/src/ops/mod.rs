@@ -9,7 +9,9 @@
 
 pub(crate) mod commit;
 mod danger;
+mod discard;
 pub(crate) mod explain;
+mod history;
 mod local;
 mod lock;
 mod network;
@@ -114,7 +116,21 @@ impl OpCtx<'_> {
         self.kept.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
-    fn kept(&self) -> bool {
+    /// Marks the start of the body's writes: from here on a Stop keeps the body's outcome (see
+    /// [`OpCtx::keep_outcome_when_stopped`]). A Stop that came before is a plain Stop: the
+    /// error, with nothing kept. One that comes after this returns leaves the outcome kept even
+    /// if the first write never starts, so the body says what may have been done.
+    pub(crate) fn begin_writes(&self) -> Result<()> {
+        self.keep_outcome_when_stopped();
+        if self.runner.is_stopped() {
+            self.kept.store(false, std::sync::atomic::Ordering::SeqCst);
+            return Err(CoreError::new(ErrorCode::Io, crate::git::runner::STOPPED));
+        }
+        Ok(())
+    }
+
+    /// Whether [`OpCtx::keep_outcome_when_stopped`] was called.
+    pub(crate) fn outcome_kept(&self) -> bool {
         self.kept.load(std::sync::atomic::Ordering::SeqCst)
     }
 
@@ -129,6 +145,24 @@ impl OpCtx<'_> {
     /// Runs a git command that only reads, as part of the operation.
     pub async fn read(&self, args: &[&str]) -> Result<GitOutput> {
         self.runner
+            .run_unchecked(&self.cwd, args, CmdKind::Read)
+            .await
+    }
+
+    /// Like [`OpCtx::git`], even once the operation is stopped: for what must follow a change
+    /// git has made (the branch after the files).
+    pub async fn git_unstopped(&self, args: &[&str]) -> Result<GitOutput> {
+        self.runner
+            .unstoppable()
+            .run_unchecked(&self.cwd, args, CmdKind::Write)
+            .await
+    }
+
+    /// Like [`OpCtx::read`], even once the operation is stopped: for what says what a git
+    /// that may have finished as it was stopped did.
+    pub async fn read_unstopped(&self, args: &[&str]) -> Result<GitOutput> {
+        self.runner
+            .unstoppable()
             .run_unchecked(&self.cwd, args, CmdKind::Read)
             .await
     }
@@ -573,19 +607,25 @@ fn prepare(request: &OpRequest) -> Result<Prepared> {
         OpRequest::StashSave {
             message,
             include_untracked,
+            paths,
             ..
-        } => (
-            fixed(if include_untracked {
-                "Stash changes and untracked files".to_owned()
-            } else {
-                "Stash changes".to_owned()
-            }),
-            body(move |ctx, _| {
-                Box::pin(
-                    async move { stash::save(ctx, message.as_deref(), include_untracked).await },
-                )
-            }),
-        ),
+        } => {
+            discard::check_paths(&paths)?;
+            (
+                fixed(if !paths.is_empty() {
+                    format!("Stash {}", commit::files(paths.len()))
+                } else if include_untracked {
+                    "Stash changes and untracked files".to_owned()
+                } else {
+                    "Stash changes".to_owned()
+                }),
+                body(move |ctx, _| {
+                    Box::pin(async move {
+                        stash::save(ctx, message.as_deref(), include_untracked, &paths).await
+                    })
+                }),
+            )
+        }
         OpRequest::StashApply { stash: hash, .. } => {
             check_full_hash(&hash)?;
             (
@@ -687,10 +727,13 @@ fn prepare(request: &OpRequest) -> Result<Prepared> {
             message,
             push,
             empty,
+            amend,
             ..
         } => {
-            commit::check(&paths, &message, empty)?;
-            let what = if empty {
+            commit::check(&paths, &message, empty, amend, push)?;
+            let what = if amend {
+                "Amend the last commit".to_owned()
+            } else if empty {
                 "Make an empty commit".to_owned()
             } else {
                 format!("Commit {}", commit::files(paths.len()))
@@ -704,10 +747,86 @@ fn prepare(request: &OpRequest) -> Result<Prepared> {
                     }
                 }),
                 body(move |ctx, _| {
+                    Box::pin(async move {
+                        commit::commit(ctx, &paths, &message, push, empty, amend).await
+                    })
+                }),
+            )
+        }
+        OpRequest::EditMessage {
+            hash,
+            message,
+            expect_head,
+            ..
+        } => {
+            check_full_hash(&hash)?;
+            history::check_message(&message)?;
+            (
+                fixed(format!("Edit the message of {}", local::short(&hash))),
+                body(move |ctx, _| {
+                    Box::pin(async move {
+                        history::edit_message(ctx, &expect_head, &hash, &message).await
+                    })
+                }),
+            )
+        }
+        OpRequest::SquashCommit {
+            hash,
+            message,
+            expect_head,
+            ..
+        } => {
+            check_full_hash(&hash)?;
+            history::check_message(&message)?;
+            (
+                fixed(format!(
+                    "Squash {} into the commit before it",
+                    local::short(&hash)
+                )),
+                body(move |ctx, _| {
                     Box::pin(
-                        async move { commit::commit(ctx, &paths, &message, push, empty).await },
+                        async move { history::squash(ctx, &expect_head, &hash, &message).await },
                     )
                 }),
+            )
+        }
+        OpRequest::MoveCommit {
+            hash,
+            up,
+            expect_head,
+            ..
+        } => {
+            check_full_hash(&hash)?;
+            (
+                fixed(format!(
+                    "Move {} {}",
+                    local::short(&hash),
+                    if up { "up" } else { "down" }
+                )),
+                body(move |ctx, _| {
+                    Box::pin(
+                        async move { history::move_commit(ctx, &expect_head, &hash, up).await },
+                    )
+                }),
+            )
+        }
+        OpRequest::Discard { paths, .. } => {
+            discard::check(&paths)?;
+            (
+                fixed(format!(
+                    "Discard the changes in {}",
+                    commit::files(paths.len())
+                )),
+                body(move |ctx, dangers| {
+                    Box::pin(async move { discard::discard(ctx, &paths, dangers).await })
+                }),
+            )
+        }
+        OpRequest::Undo { undo, .. } => {
+            history::check_undo(&undo)?;
+            (
+                fixed(history::undo_title(&undo)),
+                body(move |ctx, _| Box::pin(async move { history::undo(ctx, &undo).await })),
             )
         }
         OpRequest::RemoveIndexLock { .. } => (
@@ -855,7 +974,7 @@ fn check_mainline(mainline: Option<u32>) -> Result<()> {
 
 /// `Ok` if `hash` is a full commit hash: 40 (SHA-1) or 64 (SHA-256) lowercase hex digits.
 /// Anything else (a range, a ref name, a short hash) is refused, so it never reaches git.
-fn check_full_hash(hash: &str) -> Result<()> {
+pub(crate) fn check_full_hash(hash: &str) -> Result<()> {
     let hex = hash
         .bytes()
         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
@@ -1333,10 +1452,34 @@ impl RepoManager {
             ));
         }
         if let OpRequest::Commit {
-            paths, push, empty, ..
+            paths,
+            push,
+            empty,
+            amend,
+            ..
         } = &request
-            && let Some(why) =
-                commit::refused(&ctx, paths, *push, *empty, in_progress, head.as_deref()).await?
+            && let Some(why) = commit::refused(
+                &ctx,
+                paths,
+                *push,
+                *empty,
+                *amend,
+                in_progress,
+                head.as_deref(),
+            )
+            .await?
+        {
+            return Ok((title, Ran::Refused(why)));
+        }
+        let chosen_files = match &request {
+            OpRequest::Discard { paths, .. } => Some((paths, "Nothing was discarded")),
+            OpRequest::StashSave { paths, .. } if !paths.is_empty() => {
+                Some((paths, "Nothing was stashed"))
+            }
+            _ => None,
+        };
+        if let Some((paths, what)) = chosen_files
+            && let Some(why) = discard::refused(&ctx, paths, what).await?
         {
             return Ok((title, Ran::Refused(why)));
         }
@@ -1356,8 +1499,24 @@ impl RepoManager {
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
         }
-        let step = body(&ctx, &dangers).await;
+        // Where HEAD is before an operation that may move it and has an Undo for that.
+        let before = if history::undo_of_move(&request, "", "", None).is_some() {
+            local::head_commit(&ctx).await
+        } else {
+            Ok(None)
+        };
+        // A failed read (a Stop) ends the operation as the body's failure would.
+        let (step, before) = match before {
+            Ok(before) => (body(&ctx, &dangers).await, before),
+            Err(e) => (Err(e), None),
+        };
         *repo.running_stop.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let step = match (step, before) {
+            (Ok(step), Some(before)) if !stop.is_stopped() => Ok(self
+                .with_undo(&ctx, &request, head.as_deref(), &before, step)
+                .await),
+            (step, _) => step,
+        };
         // Stopped by the user: whatever the body made of it, the operation failed, with
         // what git said before it was ended; unless the body says what was done before the
         // Stop that stands (a commit made).
@@ -1366,7 +1525,7 @@ impl RepoManager {
             Ok(step) if !stop.is_stopped() => lock::explain_failure(&ctx, step).await,
             step => step,
         };
-        let step = if stop.is_stopped() && !ctx.kept() {
+        let step = if stop.is_stopped() && !ctx.outcome_kept() {
             let detail = match step {
                 Ok(Step::Failed { detail, .. } | Step::Stopped { detail, .. }) => detail,
                 Ok(Step::DoneWith { detail, .. }) => detail.unwrap_or_default(),
@@ -1411,6 +1570,57 @@ impl RepoManager {
     }
 }
 
+impl RepoManager {
+    /// `step` with an Undo, when `request` is done and moved HEAD from `before` on the
+    /// branch it was on (`head`): a merge, a pull, a rebase, a cherry-pick, a revert, a reset.
+    async fn with_undo(
+        &self,
+        ctx: &OpCtx<'_>,
+        request: &OpRequest,
+        head: Option<&str>,
+        before: &str,
+        step: Step,
+    ) -> Step {
+        let (message, detail, mut hints) = match step {
+            Step::Done(message) => (message, None, Vec::new()),
+            Step::DoneWith {
+                message,
+                detail,
+                hints,
+            } => (message, detail, hints),
+            other => return other,
+        };
+        let again = |message: String, detail: Option<String>, hints: Vec<OpHint>| {
+            if detail.is_none() && hints.is_empty() {
+                Step::Done(message)
+            } else {
+                Step::DoneWith {
+                    message,
+                    detail,
+                    hints,
+                }
+            }
+        };
+        // Still on the same branch, at another commit; never while git is stopped in
+        // something (its abort is the way back then).
+        let now_branch = local::current_branch(ctx).await.ok().flatten();
+        let now = local::head_commit(ctx).await.ok().flatten();
+        let stopped = local::stopped_kind(ctx).await.is_some();
+        // A pull of a branch that is not checked out moves that branch, not this one.
+        let elsewhere =
+            matches!(request, OpRequest::Pull { branch, .. } if head != Some(branch.as_str()));
+        let Some(after) = now
+            .filter(|now| now != before && now_branch.as_deref() == head && !stopped && !elsewhere)
+        else {
+            return again(message, detail, hints);
+        };
+        if let Some(undo) = history::undo_of_move(request, before, &after, head) {
+            hints.push(OpHint::Undo { undo });
+        }
+        again(message, detail, hints)
+    }
+}
+
 /// Whether every danger in `dangers` is confirmed: `confirmed` has its kind with the same
 /// token, so the user saw the state it is about as it is now.
 fn all_confirmed(dangers: &[Danger], confirmed: &[Confirmed]) -> bool {
@@ -1431,6 +1641,9 @@ fn expected_head<'r>(request: &'r OpRequest, head: Option<&str>) -> Option<(&'r 
     match request {
         OpRequest::Reset { expect_head, .. }
         | OpRequest::Commit { expect_head, .. }
+        | OpRequest::EditMessage { expect_head, .. }
+        | OpRequest::SquashCommit { expect_head, .. }
+        | OpRequest::MoveCommit { expect_head, .. }
         | OpRequest::Continue { expect_head, .. }
         | OpRequest::Abort { expect_head, .. }
         | OpRequest::Skip { expect_head, .. } => Some((expect_head, true)),
@@ -1861,5 +2074,50 @@ mod tests {
             std::fs::read(repo.path().join("notes")).unwrap(),
             b"the user's own edit\n"
         );
+    }
+
+    /// The boundary into an operation's writes: a Stop that came before it is a plain Stop,
+    /// with nothing kept; past it, the body's outcome is kept.
+    #[tokio::test]
+    async fn a_stop_before_the_writes_begin_is_a_plain_stop() {
+        use crate::git::runner::{CommandLog, GitRunner, STOPPED};
+        use crate::testutil::TestRepo;
+
+        let repo = TestRepo::new();
+        let runner = GitRunner::detect(CommandLog::new())
+            .await
+            .expect("git is installed");
+        let m = RepoManager::new(runner, Arc::new(RecordingSink::default()));
+        let id = m.open(repo.path()).await.expect("opens").repo_id;
+        let r = m.get(id).expect("open");
+        let ctx_for = |stop: Arc<Stop>| OpCtx {
+            repo: &r,
+            manager: &m,
+            runner: r.runner.for_op(1, stop),
+            cwd: r.worktree(),
+            op_id: 1,
+            sink: m.sink.as_ref(),
+            net_limit: m.net_limit(),
+            kept: std::sync::atomic::AtomicBool::new(false),
+            held_read: std::sync::Mutex::new(None),
+            held_walk: std::sync::Mutex::new(None),
+            created: Arc::default(),
+            committed: Arc::default(),
+            about: Arc::default(),
+            turn_in_progress: std::sync::OnceLock::new(),
+        };
+
+        let stop = Stop::new();
+        let ctx = ctx_for(stop.clone());
+        stop.stop();
+        let e = ctx.begin_writes().expect_err("stopped");
+        assert_eq!(e.message, STOPPED);
+        assert!(!ctx.outcome_kept());
+
+        let stop = Stop::new();
+        let ctx = ctx_for(stop.clone());
+        ctx.begin_writes().expect("not stopped");
+        stop.stop();
+        assert!(ctx.outcome_kept());
     }
 }

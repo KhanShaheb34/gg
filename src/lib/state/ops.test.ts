@@ -537,6 +537,7 @@ describe("the pushes the user asks for", () => {
     message: "Add a",
     push,
     empty: false,
+    amend: false,
     expectHead: HEADX,
     expectWorktree: at,
   });

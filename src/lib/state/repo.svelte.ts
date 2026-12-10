@@ -51,6 +51,9 @@ type Hold = {
 };
 
 /** A snapshot for a view created before its repository's first snapshot has arrived. */
+/** Longest `selectRow` waits for a row still on its way before it says it is not selected (ms). */
+const WISH_WAIT_MS = 5000;
+
 function placeholder(repoId: number): RepoSnapshot {
   return {
     repoId,
@@ -165,6 +168,17 @@ export class RepoView {
    * `madeIn`: the generation of the rows it was asked in.
    */
   private wanted: { index: number; hash: string | null; generation: number | null; madeIn: number } | null = null;
+  /** Called when `wanted` is settled: selected, dropped or taken over by another wish. */
+  private wantedSettled: (() => void) | null = null;
+
+  /** Makes `wish` the row wanted, settling the one before. */
+  private want(wish: RepoView["wanted"]): void {
+    if (wish === this.wanted) return;
+    this.wanted = wish;
+    const settled = this.wantedSettled;
+    this.wantedSettled = null;
+    settled?.();
+  }
   /** Page loads that failed so far (see `selectRow`). */
   private rowFailures = 0;
   /** When `recheck` last looked (performance.now()). */
@@ -188,7 +202,7 @@ export class RepoView {
   }
 
   select(hash: string | null, index: number | null = null): void {
-    this.wanted = null;
+    this.want(null);
     this.selectedHash = hash;
     this.selectedIndex = hash === null ? null : index;
   }
@@ -221,16 +235,55 @@ export class RepoView {
    * click on a row still loading) and it stands in the rows that replace them. A wish whose
    * row did not load (its page failed) is dropped, so a later load cannot select it.
    */
-  async selectRow(index: number, center = false, of: { hash?: string; generation?: number } = {}): Promise<void> {
+  async selectRow(index: number, center = false, of: { hash?: string; generation?: number } = {}): Promise<boolean> {
     this.scrollToRow(index, center);
     const cache = this.cache;
     const wish = { index, hash: of.hash ?? null, generation: of.generation ?? null, madeIn: cache.rowsGeneration };
-    this.wanted = wish;
+    this.want(wish);
     const failures = this.rowFailures;
     if (!cache.get(index)) await cache.ensure(index, index);
     this.selectWanted();
     // Not loaded because loading failed (not because the rows changed meanwhile): dropped.
-    if (this.wanted === wish && this.rowFailures > failures && !this.cache.get(index)) this.wanted = null;
+    if (this.wanted === wish && this.rowFailures > failures && !this.cache.get(wish.index)) this.want(null);
+    // Still on its way (the rows being read again, the commit looked up in them): waited
+    // for, a while.
+    if (this.wanted === wish) {
+      const settled = new Promise<void>((r) => (this.wantedSettled = r));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<void>((r) => (timer = setTimeout(r, WISH_WAIT_MS)));
+      await Promise.race([settled, late]);
+      clearTimeout(timer);
+    }
+    return wish.hash !== null ? this.selectedHash === wish.hash : this.selectedIndex === index;
+  }
+
+  /**
+   * Finds commit `wish.hash` in the rows now shown, which replaced the ones it was asked in
+   * and do not have it loaded: its row is asked of the core and loaded, then selected; not
+   * shown there, the wish is dropped.
+   */
+  private refind(wish: { index: number; hash: string | null; madeIn: number }): void {
+    const hash = wish.hash;
+    if (hash === null) return;
+    // Looked for once in these rows.
+    wish.madeIn = this.cache.rowsGeneration;
+    void (async () => {
+      let index: number | null;
+      try {
+        index = await api.findRow(this.repoId, hash);
+      } catch {
+        index = null;
+      }
+      if (this.wanted !== wish) return;
+      if (index === null) {
+        this.want(null);
+        return;
+      }
+      wish.index = index;
+      const cache = this.cache;
+      if (!cache.get(index)) await cache.ensure(index, index);
+      this.selectWanted();
+    })();
   }
 
   /**
@@ -245,11 +298,12 @@ export class RepoView {
     if (wish.hash !== null) {
       const row = this.cache.byHash(wish.hash);
       if (row) this.select(row.hash, row.index);
-      else if (replaced) this.wanted = null;
+      // Not among the rows loaded of those that replaced the ones it was asked in: looked up.
+      else if (replaced) this.refind(wish);
       return;
     }
     if (wish.generation !== null && this.cache.rowsGeneration !== wish.generation) {
-      this.wanted = null;
+      this.want(null);
       return;
     }
     const row = this.cache.get(wish.index);

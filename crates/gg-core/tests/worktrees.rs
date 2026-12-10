@@ -297,6 +297,7 @@ async fn switching_moves_head_status_in_progress_the_uncommitted_row_and_where_o
             gg_core::dto::OpRequest::StashSave {
                 message: None,
                 include_untracked: false,
+                paths: Vec::new(),
                 expect_worktree: here_wt(),
             },
         )

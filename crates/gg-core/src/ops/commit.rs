@@ -25,7 +25,7 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use crate::dto::{EntryStatus, FileEntry, InProgressKind, OpHint, WorktreeFiles};
+use crate::dto::{EntryStatus, FileEntry, InProgressKind, OpHint, Undo, UndoHow, WorktreeFiles};
 use crate::error::{CoreError, ErrorCode, Result};
 use crate::git::progress::read_kind;
 use crate::git::runner::{CmdKind, GitOutput, GitRunner};
@@ -42,7 +42,7 @@ const MERGE_NEEDS_ALL: &str = "A merge is concluded with all its changed files (
                                does not track yet may stay out).";
 
 /// Said when git does not know the user's name or email.
-const NO_IDENTITY: &str = said_const!(
+pub(crate) const NO_IDENTITY: &str = said_const!(
     "Nothing was committed: git does not know who you are",
     "Set your name and email (git config --global user.name \"Your Name\", and user.email), \
      then commit again."
@@ -50,7 +50,7 @@ const NO_IDENTITY: &str = said_const!(
 
 /// Said when the signing program failed: without a terminal, a passphrase prompt
 /// fails at once.
-const SIGNING_FAILED: &str = said_const!(
+pub(crate) const SIGNING_FAILED: &str = said_const!(
     "Nothing was committed: the commit could not be signed",
     "gg runs git without a terminal, so a signing program that asks for a passphrase there \
      fails at once. Use an agent or a graphical passphrase prompt (see \u{201c}Actions\u{201d} \
@@ -85,7 +85,7 @@ const ARG_BUDGET: usize = 8 * 1024;
 
 /// `items` in runs of at most [`CHUNK`] items and [`ARG_BUDGET`] bytes as `cost` counts them
 /// (an item over the budget goes alone).
-fn chunks_by<T>(items: &[T], cost: impl Fn(&T) -> usize) -> Vec<&[T]> {
+pub(crate) fn chunks_by<T>(items: &[T], cost: impl Fn(&T) -> usize) -> Vec<&[T]> {
     let mut out = Vec::new();
     let (mut start, mut bytes) = (0, 0);
     for (i, item) in items.iter().enumerate() {
@@ -116,17 +116,30 @@ pub(crate) fn files(n: usize) -> String {
     }
 }
 
-/// Checks a commit request without git: some path (none for an `empty` commit), a message
-/// that is not blank, and paths that name something inside the worktree (relative, no `.`
+/// Checks a commit request without git: some path (none for an `empty` commit; none needed
+/// to `amend`, which then changes the message alone, and goes with neither `empty` nor
+/// `push`), a message that is not blank, and paths that name something inside the worktree (relative, no `.`
 /// or `..`, no NUL).
-pub(crate) fn check(paths: &[String], message: &str, empty: bool) -> Result<()> {
+pub(crate) fn check(
+    paths: &[String],
+    message: &str,
+    empty: bool,
+    amend: bool,
+    push: bool,
+) -> Result<()> {
     if empty && !paths.is_empty() {
         return Err(CoreError::new(
             ErrorCode::BadRequest,
             "An empty commit takes no files: untick them, or commit them.",
         ));
     }
-    if paths.is_empty() && !empty {
+    if amend && (empty || push) {
+        return Err(CoreError::new(
+            ErrorCode::BadRequest,
+            "Amending the last commit neither makes an empty commit nor pushes.",
+        ));
+    }
+    if paths.is_empty() && !empty && !amend {
         return Err(CoreError::new(
             ErrorCode::NothingToDo,
             "Nothing to commit: no file is ticked.",
@@ -163,7 +176,7 @@ fn nothing_to_commit() -> CoreError {
 }
 
 /// Every changed file of the worktree the operation runs in, as git sees it now.
-async fn changed_files(ctx: &OpCtx<'_>) -> Result<Vec<FileEntry>> {
+pub(crate) async fn changed_files(ctx: &OpCtx<'_>) -> Result<Vec<FileEntry>> {
     let out = ctx.read(&STATUS_ARGS).await?;
     if out.code != 0 {
         return Err(
@@ -176,7 +189,7 @@ async fn changed_files(ctx: &OpCtx<'_>) -> Result<Vec<FileEntry>> {
 
 /// Whether `entry` is ticked in `ticked`: its path, or for a rename either side (a copy's
 /// source is not changed by it, and does not tick it).
-fn is_ticked(entry: &FileEntry, ticked: &BTreeSet<&str>) -> bool {
+pub(crate) fn is_ticked(entry: &FileEntry, ticked: &BTreeSet<&str>) -> bool {
     ticked.contains(entry.path.as_str())
         || (entry.status == EntryStatus::R
             && entry
@@ -269,16 +282,27 @@ fn unmerged<'e>(entries: &'e [FileEntry], ticked: Option<&BTreeSet<&str>>) -> Ve
 /// Why a commit of `paths` (pushed after, with `push`) cannot run now, if it cannot; checked
 /// in its turn, before anything runs. A ticked file with conflicts is refused; while a merge
 /// is in progress (`in_progress`; the others are refused before), so is any conflict left,
-/// and a commit of less than every changed file, and an `empty` one. A push needs a branch
-/// (`head`) and a remote to push it to.
+/// and a commit of less than every changed file, and an `empty` one, and an `amend`. An
+/// `amend` needs a commit to amend. A push needs a branch (`head`) and a remote to push it to.
 pub(crate) async fn refused(
     ctx: &OpCtx<'_>,
     paths: &[String],
     push: bool,
     empty: bool,
+    amend: bool,
     in_progress: Option<InProgressKind>,
     head: Option<&str>,
 ) -> Result<Option<String>> {
+    if amend && in_progress == Some(InProgressKind::Merge) {
+        return Ok(Some(
+            "Nothing was amended: a merge is in progress. Commit it or abort it first.".to_owned(),
+        ));
+    }
+    if amend && head_commit(ctx).await?.is_none() {
+        return Ok(Some(
+            "Nothing was amended: this branch has no commit yet.".to_owned(),
+        ));
+    }
     if empty && in_progress == Some(InProgressKind::Merge) {
         return Ok(Some(
             "Nothing was committed: a merge is in progress, and an empty commit cannot \
@@ -384,14 +408,14 @@ async fn branch_push_remote(
 /// A folder of the commit's temporary files (its index, the list of paths, the message)
 /// beside the worktree's own index, so on the same file system; removed with everything in
 /// it when dropped, however the commit ended.
-struct Scratch {
+pub(crate) struct Scratch {
     dir: PathBuf,
     /// The user's own index (git's `--git-path index`).
     real_index: PathBuf,
 }
 
 impl Scratch {
-    async fn new(ctx: &OpCtx<'_>) -> Result<Self> {
+    pub(crate) async fn new(ctx: &OpCtx<'_>) -> Result<Self> {
         let out = ctx.read(&["rev-parse", "--git-path", "index"]).await?;
         if out.code != 0 {
             return Err(
@@ -427,7 +451,7 @@ impl Scratch {
     }
 
     /// The temporary index (git makes it).
-    fn index(&self) -> PathBuf {
+    pub(crate) fn index(&self) -> PathBuf {
         self.dir.join("index")
     }
 
@@ -467,8 +491,13 @@ impl Scratch {
 
     /// Writes `message` as it is; returns the file's path, for `-F`.
     fn message(&self, message: &str) -> Result<String> {
-        let file = self.dir.join("message");
-        fs::write(&file, message).map_err(|e| io_error(&file, &e))?;
+        self.file("message", message.as_bytes())
+    }
+
+    /// Writes `bytes` as the temporary file `name` (over one of that name); returns its path.
+    pub(crate) fn file(&self, name: &str, bytes: &[u8]) -> Result<String> {
+        let file = self.dir.join(name);
+        fs::write(&file, bytes).map_err(|e| io_error(&file, &e))?;
         Ok(file.display().to_string())
     }
 }
@@ -553,7 +582,7 @@ fn io_error(path: &Path, e: &io::Error) -> CoreError {
 }
 
 /// git's output for a failed step: stderr, and stdout after it when there is any.
-fn output(out: &GitOutput) -> String {
+pub(crate) fn output(out: &GitOutput) -> String {
     let (err, text) = (out.stderr.trim_end(), out.text());
     let text = text.trim_end();
     match (err.is_empty(), text.is_empty()) {
@@ -616,7 +645,7 @@ fn commit_failed(args: &[&str], out: &GitOutput) -> Result<Step> {
 
 /// Runs `update-index` with `options`, then `--`, then `paths`, a chunk at a time, in the
 /// index `runner` uses. The first failure is returned as it is.
-async fn update_index(
+pub(crate) async fn update_index(
     ctx: &OpCtx<'_>,
     runner: &GitRunner,
     options: &[&str],
@@ -643,7 +672,7 @@ async fn update_index(
 /// on a file system that ignores case, `Readme.md` is still "there" as `README.md`), and so
 /// does a deleted file below a folder that is a link now (git looks no further than a link).
 /// The failed step, if one fails.
-async fn stage(
+pub(crate) async fn stage(
     ctx: &OpCtx<'_>,
     runner: &GitRunner,
     entries: &[&FileEntry],
@@ -669,7 +698,8 @@ async fn stage(
     let (mut gone, mut there) = (Vec::new(), Vec::new());
     for entry in entries {
         let path = entry.path.as_str();
-        if forced.contains(&path) {
+        // (A new file chosen under a rename's old name is added after the removal.)
+        if forced.contains(&path) && entry.status == EntryStatus::D {
             continue;
         }
         match fs::symlink_metadata(ctx.cwd.join(path)) {
@@ -974,13 +1004,16 @@ async fn changed_count(
 /// Commits `paths` with `message` on the branch checked out (see the module comment), then,
 /// with `push`, pushes the branch and says how that went separately. With `empty` (and no
 /// `paths`), the commit has HEAD's tree: built in the temporary index from HEAD alone, so
-/// nothing the user staged goes in it.
+/// nothing the user staged goes in it. With `amend`, the commit takes the place of the one
+/// HEAD is at (`git commit --amend`, from the same temporary index: that commit's files and
+/// `paths`' changes), with `message`; without `paths`, only its message changes.
 pub(crate) async fn commit(
     ctx: &OpCtx<'_>,
     paths: &[String],
     message: &str,
     push: bool,
     empty: bool,
+    amend: bool,
 ) -> Result<Step> {
     // What is in progress is the turn's read: one that changed since stops
     // the commit, never turns a partial commit into a merge's conclusion or back.
@@ -1009,7 +1042,9 @@ pub(crate) async fn commit(
     let entries = changed_files(ctx).await?;
     let ticked: BTreeSet<&str> = paths.iter().map(String::as_str).collect();
     let mine: Vec<&FileEntry> = entries.iter().filter(|e| is_ticked(e, &ticked)).collect();
-    if mine.is_empty() && !empty {
+    // An amend without files changes the message only; one asked for with files that have
+    // no changes by now is not that, and says so like any commit.
+    if mine.is_empty() && !empty && (!amend || !paths.is_empty()) {
         return Err(nothing_to_commit());
     }
     let parent = head_commit(ctx).await?;
@@ -1025,6 +1060,11 @@ pub(crate) async fn commit(
     let mut commit_args = vec!["commit", cleanup, "-F", message_file.as_str()];
     if empty {
         commit_args.push("--allow-empty");
+    }
+    if amend {
+        // `--allow-empty`: a commit that changes nothing (an empty one, or one whose changes
+        // the amend takes back) can have its message changed like any other.
+        commit_args.extend(["--amend", "--allow-empty"]);
     }
 
     // A merge is committed whole, in the user's index: saved first, put back if no commit is
@@ -1069,7 +1109,7 @@ pub(crate) async fn commit(
     } else {
         stale_entries(ctx, parent.as_deref(), &mine).await?
     };
-    if !in_merge && !empty {
+    if !in_merge && !empty && !amend {
         // Nothing differs from HEAD: no commit, and no hook runs for nothing.
         let same: Vec<&str> = match &parent {
             Some(parent) => vec!["diff-index", "--cached", "--quiet", parent.as_str(), "--"],
@@ -1116,7 +1156,10 @@ pub(crate) async fn commit(
     // commit made: what follows runs to its end, and the outcome says it was made.
     let after = ctx.runner.unstoppable();
     let now = head_of(ctx, &after).await?;
-    let made = now.is_some() && now != parent;
+    // An amend made within the second of the commit it replaces, changing nothing, is the
+    // same commit again: made all the same.
+    let same_again = amend && matches!(&ran, Ok(out) if out.code == 0);
+    let made = now.is_some() && (now != parent || same_again);
     let trouble = match ran {
         Ok(out) if out.code == 0 => None,
         Ok(out) if !made => {
@@ -1172,7 +1215,11 @@ pub(crate) async fn commit(
         Some(branch) => format!("{} on {}", name(short(&new)), name(branch)),
         None => format!("{} on the detached HEAD", name(short(&new))),
     };
-    let committed = if empty {
+    let committed = if amend && count == 0 {
+        said("Amended the last commit", at)
+    } else if amend {
+        said(format!("Amended the last commit with {}", files(count)), at)
+    } else if empty {
         said("Made an empty commit", at)
     } else if in_merge {
         said(
@@ -1182,13 +1229,30 @@ pub(crate) async fn commit(
     } else {
         said(format!("Committed {}", files(count)), at)
     };
+    // An amended commit is not offered for a push: where the one it replaced was pushed, a
+    // plain push is refused (the push says so, and offers the force push).
     let retry: Vec<OpHint> = push_to
         .iter()
+        .filter(|_| !amend)
         .map(|(branch, remote)| OpHint::Push {
             branch: branch.clone(),
             remote: remote.clone(),
         })
         .collect();
+    // Taking it back puts the branch where it was; the files keep their changes. Not a
+    // merge's conclusion (the merge would be gone with it), nor a first commit, nor once a
+    // push was asked for.
+    let undo = parent
+        .clone()
+        .filter(|_| !in_merge && !push)
+        .map(|before| OpHint::Undo {
+            undo: Undo::Head {
+                before,
+                after: new.clone(),
+                how: UndoHow::Soft,
+                branch: branch.clone(),
+            },
+        });
     if let Some((why, detail)) = trouble {
         let stopped = ctx.runner.is_stopped();
         let title = title_of(&committed);
@@ -1222,7 +1286,7 @@ pub(crate) async fn commit(
             Step::DoneWith {
                 message,
                 detail: Some(detail).filter(|d| !d.trim().is_empty()),
-                hints: Vec::new(),
+                hints: undo.into_iter().collect(),
             }
         });
     }
@@ -1252,20 +1316,24 @@ pub(crate) async fn commit(
             ),
             why,
         );
+        let mut hints = retry;
+        hints.extend(undo);
         return Ok(Step::DoneWith {
             message,
             detail: Some(format!("{}\n\n{output}", hint.command())),
-            hints: retry,
+            hints,
         });
     }
     if !push {
-        return Ok(if retry.is_empty() {
+        let mut hints = retry;
+        hints.extend(undo);
+        return Ok(if hints.is_empty() {
             Step::Done(committed)
         } else {
             Step::DoneWith {
                 message: committed,
                 detail: None,
-                hints: retry,
+                hints,
             }
         });
     }
@@ -1489,7 +1557,9 @@ mod tests {
     #[test]
     fn requests_are_checked_without_git() {
         let checked = |paths: &[&str], message: &str, empty: bool| {
-            check(&strings(paths), message, empty).err().map(|e| e.code)
+            check(&strings(paths), message, empty, false, false)
+                .err()
+                .map(|e| e.code)
         };
         let code = |paths: &[&str], message: &str| checked(paths, message, false);
         assert_eq!(code(&["a"], "m"), None);

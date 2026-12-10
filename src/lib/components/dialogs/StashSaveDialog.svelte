@@ -1,6 +1,7 @@
 <!--
   Stash the uncommitted changes: an optional message, and whether untracked files go into
-  the stash too (off: they stay where they are).
+  the stash too (off: they stay where they are). With `paths` (a file's menu in the Commit
+  tab), only those files are stashed, a new one among them too: there is nothing to choose.
 -->
 <script lang="ts">
   import Dialog from "../Dialog.svelte";
@@ -12,10 +13,15 @@
     untracked: number;
     /** The active worktree it was opened for: what it asks for runs only there. */
     worktree: string;
+    /** Only these files (as the Commit tab lists them); none: every change. */
+    paths?: string[];
     close: () => void;
   };
 
-  let { repoId, untracked, worktree, close }: Props = $props();
+  let { repoId, untracked, worktree, paths = [], close }: Props = $props();
+
+  const some = $derived(paths.length > 0);
+  const what = $derived(paths.length === 1 ? "1 file" : `${paths.length} files`);
 
   const uid = Math.random().toString(36).slice(2, 8);
   let message = $state("");
@@ -29,12 +35,26 @@
 
   function submit() {
     const text = message.trim();
-    closeAndRun(close, repoId, { op: "stash_save", message: text === "" ? null : text, includeUntracked, expectWorktree: worktree });
+    closeAndRun(close, repoId, {
+      op: "stash_save",
+      message: text === "" ? null : text,
+      includeUntracked: some ? false : includeUntracked,
+      paths,
+      expectWorktree: worktree,
+    });
   }
 </script>
 
-<Dialog title="Stash changes" primary="Stash" onSubmit={submit} onCancel={close}>
-  <p class="dialog-text">The changes are put aside, and the files go back to the last commit.</p>
+<Dialog title={some ? `Stash ${what}` : "Stash changes"} primary="Stash" onSubmit={submit} onCancel={close}>
+  <p class="dialog-text" data-testid="stash-what">
+    {#if some}
+      The changes in {paths.length === 1 ? "this file" : `these ${paths.length} files`} are put aside, and {paths.length === 1
+        ? "it goes"
+        : "they go"} back to the last commit. Other changes stay.
+    {:else}
+      The changes are put aside, and the files go back to the last commit.
+    {/if}
+  </p>
   <div class="field">
     <label class="field-label" for="stash-message-{uid}">Message (optional)</label>
     <input
@@ -47,13 +67,15 @@
       spellcheck="false"
     />
   </div>
-  <label class="check-row">
-    <input class="checkbox" type="checkbox" bind:checked={includeUntracked} />
-    <span>
-      Include untracked files
-      <span class="check-note">{untrackedNote}</span>
-    </span>
-  </label>
+  {#if !some}
+    <label class="check-row">
+      <input class="checkbox" type="checkbox" bind:checked={includeUntracked} />
+      <span>
+        Include untracked files
+        <span class="check-note">{untrackedNote}</span>
+      </span>
+    </label>
+  {/if}
 </Dialog>
 
 <style>

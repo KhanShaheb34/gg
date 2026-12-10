@@ -28,7 +28,12 @@
   or nothing once the merge is over). With no file ticked (and no merge to conclude, no
   conflict), "Commit with no changes" under the buttons makes both buttons make an empty
   commit (git commit --allow-empty): the usual way to run a branch's CI again. It is off until
-  asked for, so an unticked list never commits by mistake. What stops a commit is said under
+  asked for, so an unticked list never commits by mistake. "Amend last commit", beside it,
+  makes the commit take the place of the last one: the field takes that commit's message (what
+  was typed comes back when it is unticked), the button says Amend, the ticked files join that
+  commit's changes, and with none ticked only its message changes; it is not pushed from here.
+  A file's menu also stashes or discards its changes (every ticked file's, when it is one of
+  several ticked); the core asks before it discards. What stops a commit is said under
   the buttons. A commit made clears the message and the ticks (the notice offers the push when
   it was not pushed); with nothing left, the tab stays, saying all changes are committed, with
   the branch's committed files open under it. A failure (a hook's output) is a notice with
@@ -50,6 +55,7 @@
   import { isMac } from "../platform";
   import { app } from "../state/app.svelte";
   import { runOp } from "../state/ops.svelte";
+  import { showDialog } from "../state/overlays.svelte";
   import type { RepoView } from "../state/repo.svelte";
   import { closeCommit, commitDrafts, makeActive, openCommit, panelState } from "../state/worktrees.svelte";
   import { openFileMenu } from "../state/fileMenu";
@@ -60,6 +66,7 @@
   import AiGenerate from "./AiGenerate.svelte";
   import AiProblem from "./AiProblem.svelte";
   import CommittedFiles from "./CommittedFiles.svelte";
+  import StashSaveDialog from "./dialogs/StashSaveDialog.svelte";
   import MiddleText from "./MiddleText.svelte";
 
   let { view, path }: { view: RepoView; path: string } = $props();
@@ -96,6 +103,14 @@
   let pending: "commit" | "push" | null = $state(null);
   /** The user asked for a commit with no changes ("Commit with no changes"). */
   let allowEmpty = $state(false);
+  /** The user asked for the commit to take the place of the last one ("Amend last commit"). */
+  let amend = $state(false);
+  /** The last commit's message as put in the field when Amend was ticked (null: none was). */
+  let amendMessage: string | null = null;
+  /** The last commit's message is being read for the tick: no amend until it is in the field. */
+  let amendReading = $state(false);
+  /** What the field held before that. */
+  let beforeAmend = "";
   let switching = $state(false);
 
   // ---- The diff view: a file's changes, shown where the graph is ----
@@ -151,9 +166,15 @@
   /** Conflicted files the banner calls resolved (no markers left): ready to stage. */
   const readyToStage = $derived(conflicted.filter((f) => conflictStates.get(f.path) === "resolved").length);
   /** "Commit with no changes" is offered: nothing ticked, nothing stopped here, no conflict. */
-  const emptyOffered = $derived(active && files !== null && stopped === null && conflicts === 0 && chosen.length === 0);
+  const emptyOffered = $derived(
+    active && files !== null && stopped === null && conflicts === 0 && chosen.length === 0 && !amend,
+  );
   /** The commit asked for is an empty one. */
   const emptyCommit = $derived(emptyOffered && allowEmpty);
+  /** "Amend last commit" is offered: there is a commit, nothing stopped here, no conflict. */
+  const amendOffered = $derived(active && files !== null && stopped === null && conflicts === 0 && snap.head.hash !== null);
+  /** The commit asked for takes the place of the last one. */
+  const amending = $derived(amendOffered && amend);
   /** Tracked files a merge needs that cannot go in yet for a reason other than a conflict (said up front). */
   const mergeBlocked = $derived(
     merging ? (files ?? []).filter((f) => f.status !== "?" && f.status !== "U" && blocked(f) !== null) : [],
@@ -260,8 +281,11 @@
   // folder; not git's merge message left as offered). One kept from before fills an empty
   // field once read, and says so, with Discard.
   $effect(() => {
-    if (message === "") commitDrafts.delete(path);
-    else commitDrafts.set(path, message);
+    // Under the amend's message, the draft is what was typed before the tick (as kept below):
+    // the panel opened again starts unticked, with that.
+    const draft = message === amendMessage ? beforeAmend : message;
+    if (draft === "") commitDrafts.delete(path);
+    else commitDrafts.set(path, draft);
   });
   let restored = $state(untrack(() => restoredFrom.has(path)));
   $effect(() => {
@@ -278,7 +302,10 @@
   $effect(() => {
     if (!kept.loaded) return;
     const text = message;
-    keepDraft(draftKey.commit(path), text === offeredMergeMessage ? "" : text);
+    // git's merge message as offered, and the last commit's as offered for an amend, are not
+    // the user's drafts: under the amend's, what was typed before the tick still is.
+    const draft = text === amendMessage ? beforeAmend : text;
+    keepDraft(draftKey.commit(path), draft === offeredMergeMessage ? "" : draft);
     if (text === "") {
       restored = false;
       restoredFrom.delete(path);
@@ -371,8 +398,32 @@
       : f.status === "D"
         ? "Deleted: it is not in the worktree"
         : undefined;
+    // Stash and Discard act on the row's file, or on every ticked file when it is one of
+    // several: as they are when the menu opens.
+    const paths = isTicked(f) && chosen.length > 1 ? chosen.map((c) => c.path) : [f.path];
+    const conflictedOnes = paths.length === 1 ? f.status === "U" : false;
+    const disabledReason = !active
+      ? "Make this worktree active first"
+      : snap.head.hash === null
+        ? "There is no commit to go back to yet"
+        : stopped
+          ? `A ${KIND[stopped.kind]} is in progress: continue it or abort it first`
+          : conflictedOnes
+            ? "Resolve its conflicts first"
+            : pending
+              ? "A commit is under way"
+              : undefined;
+    const repoId = view.repoId;
+    // A rename not committed yet: HEAD has the file under its old name, whose History it is.
+    const headPath = f.status === "R" && f.origPath !== null ? f.origPath : undefined;
     // Found again by its path when chosen: the list may have been read again meanwhile.
-    openFileMenu(view.repoId, { path: f.path, notHere }, at, row, keyboard, () => showChangesOf(f.path));
+    openFileMenu(repoId, { path: f.path, notHere, headPath }, at, row, keyboard, () => showChangesOf(f.path), {
+      count: paths.length,
+      disabledReason,
+      stash: () => showDialog(StashSaveDialog, { repoId, untracked: 0, worktree: path, paths }),
+      // The core asks to confirm, saying what happens to the files: no dialog of its own.
+      discard: () => void runOp(repoId, { op: "discard", paths, expectWorktree: path }).catch(() => {}),
+    }, { kind: "worktree", worktree: path });
   }
 
   function onListContextMenu(e: MouseEvent) {
@@ -484,12 +535,13 @@
         said: true,
       };
     if (merging && truncated) return { why: "More than 5,000 files changed: conclude this merge in a terminal.", said: true };
-    if (!emptyCommit) {
+    if (!emptyCommit && !amending) {
       if (files.length === 0) return { why: "Nothing to commit.", said: false };
       if (chosen.length === 0 && conflicts > 0 && tickable.length === 0)
         return { why: "Conflicted files cannot be committed: resolve them in your editor, then stage them (git add).", said: true };
       if (chosen.length === 0) return { why: "Tick the files to commit.", said: true };
     }
+    if (amending && amendReading) return { why: "Reading the last commit's message…", said: false };
     if (message.trim() === "") return { why: writing !== null ? "Writing the message…" : "Write a commit message.", said: true };
     return null;
   });
@@ -504,13 +556,14 @@
     // Only the worktree shown commits, and only while it is the active one: the core refuses
     // a request whose worktree is not active by its turn.
     if (!active || filesHead === null) return;
-    if (reason !== null || pending || writing !== null || (push && (pushTo === null || "why" in pushTo))) return;
+    if (reason !== null || pending || writing !== null || (push && (amending || pushTo === null || "why" in pushTo))) return;
     const request: OpRequest = {
       op: "commit",
       paths: emptyCommit ? [] : chosen.map((f) => f.path),
       message,
       push,
       empty: emptyCommit,
+      amend: amending,
       expectHead: filesHead,
       expectWorktree: path,
     };
@@ -525,6 +578,8 @@
         filesHead = null;
         message = "";
         allowEmpty = false;
+        amend = false;
+        amendMessage = null;
         ticked = new Set();
         tickNew = false;
         committedHere = true;
@@ -536,6 +591,62 @@
       pending = null;
     }
   }
+
+  // ---- Amend ----
+
+  let amendAsked = 0;
+  /**
+   * Ticks or unticks "Amend last commit". Ticked: the field takes the last commit's message,
+   * and what it held is kept. Unticked: that comes back, unless the message was edited since
+   * (it is the user's text now, and stays).
+   */
+  async function setAmend(on: boolean) {
+    amend = on;
+    const n = ++amendAsked;
+    if (!on) {
+      amendReading = false;
+      if (amendMessage !== null && message === amendMessage) message = beforeAmend;
+      amendMessage = null;
+      return;
+    }
+    const hash = snap.head.hash;
+    if (hash === null) return;
+    beforeAmend = message;
+    amendReading = true;
+    try {
+      const last = (await api.commitDetails(view.repoId, hash)).message.trimEnd();
+      // Still ticked, and the field as it was when it was: the answer is for this tick.
+      if (n !== amendAsked || !amend || message !== beforeAmend) return;
+      amendMessage = last;
+      message = last;
+    } catch {
+      // The message stays as typed: the amend then carries it.
+    } finally {
+      if (n === amendAsked) amendReading = false;
+    }
+  }
+  // The last commit is another one, or the same one on another branch (a commit, a checkout):
+  // an amend asked for before is not carried over to it. While a commit is on its way the
+  // tick stays as sent; it is looked at again once that has ended (made: unticked there;
+  // refused because the branch moved: unticked here).
+  const amendAt = () => `${snap.head.branch ?? ""}\n${snap.head.hash ?? ""}`;
+  let amendHead = untrack(amendAt);
+  $effect(() => {
+    const at = amendAt();
+    if (at === amendHead || pending !== null) return;
+    amendHead = at;
+    untrack(() => {
+      if (amend) void setAmend(false);
+    });
+  });
+
+  // Amend no longer offered (a conflict came, a stash applied elsewhere): the tick goes, and
+  // the message typed before it comes back, so a commit never takes the last one's message
+  // without amending it.
+  $effect(() => {
+    if (!amend || amendOffered || files === null || pending !== null) return;
+    untrack(() => void setAmend(false));
+  });
 
   // ---- Generate with AI ----
 
@@ -946,11 +1057,16 @@
         <button
           class="button primary"
           disabled={reason !== null || pending !== null || writing !== null}
-          title="{emptyCommit ? 'Make an empty commit' : 'Commit the ticked files'} ({COMMIT_KEYS})"
+          title="{amending
+            ? 'Replace the last commit: its changes and the ticked files, with this message'
+            : emptyCommit
+              ? 'Make an empty commit'
+              : 'Commit the ticked files'} ({COMMIT_KEYS})"
           onclick={() => void commit(false)}
-          data-testid="commit-button">{pending === "commit" ? "Committing…" : "Commit"}</button
+          data-testid="commit-button"
+          >{pending === "commit" ? (amending ? "Amending…" : "Committing…") : amending ? "Amend" : "Commit"}</button
         >
-        {#if pushTo !== null}
+        {#if pushTo !== null && !amending}
           <button
             class="button"
             disabled={reason !== null || pushReason !== null || pending !== null || writing !== null}
@@ -967,17 +1083,37 @@
           </button>
         {/if}
       </div>
-      {#if emptyOffered}
-        <label class="empty-row" title="A commit that changes no file (git commit --allow-empty), to run CI again, say">
-          <input
-            class="checkbox"
-            type="checkbox"
-            bind:checked={allowEmpty}
-            disabled={pending !== null}
-            data-testid="commit-empty"
-          />
-          <span>Commit with no changes</span>
-        </label>
+      {#if emptyOffered || amendOffered}
+        <div class="options">
+          {#if amendOffered}
+            <label
+              class="empty-row"
+              title="The commit takes the place of the last one: its changes and the ticked files together, with this message"
+            >
+              <input
+                class="checkbox"
+                type="checkbox"
+                checked={amend}
+                onchange={(e) => void setAmend(e.currentTarget.checked)}
+                disabled={pending !== null || writing !== null}
+                data-testid="commit-amend"
+              />
+              <span>Amend last commit</span>
+            </label>
+          {/if}
+          {#if emptyOffered}
+            <label class="empty-row" title="A commit that changes no file (git commit --allow-empty), to run CI again, say">
+              <input
+                class="checkbox"
+                type="checkbox"
+                bind:checked={allowEmpty}
+                disabled={pending !== null}
+                data-testid="commit-empty"
+              />
+              <span>Commit with no changes</span>
+            </label>
+          {/if}
+        </div>
       {/if}
       {#if saidReason !== null && pending === null}
         <p class="reason" data-testid="commit-reason">
@@ -1513,6 +1649,12 @@
     gap: 0.3em;
     min-width: 0;
     overflow: hidden;
+  }
+
+  .options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 16px;
   }
 
   .empty-row {

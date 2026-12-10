@@ -34,16 +34,18 @@
 
   let { files, mode, commit, repoId = null, onopen, onhover, current = null }: Props = $props();
 
-  /** A file row's menu (right-click, or Shift+F10 on the row the keys are on): Show changes, Copy path, Open in editor, Reveal. */
+  /** A file row's menu (right-click, or Shift+F10 on the row the keys are on): Show changes, History and blame, Copy path, Open in editor, Reveal. */
   function fileMenuAt(row: HTMLElement, at: { x: number; y: number }, keyboard: boolean) {
     const path = row.dataset.file;
     if (!path) return;
     const deleted = row.dataset.status === "D";
     const file = files.find((f) => f.path === path);
     const show = onopen && file ? () => open(file) : undefined;
-    openFileMenu(repoId, { path, notHere: deleted ? "Deleted in this commit: it is not in the worktree" : undefined }, at, row, keyboard, show);
+    openFileMenu(repoId, { path, notHere: deleted ? "Deleted in this commit: it is not in the worktree" : undefined }, at, row, keyboard, show, undefined, {
+      kind: "commit",
+      commit,
+    });
   }
-
 
   function onContextMenu(e: MouseEvent) {
     const row = (e.target as Element).closest<HTMLElement>("[data-file]");

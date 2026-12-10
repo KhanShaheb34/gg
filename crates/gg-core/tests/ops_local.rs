@@ -519,7 +519,7 @@ async fn merge_no_ff_creates_a_merge_commit_and_ff_does_not() {
             .any(|r| r.args == ["merge", "--no-edit", "--no-ff", "--end-of-options", "a"])
     );
     // No remote: nothing to push to.
-    assert!(out.hints.is_empty(), "{:?}", out.hints);
+    assert!(offers(&out).is_empty(), "{:?}", out.hints);
 
     repo.git(&["reset", "-q", "--hard", "HEAD~1"]);
     let out = h
@@ -808,7 +808,7 @@ async fn merge_hints_push_when_there_is_somewhere_to_push() {
     let out = h.run(id, merge_branch("feature")).await;
     assert_eq!(out.status, OpStatus::Done, "{out:?}");
     assert_eq!(
-        out.hints,
+        offers(&out),
         [OpHint::Push {
             branch: "main".into(),
             remote: "origin".into(),
@@ -819,7 +819,7 @@ async fn merge_hints_push_when_there_is_somewhere_to_push() {
     repo.git(&["branch", "-q", "-u", "origin/main", "main"]);
     let out = h.run(id, merge_branch("feature")).await;
     assert_eq!(
-        out.hints,
+        offers(&out),
         [OpHint::Push {
             branch: "main".into(),
             remote: "origin".into(),
@@ -837,7 +837,7 @@ async fn merge_hints_push_when_there_is_somewhere_to_push() {
     repo.git(&["branch", "-q", "-u", "origin/trunk", "main"]);
     let out = h.run(id, merge_branch("feature")).await;
     assert_eq!(out.status, OpStatus::Done, "{out:?}");
-    assert!(out.hints.is_empty(), "{:?}", out.hints);
+    assert!(offers(&out).is_empty(), "{:?}", out.hints);
 }
 
 /// `main` (HEAD) and `feature` after `base`: `feature` changes `clash.txt`, `main` adds
@@ -979,7 +979,7 @@ async fn operations_on_detached_head() {
     assert_eq!(out.title, "Merge feature into detached HEAD");
     assert_eq!(current_branch(&repo), None);
     assert_eq!(repo.git(&["rev-parse", "HEAD^2"]), feature_tip);
-    assert!(out.hints.is_empty());
+    assert!(offers(&out).is_empty());
 
     repo.git(&["checkout", "-q", "--detach", &detached]);
     let mark = h.last_log_id();

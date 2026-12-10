@@ -28,6 +28,7 @@ export type Shortcut =
   | { kind: "branches" }
   | { kind: "settings" }
   | { kind: "help" }
+  | { kind: "zoom"; delta: 1 | -1 | 0 }
   | { kind: "worktree"; index: number };
 
 /** Every kind of shortcut the window's handler takes (a test checks each has a row). */
@@ -54,6 +55,7 @@ export const SHORTCUT_KINDS = [
   "branches",
   "settings",
   "help",
+  "zoom",
   "worktree",
 ] as const satisfies readonly Shortcut["kind"][];
 
@@ -171,6 +173,22 @@ export const SHORTCUT_TABLE: readonly ShortcutRow[] = [
       if (!c.typing && e.key === "?" && plain) return { kind: "help" };
       if (!c.isMac && e.key === "F1" && plain && !e.shiftKey) return { kind: "help" };
       if (c.isMac && c.command && e.key === "/") return { kind: "help" };
+      return null;
+    },
+  },
+  {
+    group: "Repositories",
+    does: "Larger text, smaller text, the usual size",
+    keys: [["Mod", "+"], ["Mod", "-"], ["Mod", "0"]],
+    where: "in the app's window; kept for next time",
+    kind: "zoom",
+    // = is the + key without Shift; the number pad's keys count too.
+    match: (e, c) => {
+      if (!c.command) return null;
+      if (e.key === "+" || e.key === "=") return { kind: "zoom", delta: 1 };
+      if (e.shiftKey) return null;
+      if (e.key === "-") return { kind: "zoom", delta: -1 };
+      if (e.key === "0") return { kind: "zoom", delta: 0 };
       return null;
     },
   },
@@ -365,9 +383,9 @@ export function shortcutFor(e: Keys, isMac: boolean, typing = false): Shortcut |
   return null;
 }
 
-/** Whether `shortcut` acts again while its keys are held down: only tab cycling does. */
+/** Whether `shortcut` acts again while its keys are held down: tab cycling and the text size do. */
 export function repeatable(shortcut: Shortcut): boolean {
-  return shortcut.kind === "cycle";
+  return shortcut.kind === "cycle" || shortcut.kind === "zoom";
 }
 
 /** A key token as `isMac` shows it ("⌘", "⇧", "Ctrl"…). */

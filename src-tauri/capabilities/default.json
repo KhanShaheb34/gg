@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window, the least it uses: listening for the core's events and dropped folders, the folder picker, dragging the window by its tab bar (and zooming it with a double-click there), and closing it (Cmd+W with no tab open). The app's own command (invoke_core) needs no permission.",
+  "description": "Capability for the main window, the least it uses: listening for the core's events and dropped folders, the folder picker, dragging the window by its tab bar (and zooming it with a double-click there), closing it (Cmd+W with no tab open), and the text size (Cmd+Plus, Cmd+Minus, Cmd+0: the webview's zoom). The app's own command (invoke_core) needs no permission.",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
@@ -9,6 +9,7 @@
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-close",
+    "core:webview:allow-set-webview-zoom",
     "dialog:allow-open"
   ]
 }

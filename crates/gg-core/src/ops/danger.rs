@@ -49,6 +49,14 @@ pub(crate) async fn dangers(ctx: &OpCtx<'_>, request: &OpRequest) -> Result<Vec<
             .into_iter()
             .collect(),
         OpRequest::RemoveIndexLock { .. } => crate::ops::lock::danger(ctx).await?,
+        OpRequest::Commit { amend: true, .. }
+        | OpRequest::EditMessage { .. }
+        | OpRequest::SquashCommit { .. }
+        | OpRequest::MoveCommit { .. } => crate::ops::history::pushed(ctx, request)
+            .await?
+            .into_iter()
+            .collect(),
+        OpRequest::Discard { paths, .. } => crate::ops::discard::danger(ctx, paths).await?,
         // The others carry none.
         _ => Vec::new(),
     })

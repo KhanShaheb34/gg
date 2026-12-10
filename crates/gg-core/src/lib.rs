@@ -270,6 +270,13 @@ impl Core {
         }
     }
 
+    /// Sets how long one diff's colouring may take instead of 1.5 s: for the devserver's
+    /// end-to-end runs only.
+    #[cfg(feature = "tool-path")]
+    pub fn set_syntax_budget(&self, budget: std::time::Duration) {
+        syntax::worker::set_budget(budget);
+    }
+
     /// Sets the least time between two loads of the Pull requests page instead of 10 s: for
     /// the devserver's end-to-end runs only.
     #[cfg(feature = "tool-path")]

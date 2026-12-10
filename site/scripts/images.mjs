@@ -1,7 +1,7 @@
 // Renders the social preview (og/og.html → public/og.png, 1200×630) and the icons from
 // public/favicon.svg, with Playwright's Chromium and ImageMagick. Run from the repository
-// root after scripts/screens.sh (og.html uses the home page's graph screenshot,
-// public/img/graph-light-2x.webp), on a Mac so the text is in the system fonts:
+// root after scripts/screens.sh (og.html uses its 2× shot in site/.shots/2x), on a Mac so the
+// text is in the system fonts:
 //   node site/scripts/images.mjs
 import { chromium } from "@playwright/test";
 import { execFileSync } from "node:child_process";

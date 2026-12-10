@@ -30,11 +30,13 @@
     changedPart,
     copiedText,
     drawnAsHtml,
+    isSeparator,
     hunkFrom,
     noTextWords,
     pairsOf,
     pieceClass,
     piecesHtml,
+    separated,
     piecesOf,
     rowsOf,
     sizeWords,
@@ -502,6 +504,10 @@
 <svelte:window onkeydowncapture={onKeyCapture} onkeydown={onKey} />
 <svelte:document oncopy={onCopy} />
 
+<!-- A piece's text where the line is drawn piece by piece (it holds a NUL): as text nodes, a
+     line or paragraph separator in a box of its own, as piecesHtml gives it. -->
+{#snippet bare(text: string)}{#each separated(text) as part, n (n)}{#if isSeparator(part)}<span class="sep">{part}</span>{:else}{part}{/if}{/each}{/snippet}
+
 {#if file}
   <section class="diff" class:wrap aria-label="Changes of {visibleText(file.path)}" data-testid="diff-view" data-path={file.path} bind:this={section}>
     <header class="head">
@@ -636,8 +642,8 @@
                     >{l.kind === "add" ? "+" : l.kind === "del" ? "−" : l.kind === "note" ? "\\" : ""}</span
                   >{#if l.kind === "add" || l.kind === "del"}<span class="sr">{lineWords(l.kind, l.old, l.new)}:</span>{/if}</span
                 ><span class="text"
-                  >{#if drawnAsHtml(segs)}{@html piecesHtml(segs)}{:else}{#each segs as s, k (k)}{#if s.mark || s.syn}<span class={pieceClass(s)}>{s.text}</span
-                      >{:else}{s.text}{/if}{/each}{/if}</span
+                  >{#if drawnAsHtml(segs)}{@html piecesHtml(segs)}{:else}{#each segs as s, k (k)}{#if s.mark || s.syn}<span class={pieceClass(s)}>{@render bare(s.text)}</span
+                      >{:else}{@render bare(s.text)}{/if}{/each}{/if}</span
                 >
               </div>
             {/if}
@@ -811,7 +817,8 @@
     color: var(--accent);
   }
 
-  .sep {
+  /* The toolbar's divider only: a line's separator character has the same class (`.text .sep`). */
+  .tools .sep {
     width: 1px;
     height: 16px;
     margin: 0 4px;
@@ -979,6 +986,12 @@
     white-space: break-spaces;
     overflow-wrap: anywhere;
     word-break: break-all;
+  }
+
+  /* A line or paragraph separator in the text (see piecesHtml): WebKit breaks the line at one,
+     and inside this box the break changes nothing of the row. */
+  .text :global(.sep) {
+    display: inline-block;
   }
 
   /* The part of the line that changed, against the line that replaced it. */

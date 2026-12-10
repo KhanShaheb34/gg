@@ -29,6 +29,8 @@ use crate::git::runner::Stop;
 
 /// How long one diff's colouring may take: past it, the diff stays plain.
 const BUDGET: Duration = Duration::from_millis(1500);
+/// The budget a test run set instead, in milliseconds (0: none, [`BUDGET`] it is).
+static BUDGET_MS: AtomicU64 = AtomicU64::new(0);
 /// Colourings running at once at most: one per view, more only while those a newer one
 /// replaced notice it.
 const MAX_LIVE: usize = 8;
@@ -85,10 +87,27 @@ fn drop_current(r: &mut Registry, view: &str) {
     }
 }
 
+/// How long one diff's colouring may take now.
+fn budget() -> Duration {
+    match BUDGET_MS.load(Ordering::Relaxed) {
+        0 => BUDGET,
+        ms => Duration::from_millis(ms),
+    }
+}
+
+/// Sets how long one diff's colouring may take instead of 1.5 s: for the devserver's
+/// end-to-end runs only (the `tool-path` feature, never in the app), whose unoptimised build
+/// on a busy machine can take longer than that over a small file.
+#[cfg(feature = "tool-path")]
+pub fn set_budget(budget: Duration) {
+    let ms = u64::try_from(budget.as_millis()).unwrap_or(u64::MAX);
+    BUDGET_MS.store(ms.max(1), Ordering::Relaxed);
+}
+
 /// Starts colouring `job` for view `view` (stopping the view's older one; `stop` stops the git
 /// it runs); the ticket its colours are asked for by.
 pub(crate) fn register(view: &str, job: Job, stop: Option<Arc<Stop>>) -> u64 {
-    register_within(view, job, stop, BUDGET)
+    register_within(view, job, stop, budget())
 }
 
 /// [`register`], with a time budget of `budget`.
@@ -161,7 +180,7 @@ pub async fn colours(ticket: u64, first: bool) -> Option<(Arc<Colours>, bool)> {
     let mut rx = registry(|r| r.answers.get(&ticket).cloned())?;
     let ready = |s: &Stage| matches!(s, Stage::Done(_)) || (first && matches!(s, Stage::First(_)));
     let stage =
-        match tokio::time::timeout(BUDGET + Duration::from_secs(1), rx.wait_for(ready)).await {
+        match tokio::time::timeout(budget() + Duration::from_secs(1), rx.wait_for(ready)).await {
             Ok(Ok(s)) => s.clone(),
             _ => Stage::Done(None),
         };

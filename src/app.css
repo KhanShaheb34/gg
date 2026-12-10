@@ -592,6 +592,25 @@ textarea.text-input {
   outline-color: var(--danger-focus-ring);
 }
 
+/* The same rings while the keyboard is in use (data-keys, keyFocus.ts): WebKit gives a choice
+   reached with the arrow keys, or a box ticked with Space, no :focus-visible when the focus
+   first came there without the keyboard. */
+:root[data-keys] .radio:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+:root[data-keys] .checkbox:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+:root[data-keys] .danger .radio:focus,
+:root[data-keys] .danger .checkbox:focus,
+:root[data-keys] .checkbox.danger:focus {
+  outline-color: var(--danger-focus-ring);
+}
+
 .dialog-text {
   line-height: 1.5;
   overflow-wrap: anywhere;

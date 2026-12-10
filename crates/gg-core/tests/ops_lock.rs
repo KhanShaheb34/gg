@@ -235,14 +235,18 @@ async fn a_lock_held_by_a_running_git_is_never_offered_nor_removed() {
     repo.write("staged.txt", "x\n");
     repo.git(&["add", "staged.txt"]);
     // `git commit -a` in the repository, as from a terminal, waiting in its editor (with
-    // `-a` or paths, git holds the staging area's lock until the message is written).
+    // `-a` or paths, git holds the staging area's lock until the message is written). The
+    // editor says it is open: until then git is still writing the lock file, and a date given
+    // to the file before that is lost to the write.
+    let open = repo.path().join(".git").join("editor-open");
     let mut editor = std::process::Command::new("git")
         .args(["commit", "-a", "-q"])
         .current_dir(repo.path())
         .env("GIT_CONFIG_GLOBAL", gg_core::testutil::empty_git_config())
         .env("GIT_CONFIG_NOSYSTEM", "1")
         // git runs it as `<editor> "$@"`: the file is given to `:`.
-        .env("GIT_EDITOR", "sleep 30; :")
+        .env("GIT_EDITOR", "touch \"$EDITOR_OPEN\"; sleep 30; :")
+        .env("EDITOR_OPEN", &open)
         .env("GIT_AUTHOR_NAME", "T")
         .env("GIT_AUTHOR_EMAIL", "t@example.com")
         .env("GIT_COMMITTER_NAME", "T")
@@ -255,13 +259,14 @@ async fn a_lock_held_by_a_running_git_is_never_offered_nor_removed() {
         .unwrap();
     let path = repo.path().join(".git").join("index.lock");
     let started = std::time::Instant::now();
-    while !path.exists() {
+    while !open.exists() {
         assert!(
             started.elapsed() < Duration::from_secs(10),
-            "git took the lock"
+            "git opened its editor"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    assert!(path.exists(), "git holds the lock while its editor is open");
     // As old as a stale one.
     fs::File::options()
         .write(true)

@@ -1213,8 +1213,10 @@ export function startDevserver(
       ...(binary === DEVSERVER ? ["--fake-updates", updatesDir(home)] : []),
       // The Pull requests page: no floor between its loads, and clones from local folders
       // (`<home>/remotes/<owner>/<name>.git`), never the network, through CLONE_HOOK.
+      // A diff's colours: 20 s to arrive in, not the app's 1.5 s, which this unoptimised build
+      // on a busy machine can take over a small file (the diff would stay plain).
       ...(binary === DEVSERVER
-        ? ["--inbox-every-ms", "0", "--clone-source", path.join(home, "remotes"), "--clone-hook", path.join(home, "tools", "clone-hook")]
+        ? ["--syntax-budget-ms", "20000", "--inbox-every-ms", "0", "--clone-source", path.join(home, "remotes"), "--clone-hook", path.join(home, "tools", "clone-hook")]
         : []),
       ...extraArgs,
     ],

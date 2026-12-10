@@ -27,7 +27,8 @@ const FILES: Record<string, [string, string]> = {
   ],
   "crlf.ts": ["export const gone = 0;\r\n", 'export const a = 1;\r\nexport const b = "two";\r\n// three\r\n'],
   "mixed.ts": ["export const gone = 0;\n", 'export const a = 1;\r\nexport const b = "two";\n// three\r\nlet d = 4;\n'],
-  "nul.ts": ["export const gone = 0;\n", 'export const z = "a\u0000b";\nexport const y = 2;\n'],
+  // A line with a NUL is drawn another way (piece by piece): one with separators as well.
+  "nul.ts": ["export const gone = 0;\n", 'export const z = "a\u0000b";\nexport const y = 2;\nconst both = "\u0000\u2028\u2029";\n'],
 };
 
 const repo: RepoScript = (git, write) => {
@@ -59,6 +60,11 @@ const drawn = (page: Page) =>
           boxes: cell.getClientRects().length,
           h: r.getBoundingClientRect().height,
           cr: r.classList.contains("cr"),
+          // A separator character's box is its own alone: no bar, no room around it.
+          styled: [...cell.querySelectorAll<HTMLElement>(".sep")].filter((s) => {
+            const c = getComputedStyle(s);
+            return c.marginLeft !== "0px" || c.marginRight !== "0px" || c.backgroundColor !== "rgba(0, 0, 0, 0)";
+          }).length,
         };
       }),
     );
@@ -118,6 +124,7 @@ for (const coloured of [true, false]) {
         for (const r of rows) {
           expect(r.boxes, `${file}: ${JSON.stringify(r.text)} on one line`).toBe(1);
           expect(r.h, `${file}: ${JSON.stringify(r.text)} one row high`).toBe(height);
+          expect(r.styled, `${file}: ${JSON.stringify(r.text)} separators drawn bare`).toBe(0);
         }
         // The CR is marked only where changed lines' endings mix.
         const crs = rows.filter((r) => r.cr).length;

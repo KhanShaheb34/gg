@@ -1580,3 +1580,79 @@ async fn an_undo_finds_an_ignored_file_whose_name_looks_like_a_pattern() {
     assert_eq!(read(&repo, odd), "mine\n");
     assert_eq!(repo.git(&["rev-parse", "HEAD"]), base);
 }
+
+/// Stopped while a hook holds the branch's move, which it then refuses: the files go back,
+/// and the outcome says what happened rather than only "Stopped".
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_undo_stopped_once_its_files_moved_says_what_took_effect() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+    let repo = TestRepo::new();
+    let base = change(&repo, "a.txt", "one\n", "first");
+    change(&repo, "g.txt", "g\n", "add g");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let out = h
+        .run_confirmed(id, reset(&base, ResetMode::Hard), &[DangerKind::HardReset])
+        .await;
+    assert_eq!(out.status, OpStatus::Done, "{out:?}");
+    let marker = repo.path().join(".git/hook-started");
+    let go = repo.path().join(".git/go");
+    let hook = repo.path().join(".git/hooks/reference-transaction");
+    fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = prepared ] || exit 0\ntouch '{}'\n\
+             i=0; while [ ! -e '{}' ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done\nexit 1\n",
+            marker.display(),
+            go.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    // The reset's own running notice is already in the sink: wait for a later one.
+    let reset_op = h
+        .sink
+        .wait_for(TIMEOUT, |n, v| {
+            n == "repo-changed" && v["repoId"] == id && v["op"].is_object()
+        })
+        .await
+        .expect("the reset ran")
+        .1["op"]["id"]
+        .as_u64();
+    let request = h.at_head(id, undo(&out)).await;
+    let run = tokio::spawn({
+        let m = h.m.clone();
+        async move { m.run_op(id, request, &[]).await }
+    });
+    let running = h
+        .sink
+        .wait_for(TIMEOUT, |n, v| {
+            n == "repo-changed"
+                && v["repoId"] == id
+                && v["op"].is_object()
+                && v["op"]["id"].as_u64() != reset_op
+        })
+        .await
+        .expect("the undo runs");
+    let op_id = running.1["op"]["id"].as_u64().unwrap();
+    let started = Instant::now();
+    while !marker.exists() {
+        assert!(started.elapsed() < TIMEOUT, "the hook ran");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(h.m.stop_op(id, op_id).unwrap());
+    fs::write(&go, "").unwrap();
+    let back = tokio::time::timeout(TIMEOUT, run)
+        .await
+        .expect("ends")
+        .unwrap()
+        .unwrap();
+    fs::remove_file(&hook).unwrap();
+    assert_eq!(back.status, OpStatus::Failed, "{back:#?}");
+    assert_ne!(back.message, "Stopped", "{back:#?}");
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), base);
+    assert!(!repo.path().join("g.txt").exists());
+    assert_eq!(status(&repo), "");
+}

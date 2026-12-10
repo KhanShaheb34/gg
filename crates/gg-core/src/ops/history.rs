@@ -1056,7 +1056,19 @@ async fn back_with_files(ctx: &OpCtx<'_>, before: &str, after: &str) -> Result<O
         )));
     }
     let args = ["read-tree", "-m", "-u", after, before];
-    let out = ctx.git(&args).await?;
+    let out = match ctx.git(&args).await {
+        Ok(out) => out,
+        // Ended (a Stop) or not started: only a Stop part way through moved anything.
+        Err(e) if !moved_some(ctx, after).await => return Err(e),
+        Err(e) => {
+            ctx.keep_outcome_when_stopped();
+            return Ok(Some(Step::Failed {
+                message: part_way(before, after),
+                detail: e.detail.unwrap_or_default(),
+                hints: Vec::new(),
+            }));
+        }
+    };
     if out.code != 0 {
         let detail = output(&out);
         let files = in_the_way(&detail);
@@ -1072,15 +1084,8 @@ async fn back_with_files(ctx: &OpCtx<'_>, before: &str, after: &str) -> Result<O
             )
         } else if moved_some(ctx, after).await {
             // git stopped part way (a filter failed): some files may have moved already.
-            said(
-                "The undo stopped part way",
-                format!(
-                    "Some files may already be as {} has them, while the branch is still at {}. \
-                     Look at the Commit tab before going on.",
-                    name(short(before)),
-                    name(short(after))
-                ),
-            )
+            ctx.keep_outcome_when_stopped();
+            part_way(before, after)
         } else {
             recognised(&args, &detail).unwrap_or_else(|| {
                 said(
@@ -1095,17 +1100,25 @@ async fn back_with_files(ctx: &OpCtx<'_>, before: &str, after: &str) -> Result<O
             hints: Vec::new(),
         }));
     }
-    // The files have moved: the branch follows even past a Stop.
+    // The files have moved: the branch follows even past a Stop, and the outcome says what
+    // took effect whatever happens next.
+    ctx.keep_outcome_when_stopped();
     let args = ["update-ref", "-m", "gg: undo", "HEAD", before, after];
-    let out = ctx.git_unstopped(&args).await?;
-    if out.code == 0 {
-        return Ok(None);
-    }
+    let moved = ctx.git_unstopped(&args).await;
+    let mut step = match &moved {
+        Ok(out) if out.code == 0 => return Ok(None),
+        Ok(out) => undo_failed(&args, out),
+        // git could not be started.
+        Err(e) => Step::Failed {
+            message: said(NOT_UNDONE, crate::notice::as_sentence(&e.message)),
+            detail: e.detail.clone().unwrap_or_default(),
+            hints: Vec::new(),
+        },
+    };
     // The branch did not move (a hook refused it): the files go back to where it is.
     let back = ctx
         .git_unstopped(&["read-tree", "-m", "-u", before, after])
         .await;
-    let mut step = undo_failed(&args, &out);
     if !back.is_ok_and(|b| b.code == 0)
         && let Step::Failed { message, .. } = &mut step
     {
@@ -1170,6 +1183,19 @@ async fn ignored_in_the_way(ctx: &OpCtx<'_>, before: &str, after: &str) -> Resul
         .filter(|p| !p.is_empty())
         .map(crate::notice::path)
         .collect())
+}
+
+/// The message of an undo from `after` back to `before` that stopped part way.
+fn part_way(before: &str, after: &str) -> String {
+    said(
+        "The undo stopped part way",
+        format!(
+            "Some files may already be as {} has them, while the branch is still at {}. Look \
+             at the Commit tab before going on.",
+            name(short(before)),
+            name(short(after))
+        ),
+    )
 }
 
 /// Whether the staging area is no longer as commit `at` has it (a move that stopped part way).

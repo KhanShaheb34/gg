@@ -1430,3 +1430,73 @@ async fn a_restored_branch_whose_remote_branch_is_gone_says_it_no_longer_follows
     assert!(repo.git_succeeds(&["rev-parse", "--verify", "-q", "refs/heads/topic"]));
     assert!(back.message.contains("no longer follows"), "{back:?}");
 }
+
+#[tokio::test]
+async fn discard_asks_again_about_a_file_that_changed_after_it_asked() {
+    let repo = TestRepo::new();
+    change(&repo, "a.txt", "one\n", "first");
+    repo.write("a.txt", "two\n");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let asked = h.run_with(id, discard(&["a.txt"]), &[]).await;
+    assert_eq!(asked.status, OpStatus::NeedsConfirmation, "{asked:?}");
+    let confirmed: Vec<gg_core::dto::Confirmed> = asked.dangers.iter().map(Into::into).collect();
+    // Saved again (longer) after the user was asked.
+    repo.write("a.txt", "two and more\n");
+    let out = h.run_with(id, discard(&["a.txt"]), &confirmed).await;
+    assert_ne!(out.status, OpStatus::Done, "{out:?}");
+    assert_eq!(read(&repo, "a.txt"), "two and more\n");
+}
+
+#[tokio::test]
+async fn a_staged_version_of_a_file_put_back_as_it_was_is_kept_when_discarded() {
+    let repo = TestRepo::new();
+    change(&repo, "a.txt", "one\n", "first");
+    repo.write("a.txt", "staged\n");
+    repo.git(&["add", "--", "a.txt"]);
+    repo.write("a.txt", "one\n");
+    assert_eq!(status(&repo), "MM a.txt");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let out = h
+        .run_confirmed(id, discard(&["a.txt"]), &[DangerKind::DiscardChanges])
+        .await;
+    assert_eq!(out.status, OpStatus::Done, "{out:?}");
+    assert_eq!(status(&repo), "");
+    let back = h.run(id, undo(&out)).await;
+    assert_eq!(back.status, OpStatus::Done, "{back:?}");
+    assert_eq!(read(&repo, "a.txt"), "staged\n");
+}
+
+#[tokio::test]
+async fn a_renames_old_name_taken_by_a_new_file_is_not_written_over() {
+    let repo = TestRepo::new();
+    change(&repo, "old.txt", "committed\n", "first");
+    repo.git(&["mv", "old.txt", "new.txt"]);
+    repo.write("old.txt", "a new file\n");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let out = h
+        .run_confirmed(id, discard(&["new.txt"]), &[DangerKind::DiscardChanges])
+        .await;
+    assert_eq!(out.status, OpStatus::Failed, "{out:?}");
+    assert!(out.message.contains("old.txt"), "{out:?}");
+    assert_eq!(read(&repo, "old.txt"), "a new file\n");
+    assert!(repo.path().join("new.txt").exists());
+
+    // Chosen too, it is kept with the rest.
+    let out = h
+        .run_confirmed(
+            id,
+            discard(&["new.txt", "old.txt"]),
+            &[DangerKind::DiscardChanges],
+        )
+        .await;
+    assert_eq!(out.status, OpStatus::Done, "{out:?}");
+    assert_eq!(read(&repo, "old.txt"), "committed\n");
+    assert!(!repo.path().join("new.txt").exists());
+    let back = h.run(id, undo(&out)).await;
+    assert_eq!(back.status, OpStatus::Done, "{back:?}");
+    assert_eq!(read(&repo, "old.txt"), "a new file\n");
+    assert_eq!(read(&repo, "new.txt"), "committed\n");
+}

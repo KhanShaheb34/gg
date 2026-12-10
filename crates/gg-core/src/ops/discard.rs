@@ -73,6 +73,27 @@ pub(crate) async fn refused(
             ),
         )));
     }
+    // A rename's old name taken again by a new file: putting the rename back would write
+    // over that file, unless it is chosen too (and so kept with the rest).
+    if let Some((renamed, orig)) = entries.iter().find_map(|e| {
+        let orig = e
+            .orig_path
+            .as_deref()
+            .filter(|_| e.status == EntryStatus::R)?;
+        let taken = std::fs::symlink_metadata(ctx.cwd.join(orig)).is_ok();
+        (taken && !entries.iter().any(|other| other.path == orig)).then_some((&e.path, orig))
+    }) {
+        return Ok(Some(said(
+            title,
+            format!(
+                "{} was renamed to {}, and a new {} is there now. Choose it too, or move it \
+                 away first.",
+                path(orig),
+                path(renamed),
+                path(orig)
+            ),
+        )));
+    }
     let conflicted: Vec<String> = entries
         .iter()
         .filter(|e| e.status == EntryStatus::U)
@@ -236,16 +257,98 @@ async fn in_head(ctx: &OpCtx<'_>, names: &[&str]) -> Result<Vec<(String, String,
     Ok(found)
 }
 
+/// Where the versions of the files a commit keeps are taken from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Worktree,
+    /// The staging area: for files the working tree has as HEAD does, with another version
+    /// staged.
+    Index,
+}
+
+/// Whether the staging area has a version of one of `entries` other than HEAD's.
+async fn staged_differs(ctx: &OpCtx<'_>, entries: &[FileEntry]) -> Result<bool> {
+    let names = names(entries);
+    for chunk in path_chunks(&names) {
+        let mut args = vec![
+            "--literal-pathspecs",
+            "diff-index",
+            "--cached",
+            "--quiet",
+            "HEAD",
+            "--",
+        ];
+        args.extend_from_slice(chunk);
+        if ctx.read(&args).await?.code == 1 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Puts the staging area's versions of `names` (and the removal of one it does not have) in
+/// the temporary index `temp`.
+async fn copy_staged(
+    ctx: &OpCtx<'_>,
+    temp: &GitRunner,
+    names: &[&str],
+    title: &str,
+) -> Result<std::result::Result<(), Step>> {
+    let mut staged: Vec<(String, String, String)> = Vec::new();
+    for chunk in path_chunks(names) {
+        let mut args = vec!["--literal-pathspecs", "ls-files", "-s", "-z", "--"];
+        args.extend_from_slice(chunk);
+        let out = ctx.read(&args).await?;
+        if out.code != 0 {
+            return Ok(Err(step_failed(title, &args, &out)));
+        }
+        // `<mode> <object> <stage>\t<path>`, NUL after each.
+        for record in out.stdout.split(|&b| b == 0).filter(|r| !r.is_empty()) {
+            let record = String::from_utf8_lossy(record);
+            let Some((meta, path)) = record.split_once('\t') else {
+                continue;
+            };
+            let mut parts = meta.split(' ');
+            if let (Some(mode), Some(object)) = (parts.next(), parts.next()) {
+                staged.push((mode.to_owned(), object.to_owned(), path.to_owned()));
+            }
+        }
+    }
+    let absent: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|n| !staged.iter().any(|(_, _, p)| p == n))
+        .collect();
+    if let Some((args, out)) = update_index(ctx, temp, &["--force-remove"], &absent).await? {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        return Ok(Err(step_failed(title, &args, &out)));
+    }
+    for chunk in chunks_by(&staged, |(mode, object, path)| {
+        mode.len() + object.len() + path.len() + 15
+    }) {
+        let mut args = vec!["update-index", "--add", "--replace"];
+        for (mode, object, path) in chunk {
+            args.extend(["--cacheinfo", mode.as_str(), object.as_str(), path.as_str()]);
+        }
+        let out = temp.run_unchecked(&ctx.cwd, &args, CmdKind::Write).await?;
+        if out.code != 0 {
+            return Ok(Err(step_failed(title, &args, &out)));
+        }
+    }
+    Ok(Ok(()))
+}
+
 /// Makes the commit that keeps the changes of `entries` (the changed files chosen), without
-/// changing anything: a tree of HEAD with exactly those files as the working tree has them
-/// (built in a temporary index, each file by its own name, as a commit of them would be),
-/// in a commit shaped like a stash's, so that `stash apply` and `stash pop` take it. Its
-/// message is `message` after the branch, as git writes a stash's.
-async fn keep(
+/// changing anything: a tree of HEAD with exactly those files as `source` has them (built in
+/// a temporary index, each file by its own name, as a commit of them would be), in a commit
+/// shaped like a stash's, so that `stash apply` and `stash pop` take it. Its message is
+/// `message` after the branch, as git writes a stash's.
+async fn keep_from(
     ctx: &OpCtx<'_>,
     entries: &[FileEntry],
     message: &str,
     title: &str,
+    source: Source,
 ) -> Result<std::result::Result<String, Step>> {
     let Some(head) = head_commit(ctx).await? else {
         return Ok(Err(Step::Failed {
@@ -262,7 +365,11 @@ async fn keep(
     }
     let temp = ctx.runner.with_index_file(&scratch.index());
     let chosen: Vec<&FileEntry> = entries.iter().collect();
-    if let Some(Step::Failed { detail, .. }) = stage(ctx, &temp, &chosen).await? {
+    if source == Source::Index {
+        if let Err(step) = copy_staged(ctx, &temp, &names(entries), title).await? {
+            return Ok(Err(step));
+        }
+    } else if let Some(Step::Failed { detail, .. }) = stage(ctx, &temp, &chosen).await? {
         return Ok(Err(Step::Failed {
             message: said(
                 title,
@@ -474,7 +581,9 @@ pub(crate) async fn store(ctx: &OpCtx<'_>, kept: &str, message: &str) -> bool {
         .await
         .unwrap_or_else(|_| "(no branch)".to_owned());
     let saved = format!("--message=On {on}: {message}");
-    ctx.git(&["stash", "store", saved.as_str(), kept])
+    // Past a Stop: the files may be put back already, and the list is where their changes
+    // are said to be.
+    ctx.git_unstopped(&["stash", "store", saved.as_str(), kept])
         .await
         .is_ok_and(|out| out.code == 0)
 }
@@ -503,19 +612,29 @@ pub(crate) async fn set_aside(
     if entries.is_empty() {
         return Ok(Ok(None));
     }
-    let kept = match keep(ctx, &entries, message, title).await? {
+    let kept = match keep_from(ctx, &entries, message, title, Source::Worktree).await? {
         Ok(kept) => kept,
         Err(step) => return Ok(Err(step)),
     };
-    // Nothing of them differs from HEAD after all (a file touched, not changed).
+    // Nothing of the files differs from HEAD (a file touched, not changed): what is staged of
+    // them may still differ (a staged version, the file then put back as it was). That is
+    // kept instead.
     let same = ctx
         .read(&["diff-tree", "--quiet", "HEAD", kept.as_str(), "--"])
         .await?;
-    if same.code == 0 {
+    let kept = if same.code != 0 {
+        kept
+    } else if staged_differs(ctx, &entries).await? {
+        match keep_from(ctx, &entries, message, title, Source::Index).await? {
+            Ok(kept) => kept,
+            Err(step) => return Ok(Err(step)),
+        }
+    } else {
         return Ok(Ok(None));
-    }
+    };
     // From here on the files may be gone from the working tree: whatever fails, even git not
-    // running at all, what was kept is said (as a stash, or by its commit).
+    // running at all or a Stop, what was kept is said (as a stash, or by its commit).
+    ctx.keep_outcome_when_stopped();
     let cleared = match clear(ctx, &entries).await {
         Ok(cleared) => cleared,
         Err(e) => Cleared::Failed {
@@ -599,7 +718,33 @@ pub(crate) fn check_paths(paths: &[String]) -> Result<()> {
 
 /// Discards the uncommitted changes of `paths` (see the module comment; only once
 /// confirmed).
-pub(crate) async fn discard(ctx: &OpCtx<'_>, paths: &[String]) -> Result<Step> {
+pub(crate) async fn discard(
+    ctx: &OpCtx<'_>,
+    paths: &[String],
+    confirmed: &[Danger],
+) -> Result<Step> {
+    // Only what the user was asked about is discarded: files that changed since (one that
+    // had no change then, saved by an editor meanwhile) are asked about again.
+    let asked = confirmed
+        .iter()
+        .find(|d| d.kind == DangerKind::DiscardChanges)
+        .and_then(|d| d.token.as_deref());
+    let now = danger(ctx, paths).await?;
+    let now = now.first().and_then(|d| d.token.as_deref());
+    match (asked, now) {
+        (_, None) => return Err(nothing("discard")),
+        (Some(asked), Some(now)) if asked == now => {}
+        _ => {
+            return Ok(Step::Failed {
+                message: said(
+                    "Nothing was discarded",
+                    "The files changed since you were asked. Look again, then try once more.",
+                ),
+                detail: String::new(),
+                hints: Vec::new(),
+            });
+        }
+    }
     let aside =
         match set_aside(ctx, paths, "gg: discarded changes", "Nothing was discarded").await? {
             Ok(Some(aside)) => aside,

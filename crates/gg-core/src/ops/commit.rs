@@ -698,7 +698,8 @@ pub(crate) async fn stage(
     let (mut gone, mut there) = (Vec::new(), Vec::new());
     for entry in entries {
         let path = entry.path.as_str();
-        if forced.contains(&path) {
+        // (A new file chosen under a rename's old name is added after the removal.)
+        if forced.contains(&path) && entry.status == EntryStatus::D {
             continue;
         }
         match fs::symlink_metadata(ctx.cwd.join(path)) {

@@ -803,7 +803,9 @@ fn prepare(request: &OpRequest) -> Result<Prepared> {
                     "Discard the changes in {}",
                     commit::files(paths.len())
                 )),
-                body(move |ctx, _| Box::pin(async move { discard::discard(ctx, &paths).await })),
+                body(move |ctx, dangers| {
+                    Box::pin(async move { discard::discard(ctx, &paths, dangers).await })
+                }),
             )
         }
         OpRequest::Undo { undo, .. } => {

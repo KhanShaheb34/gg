@@ -15,7 +15,7 @@
 //! The commits made again are the committer's own (now, by the user), and are signed when
 //! `commit.gpgSign` is set; the earlier signatures cannot be kept.
 
-use crate::dto::{Danger, DangerKind, OpHint, OpRequest, Undo, UndoHow};
+use crate::dto::{Danger, DangerKind, HeadInfo, OpHint, OpRequest, Undo, UndoHow};
 use crate::error::{CoreError, ErrorCode, Result};
 use crate::git::runner::GitOutput;
 use crate::notice::{name, said, telling_line};
@@ -163,10 +163,12 @@ fn refused(title: &str, why: impl AsRef<str>) -> Step {
     }
 }
 
-/// The chain from commit `target` to HEAD, or why `target` cannot be edited: it is not a
+/// The chain from commit `target` to HEAD, or why `target` cannot be edited: HEAD is not
+/// where the request was checked against (`seen`: another git moved it since), it is not a
 /// commit of the branch checked out, a merge comes after it, or it is too far back.
 async fn chain(
     ctx: &OpCtx<'_>,
+    seen: &HeadInfo,
     target: &str,
     title: &str,
 ) -> Result<std::result::Result<Chain, Step>> {
@@ -174,6 +176,13 @@ async fn chain(
         return Ok(Err(refused(title, "There is no commit yet.")));
     };
     let branch = current_branch(ctx).await?;
+    // Only the branch the request was checked on is edited.
+    if branch != seen.branch || seen.hash.as_deref() != Some(head.as_str()) {
+        return Ok(Err(refused(
+            title,
+            "HEAD moved while gg was getting ready. Look again, then try once more.",
+        )));
+    }
     let on = match &branch {
         Some(branch) => name(branch),
         None => "the detached HEAD".to_owned(),
@@ -397,12 +406,15 @@ async fn move_head(
     }
     args.extend([new, chain.head.as_str()]);
     let out = ctx.git(&args).await;
-    // git ended (a Stop) as it finished: where the branch is says whether it moved.
+    // git ended (a Stop) as it finished: where the branch is says whether it moved, read
+    // past the Stop (which would refuse the read).
     let moved = match &out {
         Ok(out) if out.code == 0 => true,
         _ => {
             let at = full.as_deref().unwrap_or("HEAD");
-            let now = ctx.read(&["rev-parse", "--verify", "--quiet", at]).await;
+            let now = ctx
+                .read_unstopped(&["rev-parse", "--verify", "--quiet", at])
+                .await;
             now.is_ok_and(|now| now.code == 0 && now.text().trim() == new)
         }
     };
@@ -461,9 +473,14 @@ pub(crate) fn check_message(message: &str) -> Result<()> {
 }
 
 /// Gives commit `hash` the message `message` (see the module comment).
-pub(crate) async fn edit_message(ctx: &OpCtx<'_>, hash: &str, message: &str) -> Result<Step> {
+pub(crate) async fn edit_message(
+    ctx: &OpCtx<'_>,
+    seen: &HeadInfo,
+    hash: &str,
+    message: &str,
+) -> Result<Step> {
     const TITLE: &str = "The message was not changed";
-    let chain = match chain(ctx, hash, TITLE).await? {
+    let chain = match chain(ctx, seen, hash, TITLE).await? {
         Ok(chain) => chain,
         Err(step) => return Ok(step),
     };
@@ -518,9 +535,14 @@ pub(crate) async fn edit_message(ctx: &OpCtx<'_>, hash: &str, message: &str) -> 
 
 /// Makes commit `hash` and the commit before it one, with `message` (see the module
 /// comment).
-pub(crate) async fn squash(ctx: &OpCtx<'_>, hash: &str, message: &str) -> Result<Step> {
+pub(crate) async fn squash(
+    ctx: &OpCtx<'_>,
+    seen: &HeadInfo,
+    hash: &str,
+    message: &str,
+) -> Result<Step> {
     const TITLE: &str = "Nothing was squashed";
-    let chain = match chain(ctx, hash, TITLE).await? {
+    let chain = match chain(ctx, seen, hash, TITLE).await? {
         Ok(chain) => chain,
         Err(step) => return Ok(step),
     };
@@ -595,7 +617,12 @@ const MERGE_TREE_GIT: (u32, u32) = (2, 40);
 
 /// Swaps commit `hash` with the commit after it (`up`) or before it (see the module
 /// comment).
-pub(crate) async fn move_commit(ctx: &OpCtx<'_>, hash: &str, up: bool) -> Result<Step> {
+pub(crate) async fn move_commit(
+    ctx: &OpCtx<'_>,
+    seen: &HeadInfo,
+    hash: &str,
+    up: bool,
+) -> Result<Step> {
     const TITLE: &str = "The commit was not moved";
     if let Some(version) = ctx.runner.version()
         && version < MERGE_TREE_GIT
@@ -608,7 +635,7 @@ pub(crate) async fn move_commit(ctx: &OpCtx<'_>, hash: &str, up: bool) -> Result
             ),
         ));
     }
-    let chain = match chain(ctx, hash, TITLE).await? {
+    let chain = match chain(ctx, seen, hash, TITLE).await? {
         Ok(chain) => chain,
         Err(step) => return Ok(step),
     };
@@ -805,7 +832,6 @@ pub(crate) async fn pushed(ctx: &OpCtx<'_>, request: &OpRequest) -> Result<Optio
     let out = ctx
         .read(&[
             "for-each-ref",
-            "--count=8",
             "--format=%(refname)%00%(symref)",
             "--contains",
             oldest.as_str(),
@@ -815,7 +841,8 @@ pub(crate) async fn pushed(ctx: &OpCtx<'_>, request: &OpRequest) -> Result<Optio
     let text = out.text();
     let Some(remote) = text
         .lines()
-        // A remote's HEAD points at one of its branches (a symbolic ref): not a branch.
+        // A remote's HEAD points at one of its branches (a symbolic ref): not a branch. (No
+        // count is given to git: it would count those too.)
         .filter_map(|l| l.trim().split_once('\0'))
         .filter(|(_, symref)| symref.is_empty())
         .find_map(|(full, _)| full.strip_prefix("refs/remotes/"))
@@ -946,15 +973,23 @@ pub(crate) async fn undo(ctx: &OpCtx<'_>, undo: &Undo) -> Result<Step> {
             if out.code != 0 {
                 return Ok(undo_failed(&args, &out));
             }
+            // The remote branch it followed may be gone by now: the branch stays restored.
+            let mut tracking = String::new();
             if let Some(upstream) = upstream {
-                // Best effort: the remote branch may be gone by now.
                 let set = format!("--set-upstream-to={upstream}");
-                ctx.git(&["branch", "--quiet", set.as_str(), "--", branch.as_str()])
+                let out = ctx
+                    .git(&["branch", "--quiet", set.as_str(), "--", branch.as_str()])
                     .await?;
+                if out.code != 0 {
+                    tracking = format!(
+                        " It no longer follows {}: that remote branch is gone.",
+                        name(upstream)
+                    );
+                }
             }
             Ok(Step::Done(said(
                 format!("Restored branch {}", name(branch)),
-                format!("At {}.", name(short(hash))),
+                format!("At {}.{tracking}", name(short(hash))),
             )))
         }
         Undo::Stash { hash, message } => {
@@ -1006,19 +1041,26 @@ pub(crate) async fn undo(ctx: &OpCtx<'_>, undo: &Undo) -> Result<Step> {
 async fn back_with_files(ctx: &OpCtx<'_>, before: &str, after: &str) -> Result<Option<Step>> {
     // Which files are unchanged is read afresh first; what it prints is not a failure.
     ctx.git(&["update-index", "-q", "--refresh"]).await?;
+    // git takes an ignored file where `before` has one for its own: it would be lost.
+    let ignored = ignored_in_the_way(ctx, before, after).await?;
+    if !ignored.is_empty() {
+        let named: Vec<&str> = ignored.iter().map(String::as_str).collect();
+        return Ok(Some(refused(
+            NOT_UNDONE,
+            format!(
+                "{} would replace your ignored {} of the same name. Move {} first.",
+                name(short(before)),
+                if named.len() == 1 { "file" } else { "files" },
+                file_list(&named)
+            ),
+        )));
+    }
     let args = ["read-tree", "-m", "-u", after, before];
     let out = ctx.git(&args).await?;
     if out.code != 0 {
         let detail = output(&out);
         let files = in_the_way(&detail);
-        let message = if files.is_empty() {
-            recognised(&args, &detail).unwrap_or_else(|| {
-                said(
-                    NOT_UNDONE,
-                    telling_line(&detail).unwrap_or_else(|| "git failed.".to_owned()),
-                )
-            })
-        } else {
+        let message = if !files.is_empty() {
             let named: Vec<&str> = files.iter().map(String::as_str).collect();
             said(
                 NOT_UNDONE,
@@ -1028,6 +1070,24 @@ async fn back_with_files(ctx: &OpCtx<'_>, before: &str, after: &str) -> Result<O
                     file_list(&named)
                 ),
             )
+        } else if moved_some(ctx, after).await {
+            // git stopped part way (a filter failed): some files may have moved already.
+            said(
+                "The undo stopped part way",
+                format!(
+                    "Some files may already be as {} has them, while the branch is still at {}. \
+                     Look at the Commit tab before going on.",
+                    name(short(before)),
+                    name(short(after))
+                ),
+            )
+        } else {
+            recognised(&args, &detail).unwrap_or_else(|| {
+                said(
+                    NOT_UNDONE,
+                    telling_line(&detail).unwrap_or_else(|| "git failed.".to_owned()),
+                )
+            })
         };
         return Ok(Some(Step::Failed {
             message,
@@ -1035,9 +1095,86 @@ async fn back_with_files(ctx: &OpCtx<'_>, before: &str, after: &str) -> Result<O
             hints: Vec::new(),
         }));
     }
+    // The files have moved: the branch follows even past a Stop.
     let args = ["update-ref", "-m", "gg: undo", "HEAD", before, after];
-    let out = ctx.git(&args).await?;
-    Ok((out.code != 0).then(|| undo_failed(&args, &out)))
+    let out = ctx.git_unstopped(&args).await?;
+    if out.code == 0 {
+        return Ok(None);
+    }
+    // The branch did not move (a hook refused it): the files go back to where it is.
+    let back = ctx
+        .git_unstopped(&["read-tree", "-m", "-u", before, after])
+        .await;
+    let mut step = undo_failed(&args, &out);
+    if !back.is_ok_and(|b| b.code == 0)
+        && let Step::Failed { message, .. } = &mut step
+    {
+        *message = said(
+            NOT_UNDONE,
+            format!(
+                "The branch could not be moved, and the files are already as {} has them, \
+                 while the branch is still at {}. Look at the Commit tab before going on.",
+                name(short(before)),
+                name(short(after))
+            ),
+        );
+    }
+    Ok(Some(step))
+}
+
+/// The files `before` has that `after` does not, where an ignored file of the same name is
+/// on the disk.
+async fn ignored_in_the_way(ctx: &OpCtx<'_>, before: &str, after: &str) -> Result<Vec<String>> {
+    let out = ctx
+        .read(&[
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--no-ext-diff",
+            "--diff-filter=A",
+            after,
+            before,
+            "--",
+        ])
+        .await?;
+    if out.code != 0 {
+        return Ok(Vec::new());
+    }
+    let text = out.text();
+    let added: Vec<String> = text
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .filter(|p| std::fs::symlink_metadata(ctx.cwd.join(p)).is_ok())
+        .map(str::to_owned)
+        .collect();
+    if added.is_empty() {
+        return Ok(added);
+    }
+    // Of those on the disk, the ones git ignores (one git does not ignore it refuses itself).
+    let mut args = vec![
+        "ls-files",
+        "-z",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--",
+    ];
+    args.extend(added.iter().map(String::as_str));
+    let out = ctx.read(&args).await?;
+    Ok(out
+        .text()
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(crate::notice::path)
+        .collect())
+}
+
+/// Whether the staging area is no longer as commit `at` has it (a move that stopped part way).
+async fn moved_some(ctx: &OpCtx<'_>, at: &str) -> bool {
+    ctx.read_unstopped(&["diff-index", "--cached", "--quiet", at, "--"])
+        .await
+        .is_ok_and(|out| out.code == 1)
 }
 
 /// The files `read-tree -m -u` names as in the way of the move, in its output `detail`

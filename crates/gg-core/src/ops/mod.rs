@@ -135,6 +135,24 @@ impl OpCtx<'_> {
             .await
     }
 
+    /// Like [`OpCtx::git`], even once the operation is stopped: for what must follow a change
+    /// git has made (the branch after the files).
+    pub async fn git_unstopped(&self, args: &[&str]) -> Result<GitOutput> {
+        self.runner
+            .unstoppable()
+            .run_unchecked(&self.cwd, args, CmdKind::Write)
+            .await
+    }
+
+    /// Like [`OpCtx::read`], even once the operation is stopped: for what says what a git
+    /// that may have finished as it was stopped did.
+    pub async fn read_unstopped(&self, args: &[&str]) -> Result<GitOutput> {
+        self.runner
+            .unstoppable()
+            .run_unchecked(&self.cwd, args, CmdKind::Read)
+            .await
+    }
+
     /// Says which step the operation is at (`op-progress`, as a line of its own): what a
     /// dialog waiting on it shows while git's own progress has nothing to say.
     pub fn step(&self, line: &str) {
@@ -721,17 +739,29 @@ fn prepare(request: &OpRequest) -> Result<Prepared> {
                 }),
             )
         }
-        OpRequest::EditMessage { hash, message, .. } => {
+        OpRequest::EditMessage {
+            hash,
+            message,
+            expect_head,
+            ..
+        } => {
             check_full_hash(&hash)?;
             history::check_message(&message)?;
             (
                 fixed(format!("Edit the message of {}", local::short(&hash))),
                 body(move |ctx, _| {
-                    Box::pin(async move { history::edit_message(ctx, &hash, &message).await })
+                    Box::pin(async move {
+                        history::edit_message(ctx, &expect_head, &hash, &message).await
+                    })
                 }),
             )
         }
-        OpRequest::SquashCommit { hash, message, .. } => {
+        OpRequest::SquashCommit {
+            hash,
+            message,
+            expect_head,
+            ..
+        } => {
             check_full_hash(&hash)?;
             history::check_message(&message)?;
             (
@@ -740,11 +770,18 @@ fn prepare(request: &OpRequest) -> Result<Prepared> {
                     local::short(&hash)
                 )),
                 body(move |ctx, _| {
-                    Box::pin(async move { history::squash(ctx, &hash, &message).await })
+                    Box::pin(
+                        async move { history::squash(ctx, &expect_head, &hash, &message).await },
+                    )
                 }),
             )
         }
-        OpRequest::MoveCommit { hash, up, .. } => {
+        OpRequest::MoveCommit {
+            hash,
+            up,
+            expect_head,
+            ..
+        } => {
             check_full_hash(&hash)?;
             (
                 fixed(format!(
@@ -753,7 +790,9 @@ fn prepare(request: &OpRequest) -> Result<Prepared> {
                     if up { "up" } else { "down" }
                 )),
                 body(move |ctx, _| {
-                    Box::pin(async move { history::move_commit(ctx, &hash, up).await })
+                    Box::pin(
+                        async move { history::move_commit(ctx, &expect_head, &hash, up).await },
+                    )
                 }),
             )
         }
@@ -1446,11 +1485,15 @@ impl RepoManager {
         }
         // Where HEAD is before an operation that may move it and has an Undo for that.
         let before = if history::undo_of_move(&request, "", "", None).is_some() {
-            local::head_commit(&ctx).await?
+            local::head_commit(&ctx).await
         } else {
-            None
+            Ok(None)
         };
-        let step = body(&ctx, &dangers).await;
+        // A failed read (a Stop) ends the operation as the body's failure would.
+        let (step, before) = match before {
+            Ok(before) => (body(&ctx, &dangers).await, before),
+            Err(e) => (Err(e), None),
+        };
         *repo.running_stop.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let step = match (step, before) {
             (Ok(step), Some(before)) if !stop.is_stopped() => Ok(self

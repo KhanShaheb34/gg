@@ -1359,3 +1359,74 @@ async fn discarded_changes_that_come_back_with_conflicts_say_so() {
     );
     assert!(read(&repo, "a.txt").contains("<<<<<<<"));
 }
+
+#[tokio::test]
+async fn an_undo_does_not_replace_an_ignored_file_and_puts_the_files_back_when_the_branch_cannot_move()
+ {
+    let repo = TestRepo::new();
+    change(&repo, ".gitignore", "g.txt\n", "ignore g");
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    repo.write("g.txt", "committed\n");
+    repo.git(&["add", "-f", "--", "g.txt"]);
+    repo.git(&["commit", "-q", "-m", "add g anyway"]);
+    let tip = repo.git(&["rev-parse", "HEAD"]);
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let out = h
+        .run_confirmed(id, reset(&base, ResetMode::Hard), &[DangerKind::HardReset])
+        .await;
+    assert_eq!(out.status, OpStatus::Done, "{out:?}");
+    assert!(!repo.path().join("g.txt").exists());
+
+    // An ignored file of the same name since: the undo would replace it.
+    repo.write("g.txt", "mine\n");
+    let refused = h.run(id, undo(&out)).await;
+    assert_eq!(refused.status, OpStatus::Failed, "{refused:?}");
+    assert!(refused.message.contains("g.txt"), "{refused:?}");
+    assert_eq!(read(&repo, "g.txt"), "mine\n");
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), base);
+    fs::remove_file(repo.path().join("g.txt")).unwrap();
+
+    // A hook refuses to move the branch: the files are put back where it is.
+    if cfg!(unix) {
+        let hook = repo.path().join(".git/hooks/reference-transaction");
+        fs::write(
+            &hook,
+            "#!/bin/sh\n[ \"$1\" = prepared ] && exit 1\nexit 0\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let failed = h.run(id, undo(&out)).await;
+        assert_eq!(failed.status, OpStatus::Failed, "{failed:?}");
+        assert_eq!(repo.git(&["rev-parse", "HEAD"]), base);
+        assert!(!repo.path().join("g.txt").exists());
+        assert_eq!(status(&repo), "");
+        fs::remove_file(&hook).unwrap();
+    }
+    let back = h.run(id, undo(&out)).await;
+    assert_eq!(back.status, OpStatus::Done, "{back:?}");
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), tip);
+    assert_eq!(read(&repo, "g.txt"), "committed\n");
+}
+
+#[tokio::test]
+async fn a_restored_branch_whose_remote_branch_is_gone_says_it_no_longer_follows_it() {
+    let repo = TestRepo::new();
+    change(&repo, "a.txt", "one\n", "first");
+    repo.branch("topic");
+    let _origin = repo.clone_as_remote();
+    repo.git(&["branch", "--set-upstream-to=origin/topic", "topic"]);
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let out = h.run(id, delete_branch("topic")).await;
+    assert_eq!(out.status, OpStatus::Done, "{out:?}");
+    repo.git(&["update-ref", "-d", "refs/remotes/origin/topic"]);
+    let back = h.run(id, undo(&out)).await;
+    assert_eq!(back.status, OpStatus::Done, "{back:?}");
+    assert!(repo.git_succeeds(&["rev-parse", "--verify", "-q", "refs/heads/topic"]));
+    assert!(back.message.contains("no longer follows"), "{back:?}");
+}

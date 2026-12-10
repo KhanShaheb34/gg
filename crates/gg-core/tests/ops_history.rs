@@ -1556,3 +1556,27 @@ async fn a_discard_stopped_before_it_changes_a_file_is_only_stopped() {
     assert_eq!(read(&repo, "a.txt"), "two\n");
     assert_eq!(repo.git(&["stash", "list"]), "");
 }
+
+/// An ignored file whose name reads as a pathspec is still found in the way of an Undo.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_undo_finds_an_ignored_file_whose_name_looks_like_a_pattern() {
+    let repo = TestRepo::new();
+    change(&repo, ".gitignore", "*.log\n", "ignore logs");
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    let odd = ":(glob)[a].log";
+    repo.write(odd, "committed\n");
+    repo.git(&["--literal-pathspecs", "add", "-f", "--", odd]);
+    repo.git(&["commit", "-q", "-m", "add the log anyway"]);
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let out = h
+        .run_confirmed(id, reset(&base, ResetMode::Hard), &[DangerKind::HardReset])
+        .await;
+    assert_eq!(out.status, OpStatus::Done, "{out:?}");
+    repo.write(odd, "mine\n");
+    let refused = h.run(id, undo(&out)).await;
+    assert_eq!(refused.status, OpStatus::Failed, "{refused:?}");
+    assert_eq!(read(&repo, odd), "mine\n");
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), base);
+}

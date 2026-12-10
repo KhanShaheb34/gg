@@ -1152,7 +1152,9 @@ async fn ignored_in_the_way(ctx: &OpCtx<'_>, before: &str, after: &str) -> Resul
         return Ok(added);
     }
     // Of those on the disk, the ones git ignores (one git does not ignore it refuses itself).
+    // Each name as it is, never a pattern.
     let mut args = vec![
+        "--literal-pathspecs",
         "ls-files",
         "-z",
         "--others",

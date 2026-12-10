@@ -50,6 +50,7 @@ jobs:
       - name: Linux packages
         if: runner.os == 'Linux'
         run: |
+          sh scripts/ci-apt-sources.sh
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config file libssl-dev libxdo-dev libdbus-1-dev \
@@ -159,6 +160,7 @@ jobs:
       # C17 is asked for: sources of that age are not written for a newer compiler's default.
       - name: Build that git
         run: |
+          sh scripts/ci-apt-sources.sh
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential zlib1g-dev libssl-dev libcurl4-openssl-dev
           curl --fail --silent --show-error --location --retry 3 \

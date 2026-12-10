@@ -527,6 +527,8 @@ async fn clear(ctx: &OpCtx<'_>, entries: &[FileEntry]) -> Result<Cleared> {
     if let Some(why) = in_the_way(ctx, &restored, &chosen) {
         return Ok(Cleared::Blocked(why));
     }
+    // The first write: from here on a Stop keeps the outcome that says where the changes are.
+    ctx.keep_outcome_when_stopped();
     if let Some((args, out)) = update_index(ctx, &ctx.runner, &["--force-remove"], &gone).await? {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         return Ok(git_failed(&args, &out));
@@ -632,11 +634,12 @@ pub(crate) async fn set_aside(
     } else {
         return Ok(Ok(None));
     };
-    // From here on the files may be gone from the working tree: whatever fails, even git not
-    // running at all or a Stop, what was kept is said (as a stash, or by its commit).
-    ctx.keep_outcome_when_stopped();
+    // Once `clear` has begun writing, the files may be gone from the working tree: whatever
+    // fails then, even git not running at all or a Stop, what was kept is said (as a stash,
+    // or by its commit). Before that, a Stop is a Stop: nothing was changed.
     let cleared = match clear(ctx, &entries).await {
         Ok(cleared) => cleared,
+        Err(e) if !ctx.outcome_kept() => return Err(e),
         Err(e) => Cleared::Failed {
             why: e.message,
             detail: e.detail.unwrap_or_default(),

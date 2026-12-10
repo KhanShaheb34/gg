@@ -116,7 +116,8 @@ impl OpCtx<'_> {
         self.kept.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
-    fn kept(&self) -> bool {
+    /// Whether [`OpCtx::keep_outcome_when_stopped`] was called.
+    pub(crate) fn outcome_kept(&self) -> bool {
         self.kept.load(std::sync::atomic::Ordering::SeqCst)
     }
 
@@ -1511,7 +1512,7 @@ impl RepoManager {
             Ok(step) if !stop.is_stopped() => lock::explain_failure(&ctx, step).await,
             step => step,
         };
-        let step = if stop.is_stopped() && !ctx.kept() {
+        let step = if stop.is_stopped() && !ctx.outcome_kept() {
             let detail = match step {
                 Ok(Step::Failed { detail, .. } | Step::Stopped { detail, .. }) => detail,
                 Ok(Step::DoneWith { detail, .. }) => detail.unwrap_or_default(),

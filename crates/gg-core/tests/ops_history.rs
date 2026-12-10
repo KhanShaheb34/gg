@@ -1500,3 +1500,59 @@ async fn a_renames_old_name_taken_by_a_new_file_is_not_written_over() {
     assert_eq!(read(&repo, "old.txt"), "a new file\n");
     assert_eq!(read(&repo, "new.txt"), "committed\n");
 }
+
+/// Stopped while the changes are being set aside, before any file is put back: a plain Stop,
+/// the files as they were and no stash made.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_discard_stopped_before_it_changes_a_file_is_only_stopped() {
+    use std::time::{Duration, Instant};
+    let repo = TestRepo::new();
+    repo.write(".gitattributes", "*.txt filter=slow\n");
+    change(&repo, "a.txt", "one\n", "first");
+    let armed = repo.path().join(".git/armed");
+    let marker = repo.path().join(".git/filter-ran");
+    let script = format!(
+        // Only while the changes are set aside, in gg's temporary staging area.
+        "sh -c 'if [ -e \"{}\" ] && [ -n \"$GIT_INDEX_FILE\" ]; then touch \"{}\"; sleep 60; fi; cat'",
+        armed.display(),
+        marker.display()
+    );
+    repo.git(&["config", "filter.slow.clean", &script]);
+    repo.write("a.txt", "two\n");
+    let h = harness().await;
+    let id = h.open(repo.path()).await.repo_id;
+    let asked = h.run_with(id, discard(&["a.txt"]), &[]).await;
+    assert_eq!(asked.status, OpStatus::NeedsConfirmation, "{asked:?}");
+    let confirmed: Vec<gg_core::dto::Confirmed> = asked.dangers.iter().map(Into::into).collect();
+    fs::write(&armed, "").unwrap();
+    let request = h.at_head(id, discard(&["a.txt"])).await;
+    let run = tokio::spawn({
+        let m = h.m.clone();
+        async move { m.run_op(id, request, &confirmed).await }
+    });
+    let running = h
+        .sink
+        .wait_for(TIMEOUT, |n, v| {
+            n == "repo-changed" && v["repoId"] == id && v["op"].is_object()
+        })
+        .await
+        .expect("the discard runs");
+    let op_id = running.1["op"]["id"].as_u64().unwrap();
+    let started = Instant::now();
+    while !marker.exists() {
+        assert!(started.elapsed() < TIMEOUT, "the filter ran");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(h.m.stop_op(id, op_id).unwrap());
+    let out = tokio::time::timeout(TIMEOUT, run)
+        .await
+        .expect("ends once stopped")
+        .unwrap()
+        .unwrap();
+    fs::remove_file(&armed).unwrap();
+    assert_eq!(out.status, OpStatus::Failed, "{out:#?}");
+    assert_eq!(out.message, "Stopped");
+    assert_eq!(read(&repo, "a.txt"), "two\n");
+    assert_eq!(repo.git(&["stash", "list"]), "");
+}

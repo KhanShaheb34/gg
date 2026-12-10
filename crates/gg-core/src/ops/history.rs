@@ -1042,7 +1042,11 @@ async fn back_with_files(ctx: &OpCtx<'_>, before: &str, after: &str) -> Result<O
     // Which files are unchanged is read afresh first; what it prints is not a failure.
     ctx.git(&["update-index", "-q", "--refresh"]).await?;
     // git takes an ignored file where `before` has one for its own: it would be lost.
-    let ignored = ignored_in_the_way(ctx, before, after).await?;
+    let ignored = match ignored_in_the_way(ctx, before, after).await? {
+        Ok(ignored) => ignored,
+        // Not known to be safe: nothing is moved.
+        Err(failed) => return Ok(Some(failed)),
+    };
     if !ignored.is_empty() {
         let named: Vec<&str> = ignored.iter().map(String::as_str).collect();
         return Ok(Some(refused(
@@ -1136,23 +1140,26 @@ async fn back_with_files(ctx: &OpCtx<'_>, before: &str, after: &str) -> Result<O
 }
 
 /// The files `before` has that `after` does not, where an ignored file of the same name is
-/// on the disk.
-async fn ignored_in_the_way(ctx: &OpCtx<'_>, before: &str, after: &str) -> Result<Vec<String>> {
-    let out = ctx
-        .read(&[
-            "diff",
-            "--name-only",
-            "-z",
-            "--no-renames",
-            "--no-ext-diff",
-            "--diff-filter=A",
-            after,
-            before,
-            "--",
-        ])
-        .await?;
+/// on the disk; the failed step when git cannot tell.
+async fn ignored_in_the_way(
+    ctx: &OpCtx<'_>,
+    before: &str,
+    after: &str,
+) -> Result<std::result::Result<Vec<String>, Step>> {
+    let args = [
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--no-ext-diff",
+        "--diff-filter=A",
+        after,
+        before,
+        "--",
+    ];
+    let out = ctx.read(&args).await?;
     if out.code != 0 {
-        return Ok(Vec::new());
+        return Ok(Err(undo_failed(&args, &out)));
     }
     let text = out.text();
     let added: Vec<String> = text
@@ -1162,7 +1169,7 @@ async fn ignored_in_the_way(ctx: &OpCtx<'_>, before: &str, after: &str) -> Resul
         .map(str::to_owned)
         .collect();
     if added.is_empty() {
-        return Ok(added);
+        return Ok(Ok(added));
     }
     // Of those on the disk, the ones git ignores (one git does not ignore it refuses itself).
     // Each name as it is, never a pattern.
@@ -1177,12 +1184,15 @@ async fn ignored_in_the_way(ctx: &OpCtx<'_>, before: &str, after: &str) -> Resul
     ];
     args.extend(added.iter().map(String::as_str));
     let out = ctx.read(&args).await?;
-    Ok(out
+    if out.code != 0 {
+        return Ok(Err(undo_failed(&args, &out)));
+    }
+    Ok(Ok(out
         .text()
         .split('\0')
         .filter(|p| !p.is_empty())
         .map(crate::notice::path)
-        .collect())
+        .collect()))
 }
 
 /// The message of an undo from `after` back to `before` that stopped part way.

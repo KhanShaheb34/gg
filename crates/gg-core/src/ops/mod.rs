@@ -116,6 +116,19 @@ impl OpCtx<'_> {
         self.kept.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
+    /// Marks the start of the body's writes: from here on a Stop keeps the body's outcome (see
+    /// [`OpCtx::keep_outcome_when_stopped`]). A Stop that came before is a plain Stop: the
+    /// error, with nothing kept. One that comes after this returns leaves the outcome kept even
+    /// if the first write never starts, so the body says what may have been done.
+    pub(crate) fn begin_writes(&self) -> Result<()> {
+        self.keep_outcome_when_stopped();
+        if self.runner.is_stopped() {
+            self.kept.store(false, std::sync::atomic::Ordering::SeqCst);
+            return Err(CoreError::new(ErrorCode::Io, crate::git::runner::STOPPED));
+        }
+        Ok(())
+    }
+
     /// Whether [`OpCtx::keep_outcome_when_stopped`] was called.
     pub(crate) fn outcome_kept(&self) -> bool {
         self.kept.load(std::sync::atomic::Ordering::SeqCst)
@@ -2061,5 +2074,50 @@ mod tests {
             std::fs::read(repo.path().join("notes")).unwrap(),
             b"the user's own edit\n"
         );
+    }
+
+    /// The boundary into an operation's writes: a Stop that came before it is a plain Stop,
+    /// with nothing kept; past it, the body's outcome is kept.
+    #[tokio::test]
+    async fn a_stop_before_the_writes_begin_is_a_plain_stop() {
+        use crate::git::runner::{CommandLog, GitRunner, STOPPED};
+        use crate::testutil::TestRepo;
+
+        let repo = TestRepo::new();
+        let runner = GitRunner::detect(CommandLog::new())
+            .await
+            .expect("git is installed");
+        let m = RepoManager::new(runner, Arc::new(RecordingSink::default()));
+        let id = m.open(repo.path()).await.expect("opens").repo_id;
+        let r = m.get(id).expect("open");
+        let ctx_for = |stop: Arc<Stop>| OpCtx {
+            repo: &r,
+            manager: &m,
+            runner: r.runner.for_op(1, stop),
+            cwd: r.worktree(),
+            op_id: 1,
+            sink: m.sink.as_ref(),
+            net_limit: m.net_limit(),
+            kept: std::sync::atomic::AtomicBool::new(false),
+            held_read: std::sync::Mutex::new(None),
+            held_walk: std::sync::Mutex::new(None),
+            created: Arc::default(),
+            committed: Arc::default(),
+            about: Arc::default(),
+            turn_in_progress: std::sync::OnceLock::new(),
+        };
+
+        let stop = Stop::new();
+        let ctx = ctx_for(stop.clone());
+        stop.stop();
+        let e = ctx.begin_writes().expect_err("stopped");
+        assert_eq!(e.message, STOPPED);
+        assert!(!ctx.outcome_kept());
+
+        let stop = Stop::new();
+        let ctx = ctx_for(stop.clone());
+        ctx.begin_writes().expect("not stopped");
+        stop.stop();
+        assert!(ctx.outcome_kept());
     }
 }

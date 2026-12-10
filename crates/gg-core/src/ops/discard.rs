@@ -528,7 +528,8 @@ async fn clear(ctx: &OpCtx<'_>, entries: &[FileEntry]) -> Result<Cleared> {
         return Ok(Cleared::Blocked(why));
     }
     // The first write: from here on a Stop keeps the outcome that says where the changes are.
-    ctx.keep_outcome_when_stopped();
+    // One that came while the files were looked at is a plain Stop: nothing changed.
+    ctx.begin_writes()?;
     if let Some((args, out)) = update_index(ctx, &ctx.runner, &["--force-remove"], &gone).await? {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         return Ok(git_failed(&args, &out));

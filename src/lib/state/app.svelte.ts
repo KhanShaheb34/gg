@@ -306,6 +306,8 @@ function noteWorktreeNotMadeActive(opened: OpenedRepo): void {
 const sessionRank = new Map<number, number>();
 /** The session's tabs still being reopened: place in the saved order → path. */
 const stillReopening = new Map<number, string>();
+/** The session's tabs (and the launch path) are being reopened and put at their places. */
+let reopening = false;
 
 /**
  * Adds a tab (and its graph's view) for `snapshot`'s repository, unless it has one. A tab
@@ -468,6 +470,24 @@ export function activateIndex(index: number): void {
   if (tab) activate(tab.repoId);
 }
 
+/**
+ * Moves a tab to `index` (0-based, clamped to the strip), the others closing up around it,
+ * and saves the new order. Not while the session is still being reopened: its tabs are being
+ * put at their saved places then (a matter of moments). Returns whether the tab moved.
+ */
+export function moveTab(repoId: number, index: number): boolean {
+  if (reopening) return false;
+  const from = app.tabs.findIndex((t) => t.repoId === repoId);
+  const to = Math.max(0, Math.min(app.tabs.length - 1, index));
+  if (from < 0 || from === to) return false;
+  const [tab] = app.tabs.splice(from, 1);
+  app.tabs.splice(to, 0, tab);
+  // The session's places served the reopening only: from now on the order is the user's.
+  sessionRank.clear();
+  saveSession();
+  return true;
+}
+
 /** Tabs being closed: the core has been asked and has not answered yet. */
 const closing = new Set<number>();
 
@@ -619,6 +639,7 @@ export async function init(): Promise<void> {
     }
   };
   tabs.forEach((path, rank) => stillReopening.set(rank, path));
+  reopening = true;
   const reopen = tabs.map(async (path, rank) => {
     try {
       // A restored tab keeps the worktree remembered as active.
@@ -644,6 +665,7 @@ export async function init(): Promise<void> {
     }
   };
   await Promise.all(launch ? [...reopen, openLaunch(launch)] : reopen);
+  reopening = false;
   // The tab to show could not be opened (or there was none): the first one.
   if (app.activeRepoId === null && app.tabs.length > 0) show(app.tabs[0].repoId, true);
   restoreTarget = null;

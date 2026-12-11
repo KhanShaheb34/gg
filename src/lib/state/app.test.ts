@@ -233,6 +233,64 @@ describe("session", () => {
   });
 });
 
+describe("moveTab", () => {
+  beforeEach(async () => {
+    await s.openPath("/r/a");
+    await s.openPath("/r/b");
+    await s.openPath("/r/c");
+  });
+
+  it("moves a tab to a place, the others closing up, and saves the new order", () => {
+    const save = vi.mocked(ipc.api.saveSession);
+    expect(s.moveTab(3, 0)).toBe(true);
+    expect(s.app.tabs.map((t) => t.repoId)).toEqual([3, 1, 2]);
+    expect(save).toHaveBeenLastCalledWith(["/r/c", "/r/a", "/r/b"], "/r/c");
+    expect(s.moveTab(3, 1)).toBe(true);
+    expect(s.app.tabs.map((t) => t.repoId)).toEqual([1, 3, 2]);
+    // The active tab stays what it was.
+    expect(s.app.activeRepoId).toBe(3);
+  });
+
+  it("clamps the place to the strip, and saves nothing when the tab stays put", () => {
+    const save = vi.mocked(ipc.api.saveSession);
+    const saves = save.mock.calls.length;
+    expect(s.moveTab(1, 0)).toBe(false);
+    expect(s.moveTab(9, 0)).toBe(false);
+    expect(save).toHaveBeenCalledTimes(saves);
+    expect(s.moveTab(1, 99)).toBe(true);
+    expect(s.app.tabs.map((t) => t.repoId)).toEqual([2, 3, 1]);
+  });
+});
+
+describe("moving a tab after the session reopened", () => {
+  it("saves the order the user made, not the session's", async () => {
+    vi.mocked(ipc.api.getAppState).mockResolvedValue(appState({ session: { tabs: ["/r/a", "/r/b"], active: "/r/a" } }));
+    await s.init();
+    await s.openPath("/r/c");
+    // The session's tabs had places; a tab opened after them is moved in front of them.
+    expect(s.moveTab(3, 0)).toBe(true);
+    expect(ipc.api.saveSession).toHaveBeenLastCalledWith(["/r/c", "/r/a", "/r/b"], "/r/c");
+    expect(s.moveTab(1, 2)).toBe(true);
+    expect(ipc.api.saveSession).toHaveBeenLastCalledWith(["/r/c", "/r/b", "/r/a"], "/r/c");
+  });
+
+  it("is not done while the session's tabs are still being put at their places", async () => {
+    const waiting: (() => void)[] = [];
+    vi.mocked(ipc.api.openRepo).mockImplementation((path) =>
+      path === "/r/b" ? new Promise((r) => waiting.push(() => r(snapshot(2, "/r/b")))) : fakeOpenRepo(path),
+    );
+    vi.mocked(ipc.api.getAppState).mockResolvedValue(appState({ session: { tabs: ["/r/a", "/r/b", "/r/c"], active: "/r/a" } }));
+    const done = s.init();
+    await vi.waitFor(() => expect(s.app.tabs.map((t) => t.repoId)).toEqual([1, 3]));
+    expect(s.moveTab(3, 0)).toBe(false);
+    for (const answer of waiting) answer();
+    await done;
+    expect(s.app.tabs.map((t) => t.repoId)).toEqual([1, 2, 3]);
+    expect(s.moveTab(3, 0)).toBe(true);
+    expect(s.app.tabs.map((t) => t.repoId)).toEqual([3, 1, 2]);
+  });
+});
+
 describe("tab navigation", () => {
   beforeEach(async () => {
     await s.openPath("/r/a");

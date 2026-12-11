@@ -155,6 +155,15 @@ export const SHORTCUT_TABLE: readonly ShortcutRow[] = [
   },
   {
     group: "Repositories",
+    does: "Move the tab left, right (or drag it)",
+    keys: [
+      ["Mod", "Shift", "ArrowLeft"],
+      ["Mod", "Shift", "ArrowRight"],
+    ],
+    where: "on a tab",
+  },
+  {
+    group: "Repositories",
     does: "Settings",
     keys: [["Mod", ","]],
     kind: "settings",

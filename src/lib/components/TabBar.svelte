@@ -10,6 +10,11 @@
   opened) and when the window or the strip changes size. Tabs out of view are listed, with
   their folders, in the » menu after the strip. Some empty bar is always left to drag the
   window by.
+
+  A tab is dragged along the strip to another place (its neighbours step aside as it passes
+  them; Escape puts it back), or moved with ⌘⇧← / ⌘⇧→ (Ctrl+Shift elsewhere) while it has the
+  focus. The order is saved with the session. Dragging uses pointer events, not HTML drag
+  and drop, which WebKit draws and times its own way; while it lasts nothing reactive runs.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -17,7 +22,8 @@
   import { openMenu } from "../state/overlays.svelte";
   import MiddleText from "./MiddleText.svelte";
   import { isMac, isTauri } from "../platform";
-  import { activate, app, closeTab, cycleTheme } from "../state/app.svelte";
+  import { activate, app, closeTab, cycleTheme, moveTab } from "../state/app.svelte";
+  import { clampLeft, DRAG_THRESHOLD, dropIndex, landedLeft, shiftOf, type Slots } from "../tabDrag";
   import { openNewTab } from "../state/clone.svelte";
   import { activityCount } from "../inbox";
   import { inbox, toggleInbox } from "../state/inbox.svelte";
@@ -30,6 +36,8 @@
   const dragRegion = trafficLights ? "" : undefined;
   const newTabLabel = `Open or clone a repository (${isMac() ? "⌘T" : "Ctrl+T"})`;
   const inboxKeys = isMac() ? "⌘⇧I" : "Ctrl+Shift+I";
+  /** A tab's keys: Delete closes it; the command key with Shift and an arrow moves it. */
+  const moveKeys = isMac() ? "Delete Meta+Shift+ArrowLeft Meta+Shift+ArrowRight" : "Delete Control+Shift+ArrowLeft Control+Shift+ArrowRight";
   /** Pull requests with activity since they were last opened in gg: a dot on the page's button. */
   const fresh = $derived(activityCount(inbox.data));
 
@@ -53,6 +61,7 @@
 
   /** Which tabs are out of view, as the strip is scrolled now. */
   function measure() {
+    if (drag?.active) return; // tabs are drawn away from their places; measured at the drop
     if (!list) {
       hidden = [];
       return;
@@ -121,6 +130,14 @@
 
   function onTabKeydown(e: KeyboardEvent, index: number) {
     const count = app.tabs.length;
+    const command = isMac() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    if (command && e.shiftKey && !e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      // Moves the tab one place, keeping the focus on it.
+      e.preventDefault();
+      const repoId = app.tabs[index].repoId;
+      if (moveTab(repoId, index + (e.key === "ArrowLeft" ? -1 : 1))) void focusTab(repoId).then(reveal);
+      return;
+    }
     if (e.key === "Delete") {
       // Closes the tab, as the ARIA tabs pattern has it; the focus goes to the one selected next.
       e.preventDefault();
@@ -145,6 +162,182 @@
   $effect(() => {
     const repoId = app.activeRepoId;
     if (repoId !== null && list?.contains(document.activeElement)) void focusTab(repoId);
+  });
+
+  // --- Dragging a tab to another place ------------------------------------------------------
+
+  type Drag = Slots & {
+    repoId: number;
+    pointerId: number;
+    /** The pressed tab's index, and every tab's element, as the press began. */
+    from: number;
+    els: HTMLElement[];
+    /** Where the press began: the pointer's x along the strip's content. */
+    startX: number;
+    startClientX: number;
+    clientX: number;
+    /** Past the threshold: the tab follows the pointer. */
+    active: boolean;
+    left: number;
+    target: number;
+    /** The frame that scrolls the strip while the pointer is at its edge. */
+    frame: number;
+  };
+  /** Kept out of the reactive state: a drag moves elements directly, every frame. */
+  let drag: Drag | null = null;
+  /** The click that ends a drag does not choose the tab. */
+  let swallowClick = false;
+
+  const alongStrip = (clientX: number) => clientX - list!.getBoundingClientRect().left + list!.scrollLeft;
+
+  function onTabPointerDown(e: PointerEvent, repoId: number) {
+    // The main button of a mouse or pen; a finger scrolls the strip. Not mid-drag, not alone.
+    if (e.button !== 0 || e.pointerType === "touch" || e.ctrlKey || e.metaKey || drag || !list || app.tabs.length < 2) return;
+    const els = app.tabs.map((t) => tabEl(t.repoId));
+    if (els.some((el) => !el)) return;
+    const origin = list.getBoundingClientRect().left - list.scrollLeft;
+    const boxes = (els as HTMLElement[]).map((el) => el.getBoundingClientRect());
+    const from = app.tabs.findIndex((t) => t.repoId === repoId);
+    drag = {
+      repoId,
+      pointerId: e.pointerId,
+      from,
+      els: els as HTMLElement[],
+      lefts: boxes.map((b) => b.left - origin),
+      widths: boxes.map((b) => b.width),
+      gap: parseFloat(getComputedStyle(list).columnGap) || 0,
+      startX: alongStrip(e.clientX),
+      startClientX: e.clientX,
+      clientX: e.clientX,
+      active: false,
+      left: 0,
+      target: from,
+      frame: 0,
+    };
+    drag.left = drag.lefts[from];
+    window.addEventListener("pointermove", onDragMove, true);
+    window.addEventListener("pointerup", onDragUp, true);
+    window.addEventListener("pointercancel", onDragCancel, true);
+    window.addEventListener("keydown", onDragKey, true);
+    window.addEventListener("blur", onDragCancel);
+  }
+
+  function onDragMove(e: PointerEvent) {
+    const d = drag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    // The button was let go where no pointerup reached the window (outside it): a drop.
+    if (e.buttons === 0) return void endDrag(true);
+    d.clientX = e.clientX;
+    if (!d.active) {
+      if (Math.abs(e.clientX - d.startClientX) < DRAG_THRESHOLD) return;
+      d.active = true;
+      list!.dataset.dragging = "";
+      d.els[d.from].dataset.lifted = "";
+      d.els[d.from].style.transition = "none"; // it follows the pointer; the others glide
+      try {
+        d.els[d.from].setPointerCapture(d.pointerId);
+      } catch {
+        // The window's listeners still follow the pointer.
+      }
+    }
+    e.preventDefault();
+    place();
+    autoScroll();
+  }
+
+  /** Draws the dragged tab under the pointer and its neighbours where they would go. */
+  function place() {
+    const d = drag!;
+    if (d.els.length !== app.tabs.length) return void endDrag(false); // a tab came or went
+    d.left = clampLeft(d, d.from, d.lefts[d.from] + alongStrip(d.clientX) - d.startX);
+    d.target = dropIndex(d, d.from, d.left);
+    d.els.forEach((el, j) => {
+      const x = j === d.from ? d.left - d.lefts[d.from] : shiftOf(d, d.from, d.target, j);
+      el.style.transform = x === 0 ? "" : `translateX(${x}px)`;
+    });
+  }
+
+  /** At the strip's edge, with more of it that way, the strip scrolls (faster nearer the edge). */
+  function autoScroll() {
+    const d = drag!;
+    cancelAnimationFrame(d.frame);
+    const box = list!.getBoundingClientRect();
+    const zone = 32;
+    const into = d.clientX < box.left + zone ? d.clientX - box.left - zone : d.clientX > box.right - zone ? d.clientX - box.right + zone : 0;
+    if (into === 0) return;
+    const before = list!.scrollLeft;
+    list!.scrollLeft += Math.max(-12, Math.min(12, into / 3));
+    if (list!.scrollLeft === before) return;
+    place();
+    d.frame = requestAnimationFrame(autoScroll);
+  }
+
+  function onDragUp(e: PointerEvent) {
+    if (drag && e.pointerId === drag.pointerId) void endDrag(true);
+  }
+
+  function onDragCancel(e: Event) {
+    if (!drag || (e instanceof PointerEvent && e.pointerId !== drag.pointerId)) return;
+    void endDrag(false);
+  }
+
+  function onDragKey(e: KeyboardEvent) {
+    if (!drag?.active) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") void endDrag(false);
+  }
+
+  /**
+   * Ends the drag: dropped, the tab takes its new place (the others are already drawn there)
+   * and slides from under the pointer into it; cancelled, everything slides back.
+   */
+  async function endDrag(drop: boolean) {
+    const d = drag;
+    if (!d) return;
+    drag = null;
+    cancelAnimationFrame(d.frame);
+    window.removeEventListener("pointermove", onDragMove, true);
+    window.removeEventListener("pointerup", onDragUp, true);
+    window.removeEventListener("pointercancel", onDragCancel, true);
+    window.removeEventListener("keydown", onDragKey, true);
+    window.removeEventListener("blur", onDragCancel);
+    if (!d.active) return;
+    swallowClick = true;
+    setTimeout(() => (swallowClick = false));
+    const el = d.els[d.from];
+    if (el.hasPointerCapture?.(d.pointerId)) el.releasePointerCapture(d.pointerId);
+    const moved = drop && moveTab(d.repoId, d.target);
+    if (moved) await tick(); // the tabs are in their new order
+    const home = moved ? landedLeft(d, d.from, d.target) : d.lefts[d.from];
+    for (const other of d.els) {
+      if (other === el) continue;
+      // Moved, the others are already drawn at their new places; put back, they slide there.
+      if (moved) other.style.transition = "none";
+      other.style.transform = "";
+    }
+    el.style.transition = "none";
+    el.style.transform = `translateX(${d.left - home}px)`;
+    void el.offsetWidth; // from there...
+    el.style.transition = "";
+    el.style.transform = ""; // ...into its place
+    delete list?.dataset.dragging;
+    requestAnimationFrame(() => {
+      for (const other of d.els) other.style.transition = "";
+    });
+    const settle = () => {
+      delete el.dataset.lifted;
+      measure();
+    };
+    if (d.left === home || matchMedia("(prefers-reduced-motion: reduce)").matches) settle();
+    else {
+      el.addEventListener("transitionend", settle, { once: true });
+      setTimeout(settle, 300); // should the transition not run
+    }
+  }
+
+  $effect(() => () => {
+    if (drag) void endDrag(false);
   });
 
   function onAuxClick(e: MouseEvent, repoId: number) {
@@ -186,9 +379,12 @@
             data-repo-id={tab.repoId}
             aria-selected={selected}
             aria-controls="repo-panel"
-            aria-keyshortcuts="Delete"
+            aria-keyshortcuts={moveKeys}
             tabindex={tab.repoId === app.activeRepoId ? 0 : -1}
-            onclick={() => activate(tab.repoId)}
+            onclick={() => {
+              if (!swallowClick) activate(tab.repoId);
+            }}
+            onpointerdown={(e) => onTabPointerDown(e, tab.repoId)}
             onkeydown={(e) => onTabKeydown(e, i)}
             onauxclick={(e) => onAuxClick(e, tab.repoId)}
           >
@@ -400,7 +596,10 @@
     border-radius: var(--radius);
     color: var(--text-muted);
     border: 1px solid transparent;
-    transition: background-color 80ms linear, color 80ms linear;
+    transition:
+      background-color 80ms linear,
+      color 80ms linear,
+      transform 160ms cubic-bezier(0.2, 0, 0, 1);
   }
 
   .tab:hover {
@@ -425,6 +624,29 @@
   .tab.selected + .tab::before,
   .tab:hover + .tab::before {
     opacity: 0;
+  }
+
+  /* While a tab is dragged: the others only make way (no hover look as they pass under the
+     pointer); the dragged one is lifted above them, drawn as the selected tab is. */
+  .tabs:global([data-dragging]) .tab:not(:global([data-lifted]), .selected):hover {
+    background: transparent;
+    color: var(--text-muted);
+  }
+
+  .tabs:global([data-dragging]) .tab::before {
+    opacity: 0;
+  }
+
+  .tab:global([data-lifted]) {
+    z-index: 1;
+    background: var(--bg-elevated);
+    border-color: var(--tab-border);
+    box-shadow: var(--shadow-tab), 0 4px 12px rgb(0 0 0 / 0.12);
+    color: var(--text);
+  }
+
+  .tab:global([data-lifted]) .tab-main {
+    background: transparent;
   }
 
   .tab.selected {

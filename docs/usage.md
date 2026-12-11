@@ -44,9 +44,13 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
     credentials, no connection, a full disk) says what happened, with git's output folded
     under it, and leaves everything as typed for another try.
 - ⌘1…⌘8 go to a tab, ⌘9 to the last one, Ctrl+Tab / Ctrl+Shift+Tab to the next or previous
-  one; ⌘W closes the tab (with no tab open, the window). On a focused tab, ←/→ move and
+  one; ⌘W closes the tab (with no tab open, the window) and ⌘⇧T reopens the tab closed last,
+  where it was (File › Reopen Closed Tab). On a focused tab, ←/→ move and
   Delete closes it. With more tabs than fit, the strip scrolls (the active tab is always in
   view) and **»** after it lists the tabs out of view with their folders.
+- Drag a tab along the strip with a mouse, trackpad or pen to put it elsewhere (Escape
+  mid-drag puts it back; held at the strip's edge, it scrolls along), or move the focused tab
+  with ⌘⇧← / ⌘⇧→. The order comes back at the next start.
 - In the graph: ↑/↓, Page Up/Down, Home/End select commits; Esc clears the selection.
   Clicking a short hash copies the full one; ⌘C (Ctrl+C) does too for the selected commit
   (not while text is selected). A copy says "Copied" beside what was copied. Beside a subject, a long branch or tag name is cut

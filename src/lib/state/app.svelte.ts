@@ -268,11 +268,14 @@ async function refreshRecents(): Promise<void> {
   }
 }
 
-/** Opens the repository at `path` as a tab (or the tab it already has) without saving. */
-async function openTab(path: string): Promise<boolean> {
+/**
+ * Opens the repository at `path` as a tab (or the tab it already has) without saving.
+ * `restore`: a tab coming back (closed earlier) keeps the worktree remembered as active.
+ */
+async function openTab(path: string, restore = false): Promise<boolean> {
   let snapshot;
   try {
-    snapshot = await api.openRepo(path);
+    snapshot = await (restore ? api.openRepo(path, true) : api.openRepo(path));
   } catch (e) {
     reportError(e);
     return false;
@@ -306,6 +309,8 @@ function noteWorktreeNotMadeActive(opened: OpenedRepo): void {
 const sessionRank = new Map<number, number>();
 /** The session's tabs still being reopened: place in the saved order → path. */
 const stillReopening = new Map<number, string>();
+/** The session's tabs (and the launch path) are being reopened and put at their places. */
+let reopening = false;
 
 /**
  * Adds a tab (and its graph's view) for `snapshot`'s repository, unless it has one. A tab
@@ -468,6 +473,44 @@ export function activateIndex(index: number): void {
   if (tab) activate(tab.repoId);
 }
 
+/**
+ * Moves a tab to `index` (0-based, clamped to the strip), the others closing up around it,
+ * and saves the new order. Not while the session is still being reopened: its tabs are being
+ * put at their saved places then (a matter of moments). Returns whether the tab moved.
+ */
+export function moveTab(repoId: number, index: number): boolean {
+  if (reopening) return false;
+  const from = app.tabs.findIndex((t) => t.repoId === repoId);
+  const to = Math.max(0, Math.min(app.tabs.length - 1, index));
+  if (from < 0 || from === to) return false;
+  const [tab] = app.tabs.splice(from, 1);
+  app.tabs.splice(to, 0, tab);
+  // The session's places served the reopening only: from now on the order is the user's.
+  sessionRank.clear();
+  saveSession();
+  return true;
+}
+
+/** Closed tabs, the last closed last: where each was, for ⌘⇧T. This run's only. */
+const closedTabs: { path: string; index: number }[] = [];
+const MAX_CLOSED_TABS = 25;
+
+/**
+ * Reopens the tab closed last (⌘⇧T), at the place it had, and shows it. A repository open
+ * again meanwhile is passed over for the one closed before it. Returns whether one reopened.
+ */
+export async function reopenClosedTab(): Promise<boolean> {
+  let closed;
+  do closed = closedTabs.pop();
+  while (closed && app.tabs.some((t) => t.path === closed!.path));
+  if (!closed) return false;
+  if (!(await openTab(closed.path, true))) return false;
+  const repoId = app.activeRepoId;
+  if (repoId === null || !moveTab(repoId, closed.index)) saveSession();
+  await refreshRecents();
+  return true;
+}
+
 /** Tabs being closed: the core has been asked and has not answered yet. */
 const closing = new Set<number>();
 
@@ -494,6 +537,8 @@ export async function closeTab(repoId: number): Promise<void> {
   }
   const at = app.tabs.findIndex((t) => t.repoId === repoId);
   if (at < 0) return;
+  closedTabs.push({ path: app.tabs[at].path, index: at });
+  if (closedTabs.length > MAX_CLOSED_TABS) closedTabs.shift();
   app.tabs.splice(at, 1);
   if (app.activeRepoId === repoId) {
     app.activeRepoId = (app.tabs[at] ?? app.tabs[at - 1])?.repoId ?? null;
@@ -619,6 +664,7 @@ export async function init(): Promise<void> {
     }
   };
   tabs.forEach((path, rank) => stillReopening.set(rank, path));
+  reopening = true;
   const reopen = tabs.map(async (path, rank) => {
     try {
       // A restored tab keeps the worktree remembered as active.
@@ -644,6 +690,7 @@ export async function init(): Promise<void> {
     }
   };
   await Promise.all(launch ? [...reopen, openLaunch(launch)] : reopen);
+  reopening = false;
   // The tab to show could not be opened (or there was none): the first one.
   if (app.activeRepoId === null && app.tabs.length > 0) show(app.tabs[0].repoId, true);
   restoreTarget = null;

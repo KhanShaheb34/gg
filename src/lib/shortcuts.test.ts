@@ -64,12 +64,13 @@ describe("shortcutFor on macOS (Cmd)", () => {
     expect(mac(key("f", { ctrlKey: true }))).toBeNull();
   });
 
-  it("maps Cmd+T to the + menu and Shift+Cmd+O to Clone", () => {
+  it("maps Cmd+T to the + menu, Shift+Cmd+T to reopening a closed tab and Shift+Cmd+O to Clone", () => {
     expect(mac(key("t", { metaKey: true }))).toEqual({ kind: "newTab" });
     expect(mac(key("o", { metaKey: true, shiftKey: true }))).toEqual({ kind: "clone" });
     expect(mac(key("O", { metaKey: true, shiftKey: true }))).toEqual({ kind: "clone" });
-    expect(mac(key("t", { metaKey: true, shiftKey: true }))).toBeNull();
+    expect(mac(key("T", { metaKey: true, shiftKey: true }))).toEqual({ kind: "reopen" });
     expect(mac(key("t", { ctrlKey: true }))).toBeNull();
+    expect(mac(key("T", { ctrlKey: true, shiftKey: true }))).toBeNull();
   });
 });
 
@@ -87,6 +88,7 @@ describe("shortcutFor elsewhere (Ctrl)", () => {
     expect(pc(key("r", { ctrlKey: true }))).toEqual({ kind: "refresh" });
     expect(pc(key("r", { metaKey: true }))).toBeNull();
     expect(pc(key("t", { ctrlKey: true }))).toEqual({ kind: "newTab" });
+    expect(pc(key("T", { ctrlKey: true, shiftKey: true }))).toEqual({ kind: "reopen" });
     expect(pc(key("O", { ctrlKey: true, shiftKey: true }))).toEqual({ kind: "clone" });
   });
 });

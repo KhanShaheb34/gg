@@ -61,11 +61,31 @@
     <p class="lede">What changed in each release of gg, newest first. Each version links to its release on GitHub, with the downloads for every system and their checksums.</p>
   </section>
 
+  <article class="block release" id="v0.8.0" aria-labelledby="v0.8.0-title">
+    <span class="node" aria-hidden="true"></span>
+    <header class="release-head">
+      <h2 class="release-version" id="v0.8.0-title"><a class="ref ref-tag" href="#v0.8.0"><span class="sr-only">gg </span>v0.8.0</a></h2>
+      <span class="ref ref-latest">latest</span>
+      <p class="release-meta"><time datetime="2026-12-11">11 December 2026</time><a href="/github/releases/tag/v0.8.0">Downloads on GitHub</a></p>
+    </header>
+    <p class="release-lede">Fix, reshape and look back at your commits without leaving gg: amend, edit, discard, undo, and a file's history and blame. Also: text zoom, and the window opens where you left it.</p>
+    <h3>What changed</h3>
+    <ul class="changes">
+      <li><b>Amend the last commit.</b> A box under the Commit button, "Amend last commit". Ticked, the message field takes the last commit's message and the ticked files join that commit; with none ticked only the message changes.</li>
+      <li><b>Edit commit.</b> One line in a commit's right-click menu, with Edit message…, Squash into the commit before…, Move up and Move down. Your files and what is staged are never touched: the commits are made again with the same changes, authors and dates, and the branch moves once. It works above the last merge on the branch, up to 200 commits back, and a commit already on a remote asks first.</li>
+      <li><b>Discard or stash chosen files.</b> A changed file's right-click menu in the Commit tab ends with Stash changes… and Discard changes…, for that file or for every ticked file. Discard asks first, and keeps what it discards so it can be brought back.</li>
+      <li><b>Undo.</b> The notice after a commit, an amend, an edit, a merge, a pull, a rebase, a cherry-pick, a revert, a reset, a deleted branch, a dropped stash or a discard has an Undo button. It puts the branch back where it was, and only if nothing has moved since. A push is never undone.</li>
+      <li><b>History and blame.</b> "History and blame…" on any file's right-click menu opens a sheet about that file. History lists the commits that changed it, through its renames; click one to go to it and see the file's changes there. Blame shows each run of lines with the commit that last changed it, and lines not committed yet say so.</li>
+      <li><b>Text zoom.</b> ⌘+, ⌘− and ⌘0 (Ctrl on Windows and Linux) make the text larger, smaller or the usual size, also in the View menu. gg keeps the size.</li>
+      <li><b>The window remembers.</b> gg opens at the size and place you left it, maximized if it was.</li>
+      <li><b>Fixes.</b> Reset and Check out commit work again with older git, such as Ubuntu 24.04's 2.43 (gg now asks for git 2.36 or later, the oldest it ever opened a repository with). A diff line holding a line or paragraph separator no longer draws over the lines after it. A clicked button or tick box takes the keyboard focus on macOS, and a choice reached with the arrow keys shows its focus ring. Filtering the graph to a branch no longer drops the stashes on its commits, Enter in the Clone dialog no longer goes unanswered while the folder is checked again, a page of the graph's rows that fails to load is asked for once more, and a closed tab's diff view no longer stays in memory.</li>
+    </ul>
+  </article>
+
   <article class="block release" id="v0.7.0" aria-labelledby="v0.7.0-title">
     <span class="node" aria-hidden="true"></span>
     <header class="release-head">
       <h2 class="release-version" id="v0.7.0-title"><a class="ref ref-tag" href="#v0.7.0"><span class="sr-only">gg </span>v0.7.0</a></h2>
-      <span class="ref ref-latest">latest</span>
       <p class="release-meta"><time datetime="2026-12-01">1 December 2026</time><a href="/github/releases/tag/v0.7.0">Downloads on GitHub</a></p>
     </header>
     <p class="release-lede">See what changed in a file without leaving gg: a diff view, with syntax colours. Also: create a GitHub repository from gg.</p>

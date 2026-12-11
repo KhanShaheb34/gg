@@ -17,6 +17,21 @@ as the rest of the site does. Anything else stops the script with the line it is
 the newest entry here is not the version in public/latest.json.
 -->
 
+## 0.8.0 (2026-12-11)
+
+Fix, reshape and look back at your commits without leaving gg: amend, edit, discard, undo, and a file's history and blame. Also: text zoom, and the window opens where you left it.
+
+### What changed
+
+- **Amend the last commit.** A box under the Commit button, "Amend last commit". Ticked, the message field takes the last commit's message and the ticked files join that commit; with none ticked only the message changes.
+- **Edit commit.** One line in a commit's right-click menu, with Edit message…, Squash into the commit before…, Move up and Move down. Your files and what is staged are never touched: the commits are made again with the same changes, authors and dates, and the branch moves once. It works above the last merge on the branch, up to 200 commits back, and a commit already on a remote asks first.
+- **Discard or stash chosen files.** A changed file's right-click menu in the Commit tab ends with Stash changes… and Discard changes…, for that file or for every ticked file. Discard asks first, and keeps what it discards so it can be brought back.
+- **Undo.** The notice after a commit, an amend, an edit, a merge, a pull, a rebase, a cherry-pick, a revert, a reset, a deleted branch, a dropped stash or a discard has an Undo button. It puts the branch back where it was, and only if nothing has moved since. A push is never undone.
+- **History and blame.** "History and blame…" on any file's right-click menu opens a sheet about that file. History lists the commits that changed it, through its renames; click one to go to it and see the file's changes there. Blame shows each run of lines with the commit that last changed it, and lines not committed yet say so.
+- **Text zoom.** ⌘+, ⌘− and ⌘0 (Ctrl on Windows and Linux) make the text larger, smaller or the usual size, also in the View menu. gg keeps the size.
+- **The window remembers.** gg opens at the size and place you left it, maximized if it was.
+- **Fixes.** Reset and Check out commit work again with older git, such as Ubuntu 24.04's 2.43 (gg now asks for git 2.36 or later, the oldest it ever opened a repository with). A diff line holding a line or paragraph separator no longer draws over the lines after it. A clicked button or tick box takes the keyboard focus on macOS, and a choice reached with the arrow keys shows its focus ring. Filtering the graph to a branch no longer drops the stashes on its commits, Enter in the Clone dialog no longer goes unanswered while the folder is checked again, a page of the graph's rows that fails to load is asked for once more, and a closed tab's diff view no longer stays in memory.
+
 ## 0.7.0 (2026-12-01)
 
 See what changed in a file without leaving gg: a diff view, with syntax colours. Also: create a GitHub repository from gg.

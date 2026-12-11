@@ -196,6 +196,15 @@
     if (e.button !== 0 || e.pointerType === "touch" || e.ctrlKey || e.metaKey || drag || !list || app.tabs.length < 2) return;
     const els = app.tabs.map((t) => tabEl(t.repoId));
     if (els.some((el) => !el)) return;
+    // A tab still sliding from the last drop is put at its place first: it is measured there.
+    for (const el of els as HTMLElement[]) {
+      if (!el.style.transform && el.dataset.lifted === undefined) continue;
+      el.style.transition = "none";
+      el.style.transform = "";
+      delete el.dataset.lifted;
+      void el.offsetWidth;
+      el.style.transition = "";
+    }
     const origin = list.getBoundingClientRect().left - list.scrollLeft;
     const boxes = (els as HTMLElement[]).map((el) => el.getBoundingClientRect());
     const from = app.tabs.findIndex((t) => t.repoId === repoId);
@@ -242,25 +251,33 @@
       }
     }
     e.preventDefault();
-    place();
-    autoScroll();
+    if (place()) autoScroll();
   }
 
-  /** Draws the dragged tab under the pointer and its neighbours where they would go. */
-  function place() {
-    const d = drag!;
-    if (d.els.length !== app.tabs.length) return void endDrag(false); // a tab came or went
+  /**
+   * Draws the dragged tab under the pointer and its neighbours where they would go. Returns
+   * whether the drag goes on (a tab coming or going ends it).
+   */
+  function place(): boolean {
+    const d = drag;
+    if (!d) return false;
+    if (d.els.length !== app.tabs.length) {
+      void endDrag(false);
+      return false;
+    }
     d.left = clampLeft(d, d.from, d.lefts[d.from] + alongStrip(d.clientX) - d.startX);
     d.target = dropIndex(d, d.from, d.left);
     d.els.forEach((el, j) => {
       const x = j === d.from ? d.left - d.lefts[d.from] : shiftOf(d, d.from, d.target, j);
       el.style.transform = x === 0 ? "" : `translateX(${x}px)`;
     });
+    return true;
   }
 
   /** At the strip's edge, with more of it that way, the strip scrolls (faster nearer the edge). */
   function autoScroll() {
-    const d = drag!;
+    const d = drag;
+    if (!d) return;
     cancelAnimationFrame(d.frame);
     const box = list!.getBoundingClientRect();
     const zone = 32;
@@ -268,8 +285,7 @@
     if (into === 0) return;
     const before = list!.scrollLeft;
     list!.scrollLeft += Math.max(-12, Math.min(12, into / 3));
-    if (list!.scrollLeft === before) return;
-    place();
+    if (list!.scrollLeft === before || !place()) return;
     d.frame = requestAnimationFrame(autoScroll);
   }
 

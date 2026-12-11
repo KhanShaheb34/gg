@@ -196,14 +196,17 @@
     if (e.button !== 0 || e.pointerType === "touch" || e.ctrlKey || e.metaKey || drag || !list || app.tabs.length < 2) return;
     const els = app.tabs.map((t) => tabEl(t.repoId));
     if (els.some((el) => !el)) return;
-    // A tab still sliding from the last drop is put at its place first: it is measured there.
+    // Tabs still sliding from the last drag (the dropped one into its place, or all of them
+    // back after Escape) are put where they are going first: they are measured there.
     for (const el of els as HTMLElement[]) {
-      if (!el.style.transform && el.dataset.lifted === undefined) continue;
-      el.style.transition = "none";
-      el.style.transform = "";
-      delete el.dataset.lifted;
-      void el.offsetWidth;
-      el.style.transition = "";
+      if (el.style.transform || el.dataset.lifted !== undefined) {
+        el.style.transition = "none";
+        el.style.transform = "";
+        delete el.dataset.lifted;
+        void el.offsetWidth;
+        el.style.transition = "";
+      }
+      for (const motion of el.getAnimations?.() ?? []) motion.finish();
     }
     const origin = list.getBoundingClientRect().left - list.scrollLeft;
     const boxes = (els as HTMLElement[]).map((el) => el.getBoundingClientRect());

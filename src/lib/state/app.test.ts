@@ -291,6 +291,50 @@ describe("moving a tab after the session reopened", () => {
   });
 });
 
+describe("reopenClosedTab", () => {
+  beforeEach(async () => {
+    await s.openPath("/r/a");
+    await s.openPath("/r/b");
+    await s.openPath("/r/c");
+  });
+
+  it("reopens the tabs closed, the last closed first, each at its place, and shows it", async () => {
+    await s.closeTab(2);
+    await s.closeTab(1);
+    expect(s.app.tabs.map((t) => t.repoId)).toEqual([3]);
+    expect(await s.reopenClosedTab()).toBe(true);
+    expect(s.app.tabs.map((t) => t.repoId)).toEqual([1, 3]);
+    expect(s.app.activeRepoId).toBe(1);
+    // As a restored tab: the worktree it had active comes back with it.
+    expect(ipc.api.openRepo).toHaveBeenLastCalledWith("/r/a", true);
+    expect(await s.reopenClosedTab()).toBe(true);
+    expect(s.app.tabs.map((t) => t.repoId)).toEqual([1, 2, 3]);
+    expect(s.app.activeRepoId).toBe(2);
+    expect(ipc.api.saveSession).toHaveBeenLastCalledWith(["/r/a", "/r/b", "/r/c"], "/r/b");
+    // Nothing more was closed.
+    expect(await s.reopenClosedTab()).toBe(false);
+  });
+
+  it("passes over a repository opened again meanwhile, for the one closed before it", async () => {
+    await s.closeTab(1);
+    await s.closeTab(3);
+    await s.openPath("/r/c");
+    expect(await s.reopenClosedTab()).toBe(true);
+    expect(s.app.tabs.map((t) => t.repoId)).toEqual([1, 2, 3]);
+    expect(s.app.activeRepoId).toBe(1);
+  });
+
+  it("says why when the folder cannot be opened any more, and goes on to the next one after", async () => {
+    await s.closeTab(1);
+    await s.closeTab(2);
+    vi.mocked(ipc.api.openRepo).mockImplementationOnce(() => Promise.reject(coreError("not_a_repo", "This folder is not a git repository.")));
+    expect(await s.reopenClosedTab()).toBe(false);
+    expect(s.app.toasts.at(-1)?.message).toContain("not a git repository");
+    expect(await s.reopenClosedTab()).toBe(true);
+    expect(s.app.tabs.map((t) => t.repoId)).toEqual([1, 3]);
+  });
+});
+
 describe("tab navigation", () => {
   beforeEach(async () => {
     await s.openPath("/r/a");

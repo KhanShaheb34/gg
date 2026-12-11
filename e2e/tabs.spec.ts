@@ -230,3 +230,25 @@ test("with tabs out of view, a tab dragged to the strip's edge scrolls it along"
   await expect.poll(async () => (await order(page))[0]).toBe(NAME("lima"));
   await expect(page.getByTestId("tabs-more")).toBeVisible();
 });
+
+test("the command key with Shift and T reopens the tabs closed, the last first, each where it was", async ({ gg }) => {
+  const { page } = gg;
+  await openRepos(gg, ["apple", "banana", "cherry"]);
+  await page.getByRole("tab", { name: "banana", exact: true }).click();
+  await page.keyboard.press("ControlOrMeta+w");
+  await expect.poll(() => order(page)).toEqual(["apple", "cherry"]);
+  await page.getByRole("tab", { name: "apple", exact: true }).click();
+  await page.keyboard.press("ControlOrMeta+w");
+  await expect.poll(() => order(page)).toEqual(["cherry"]);
+
+  await page.keyboard.press("ControlOrMeta+Shift+T");
+  await expect.poll(() => order(page)).toEqual(["apple", "cherry"]);
+  await expect(page.getByRole("tab", { name: "apple", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ControlOrMeta+Shift+T");
+  await expect.poll(() => order(page)).toEqual(["apple", "banana", "cherry"]);
+  await expect(page.getByRole("tab", { name: "banana", exact: true })).toHaveAttribute("aria-selected", "true");
+  // Nothing more to reopen: nothing happens.
+  await page.keyboard.press("ControlOrMeta+Shift+T");
+  await page.keyboard.press("ControlOrMeta+Shift+T");
+  expect(await order(page)).toEqual(["apple", "banana", "cherry"]);
+});

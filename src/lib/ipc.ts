@@ -65,6 +65,7 @@ export type EventName =
   | "menu-open"
   | "menu-clone"
   | "menu-new-tab"
+  | "menu-reopen-tab"
   | "menu-push"
   | "menu-pull"
   | "menu-create-repo"

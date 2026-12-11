@@ -10,6 +10,7 @@ export type Shortcut =
   | { kind: "newTab" }
   | { kind: "clone" }
   | { kind: "close" }
+  | { kind: "reopen" }
   | { kind: "cycle"; delta: 1 | -1 }
   | { kind: "jump"; index: number }
   | { kind: "search" }
@@ -37,6 +38,7 @@ export const SHORTCUT_KINDS = [
   "newTab",
   "clone",
   "close",
+  "reopen",
   "cycle",
   "jump",
   "search",
@@ -128,6 +130,13 @@ export const SHORTCUT_TABLE: readonly ShortcutRow[] = [
     keys: [["Mod", "W"]],
     kind: "close",
     match: (e, c) => (c.command && !e.shiftKey && key(e) === "w" ? { kind: "close" } : null),
+  },
+  {
+    group: "Repositories",
+    does: "Reopen the tab closed last",
+    keys: [["Mod", "Shift", "T"]],
+    kind: "reopen",
+    match: (e, c) => (c.command && e.shiftKey && key(e) === "t" ? { kind: "reopen" } : null),
   },
   {
     group: "Repositories",

@@ -35,6 +35,7 @@
     openPath,
     openViaPicker,
     focusNewestNotice,
+    reopenClosedTab,
     toast,
     windowFocusChanged,
     windowState,
@@ -274,10 +275,12 @@
     const stopCliMenu = onEvent("menu-install-cli", () => fromAppMenu(() => void openCliDialog()));
     const stopSettingsMenu = onEvent("menu-settings", () => fromAppMenu(openSettings));
     const stopShortcutsMenu = onEvent("menu-shortcuts", () => fromAppMenu(openShortcuts));
-    // The File menu's Open Repository…, Clone Repository… and New Tab, as their keys do.
+    // The File menu's Open Repository…, Clone Repository…, New Tab and Reopen Closed Tab, as
+    // their keys do.
     const stopOpenMenu = onEvent("menu-open", () => fromAppMenu(() => !app.gitMissing && void openViaPicker()));
     const stopCloneMenu = onEvent("menu-clone", () => fromAppMenu(() => !app.gitMissing && openClone()));
     const stopNewTabMenu = onEvent("menu-new-tab", () => fromAppMenu(() => !app.gitMissing && openNewTab()));
+    const stopReopenMenu = onEvent("menu-reopen-tab", () => fromAppMenu(() => !app.gitMissing && void reopenClosedTab()));
     // The Repository menu's Push and Pull (⌘⇧↑, ⌘⇧↓), as their keys do; in a text field the
     // keys are its own (they select to its start or end), so the menu does that there.
     const fromSyncMenu = (kind: "push" | "pull") =>
@@ -336,6 +339,7 @@
       stopOpenMenu();
       stopCloneMenu();
       stopNewTabMenu();
+      stopReopenMenu();
       stopPushMenu();
       stopPullMenu();
       stopCreateRepoMenu();
@@ -422,6 +426,9 @@
         // With no tab left, Cmd+W closes the window, as in other tabbed apps.
         if (app.activeRepoId !== null) void closeActiveTab();
         else void api.closeWindow().catch(() => toast("error", "Could not close the window."));
+        break;
+      case "reopen":
+        void reopenClosedTab();
         break;
       case "cycle":
         cycleTab(shortcut.delta);

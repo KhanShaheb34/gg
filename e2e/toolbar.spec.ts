@@ -395,6 +395,8 @@ test("the branch filter's field holds its icon and its text side by side, centre
   await filterButton(page).click();
   const input = filterDialog(page).getByRole("combobox", { name: "Filter branches" });
   const field = input.locator("xpath=..");
+  // The popover slides 4 px into place over 120 ms: measure once it is there.
+  await filterDialog(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const [box, icon, text, popover] = await Promise.all(
     [field, field.locator("svg"), input, filterDialog(page)].map(async (l) => (await l.boundingBox())!),
   );

@@ -17,6 +17,15 @@ as the rest of the site does. Anything else stops the script with the line it is
 the newest entry here is not the version in public/latest.json.
 -->
 
+## 0.8.1 (2026-12-11)
+
+Put your repository tabs in the order you want: drag them along the strip, and ⌘⇧T brings back the one you closed.
+
+### What changed
+
+- **Drag tabs to reorder them.** Drag a repository tab along the tab strip and the others make room; Esc puts it back. ⌘⇧← and ⌘⇧→ (Ctrl+Shift on Windows and Linux) move the focused tab one place. gg keeps the order when you quit and open it again.
+- **Reopen a closed tab.** ⌘⇧T (Ctrl+Shift+T on Windows and Linux), also File → Reopen Closed Tab, brings back the tab you closed last, in its place. Press it again to go further back.
+
 ## 0.8.0 (2026-12-11)
 
 Fix, reshape and look back at your commits without leaving gg: amend, edit, discard, undo, and a file's history and blame. Also: text zoom, and the window opens where you left it.

@@ -47,6 +47,9 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   one; ⌘W closes the tab (with no tab open, the window). On a focused tab, ←/→ move and
   Delete closes it. With more tabs than fit, the strip scrolls (the active tab is always in
   view) and **»** after it lists the tabs out of view with their folders.
+- Drag a tab along the strip to put it elsewhere (Escape mid-drag puts it back; held at the
+  strip's edge, it scrolls along), or move the focused tab with ⌘⇧← / ⌘⇧→. The order comes
+  back at the next start.
 - In the graph: ↑/↓, Page Up/Down, Home/End select commits; Esc clears the selection.
   Clicking a short hash copies the full one; ⌘C (Ctrl+C) does too for the selected commit
   (not while text is selected). A copy says "Copied" beside what was copied. Beside a subject, a long branch or tag name is cut

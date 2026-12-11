@@ -185,12 +185,13 @@
   };
   /** Kept out of the reactive state: a drag moves elements directly, every frame. */
   let drag: Drag | null = null;
-  /** The click that ends a drag does not choose the tab. */
+  /** The click that ends a drag (dropped or put back) does not choose a tab. */
   let swallowClick = false;
 
   const alongStrip = (clientX: number) => clientX - list!.getBoundingClientRect().left + list!.scrollLeft;
 
   function onTabPointerDown(e: PointerEvent, repoId: number) {
+    swallowClick = false;
     // The main button of a mouse or pen; a finger scrolls the strip. Not mid-drag, not alone.
     if (e.button !== 0 || e.pointerType === "touch" || e.ctrlKey || e.metaKey || drag || !list || app.tabs.length < 2) return;
     const els = app.tabs.map((t) => tabEl(t.repoId));
@@ -304,9 +305,10 @@
     window.removeEventListener("blur", onDragCancel);
     if (!d.active) return;
     swallowClick = true;
-    setTimeout(() => (swallowClick = false));
     const el = d.els[d.from];
     if (el.hasPointerCapture?.(d.pointerId)) el.releasePointerCapture(d.pointerId);
+    // The press focused a tab it did not choose: the focus is not left on it.
+    if (el.contains(document.activeElement) && d.repoId !== app.activeRepoId) (document.activeElement as HTMLElement).blur();
     const moved = drop && moveTab(d.repoId, d.target);
     if (moved) await tick(); // the tabs are in their new order
     const home = moved ? landedLeft(d, d.from, d.target) : d.lefts[d.from];
@@ -326,6 +328,7 @@
       for (const other of d.els) other.style.transition = "";
     });
     const settle = () => {
+      if (drag?.active && drag.els[drag.from] === el) return; // lifted again meanwhile
       delete el.dataset.lifted;
       measure();
     };
@@ -381,8 +384,10 @@
             aria-controls="repo-panel"
             aria-keyshortcuts={moveKeys}
             tabindex={tab.repoId === app.activeRepoId ? 0 : -1}
-            onclick={() => {
-              if (!swallowClick) activate(tab.repoId);
+            onclick={(e) => {
+              // A key's click (detail 0) always chooses.
+              if (swallowClick && e.detail > 0) swallowClick = false;
+              else activate(tab.repoId);
             }}
             onpointerdown={(e) => onTabPointerDown(e, tab.repoId)}
             onkeydown={(e) => onTabKeydown(e, i)}
@@ -647,6 +652,22 @@
 
   .tab:global([data-lifted]) .tab-main {
     background: transparent;
+  }
+
+  /* Their dots stay and no close button shows on them (hover lags behind tabs that slide);
+     the carried tab too shows its colour, not its close button. */
+  .tabs:global([data-dragging]) .tab:hover .dot {
+    opacity: 0.75;
+  }
+
+  .tabs:global([data-dragging]) .tab.selected:hover .dot,
+  .tabs:global([data-dragging]) .tab:global([data-lifted]) .dot {
+    opacity: 1;
+  }
+
+  .tabs:global([data-dragging]) .tab .close {
+    opacity: 0;
+    pointer-events: none;
   }
 
   .tab.selected {

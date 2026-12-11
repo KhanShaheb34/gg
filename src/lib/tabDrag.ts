@@ -20,14 +20,17 @@ export function clampLeft(s: Slots, from: number, left: number): number {
 }
 
 /**
- * The place the dragged tab (`from`, drawn with its left edge at `left`) lands on: it passes
- * a neighbour once its middle passes the neighbour's middle.
+ * The place the dragged tab (`from`, drawn with its left edge at `left`) lands on: it passes a
+ * neighbour once it covers the neighbour's middle (its right edge going right, its left edge
+ * going left), so the strip's ends are reached with the tab held there.
  */
 export function dropIndex(s: Slots, from: number, left: number): number {
-  const middle = left + s.widths[from] / 2;
-  let index = 0;
+  const right = left + s.widths[from];
+  let index = from;
   for (let j = 0; j < s.lefts.length; j++) {
-    if (j !== from && s.lefts[j] + s.widths[j] / 2 < middle) index++;
+    const middle = s.lefts[j] + s.widths[j] / 2;
+    if (j > from && right > middle) index++;
+    if (j < from && left < middle) index--;
   }
   return index;
 }

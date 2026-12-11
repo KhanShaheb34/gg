@@ -129,8 +129,20 @@ async function openRepos(gg: GG, names: string[]): Promise<void> {
 
 const order = (page: Page) => strip(page).getByRole("tab").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
 
+/** Waits for every tab to be at rest in its place (none drawn away from it, none sliding). */
+async function settled(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      strip(page)
+        .locator(".tab")
+        .evaluateAll((els) => els.every((el) => getComputedStyle(el).transform === "none" && el.getAnimations().length === 0 && !el.hasAttribute("data-lifted"))),
+    )
+    .toBe(true);
+}
+
 /** Presses on a tab's middle, moves the pointer by `dx` in steps, and lets go unless `hold`. */
 async function dragTab(page: Page, name: string, dx: number, hold = false): Promise<void> {
+  await settled(page);
   const box = (await page.getByRole("tab", { name, exact: true }).boundingBox())!;
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
@@ -148,7 +160,7 @@ test("a tab dragged along the strip takes the place it is dropped on, and keeps 
   const width = (await page.getByRole("tab", { name: "cherry", exact: true }).boundingBox())!.width;
 
   // Mid-drag, the neighbours it passed step aside; nothing is moved yet.
-  await dragTab(page, "apple", width * 2, true);
+  await dragTab(page, "apple", width * 2.5, true);
   await expect(strip(page)).toHaveAttribute("data-dragging", "");
   expect(await order(page)).toEqual(["apple", "banana", "cherry"]);
   await page.mouse.up();
@@ -157,9 +169,7 @@ test("a tab dragged along the strip takes the place it is dropped on, and keeps 
   // Dropping does not choose the tab: the active one stays what it was.
   await expect(page.getByRole("tab", { name: "cherry", exact: true })).toHaveAttribute("aria-selected", "true");
   // The tabs come to rest at their new places.
-  await expect
-    .poll(() => strip(page).locator(".tab").evaluateAll((els) => els.map((el) => getComputedStyle(el).transform)))
-    .toEqual(["none", "none", "none"]);
+  await settled(page);
 
   // A press that hardly moves is a click: it chooses the tab, moves nothing.
   await dragTab(page, "banana", 2);
@@ -171,6 +181,7 @@ test("a tab dragged along the strip takes the place it is dropped on, and keeps 
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await expect.poll(() => order(page)).toEqual(["banana", "cherry", "apple"]);
+  await expect(page.getByRole("tab", { name: "banana", exact: true })).toHaveAttribute("aria-selected", "true");
 
   // Leftwards, to the front.
   await dragTab(page, "apple", -width * 3);

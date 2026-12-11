@@ -5,20 +5,26 @@ import { clampLeft, dropIndex, landedLeft, shiftOf, type Slots } from "./tabDrag
 const s: Slots = { lefts: [0, 102, 164], widths: [100, 60, 120], gap: 2 };
 
 describe("dropIndex", () => {
-  it("stays put until the tab's middle passes a neighbour's middle", () => {
+  it("passes a neighbour once the tab covers its middle", () => {
     expect(dropIndex(s, 0, 0)).toBe(0);
-    // Middle of tab 1 is 132; tab 0's middle (left + 50) passes it past left 82.
-    expect(dropIndex(s, 0, 81)).toBe(0);
-    expect(dropIndex(s, 0, 83)).toBe(1);
-    // Middle of tab 2 is 224: past left 174.
-    expect(dropIndex(s, 0, 175)).toBe(2);
+    // Tab 1's middle is 132: tab 0's right edge (left + 100) passes it past left 32.
+    expect(dropIndex(s, 0, 31)).toBe(0);
+    expect(dropIndex(s, 0, 33)).toBe(1);
+    // Tab 2's middle is 224: past left 124.
+    expect(dropIndex(s, 0, 125)).toBe(2);
   });
 
-  it("works leftwards too", () => {
-    // Tab 2 (middle at left + 60) passes tab 1's middle (132) below left 72, tab 0's (50) below -10.
+  it("works leftwards too, by the tab's left edge", () => {
+    // Tab 2 passes tab 1's middle (132) below left 132, tab 0's (50) below 50.
     expect(dropIndex(s, 2, 164)).toBe(2);
-    expect(dropIndex(s, 2, 71)).toBe(1);
-    expect(dropIndex(s, 2, -11)).toBe(0);
+    expect(dropIndex(s, 2, 131)).toBe(1);
+    expect(dropIndex(s, 2, 49)).toBe(0);
+  });
+
+  it("reaches either end with the tab held at it, whatever the widths", () => {
+    const same: Slots = { lefts: [0, 102, 204], widths: [100, 100, 100], gap: 2 };
+    expect(dropIndex(same, 0, clampLeft(same, 0, 1000))).toBe(2);
+    expect(dropIndex(same, 2, clampLeft(same, 2, -1000))).toBe(0);
   });
 });
 

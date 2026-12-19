@@ -879,7 +879,7 @@ async fn settings_go_back_to_their_defaults() {
     assert_eq!(state["session"]["tabs"], json!(["/a"]));
 }
 
-/// The settings screen's links: gg's home page and source code in the browser, and the
+/// The settings screen's links: gg's home page, source code and bug report form in the browser, and the
 /// settings file in the file manager (its folder until something was saved). Fixed
 /// addresses only: no address comes from the UI. Recorded, never started.
 #[tokio::test]
@@ -902,11 +902,12 @@ async fn the_settings_screen_opens_gg_pages_and_the_settings_file() {
         .await;
     h.call("open_app_link", json!({"link": "home"})).await;
     h.call("open_app_link", json!({"link": "source"})).await;
+    h.call("open_app_link", json!({"link": "reportBug"})).await;
     let launched: Vec<Value> = recorded(&file);
-    assert_eq!(launched.len(), 4, "{launched:?}");
+    assert_eq!(launched.len(), 5, "{launched:?}");
     if cfg!(target_os = "macos") {
         assert_eq!(
-            launched,
+            launched[..4],
             [
                 json!(["/usr/bin/open", "-R", config.to_string_lossy()]),
                 json!(["/usr/bin/open", "-R", state_file.to_string_lossy()]),
@@ -915,6 +916,23 @@ async fn the_settings_screen_opens_gg_pages_and_the_settings_file() {
             ]
         );
     }
+    // Help → Report a Bug: the bug report form, with gg's, the system's and git's versions.
+    let report = launched[4]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .as_str()
+        .unwrap();
+    let start = format!(
+        "https://github.com/KhanShaheb34/gg/issues/new?template=bug_report.yml&gg={}&os=",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(report.starts_with(&start), "{report}");
+    assert!(
+        report.contains("&git=2.") || report.contains("&git=3."),
+        "{report}"
+    );
     for args in [
         json!({"link": "url", "url": "https://example.com"}),
         json!({"link": "https://example.com"}),
@@ -929,7 +947,7 @@ async fn the_settings_screen_opens_gg_pages_and_the_settings_file() {
         .fail("open_app_link", json!({"link": "settingsFile"}))
         .await;
     assert_eq!(err.code, ErrorCode::PathMissing, "{err:?}");
-    assert_eq!(recorded(&file).len(), 4);
+    assert_eq!(recorded(&file).len(), 5);
 }
 
 #[tokio::test]

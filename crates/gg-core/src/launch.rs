@@ -49,6 +49,9 @@ pub enum AppLink {
     InstallClaude,
     /// Codex's install page, in the browser.
     InstallCodex,
+    /// gg's bug report form on GitHub, in the browser, with gg's, the system's and git's
+    /// versions filled in (Help → Report a Bug).
+    ReportBug,
 }
 
 /// gg's home page.
@@ -212,7 +215,7 @@ impl RepoManager {
         self.start(url_plan(os, &url), None)
     }
 
-    /// Opens `link`: gg's home page or source code in the browser, or the settings file
+    /// Opens `link`: gg's home page, source code or bug report form in the browser, or the settings file
     /// `settings_file` in the file manager (its folder when no setting was saved yet;
     /// `path_missing` when that is not there either). Returns a note for the user, if any.
     pub fn open_app_link(&self, link: AppLink, settings_file: &Path) -> Result<Option<String>> {
@@ -227,6 +230,14 @@ impl RepoManager {
             AppLink::InstallCodex => {
                 let page = crate::ai::tools::adapter(crate::dto::AiTool::Codex).install_url();
                 self.start(url_plan(os, page), None)
+            }
+            AppLink::ReportBug => {
+                let page = crate::bug_report::report_url(
+                    env!("CARGO_PKG_VERSION"),
+                    &crate::bug_report::system_description(),
+                    self.runner.full_version(),
+                );
+                self.start(url_plan(os, &page), None)
             }
             AppLink::SettingsFile => {
                 let shown = if settings_file.is_file() {

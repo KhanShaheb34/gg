@@ -202,6 +202,18 @@ const MENU_INSTALL_CLI: &str = "install-cli";
 const MENU_SETTINGS: &str = "settings";
 const MENU_SHORTCUTS: &str = "shortcuts";
 
+/// Help's "Report a Bug…": gg's bug report form on GitHub, in the browser, with the
+/// versions filled in; the UI opens it on the `menu-report-bug` event (as Settings → About's
+/// link does).
+const MENU_REPORT_BUG: &str = "report-bug";
+
+/// Help's "Report a Bug…" (both platforms).
+fn report_bug_item<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+) -> tauri::Result<tauri::menu::MenuItem<R>> {
+    tauri::menu::MenuItem::with_id(app, MENU_REPORT_BUG, "Report a Bug…", true, None::<&str>)
+}
+
 /// The File menu's "New Tab…" (Cmd+T, the tab bar's + menu), "Reopen Closed Tab"
 /// (Shift+Cmd+T), "Open Repository…" (Cmd+O) and "Clone Repository…" (Shift+Cmd+O): the UI
 /// acts on the `menu-new-tab`, `menu-reopen-tab`, `menu-open` and `menu-clone` events, as on
@@ -311,7 +323,7 @@ const MENU_QUIT: &str = "quit";
 /// (Ctrl+T), "Reopen Closed Tab" (Ctrl+Shift+T), "Open Repository…" (Ctrl+O), "Clone Repository…" (Ctrl+Shift+O), "Settings…"
 /// (Ctrl+,), "Install ‘gg’ Command…" and "Quit"; Repository with "Push" (Ctrl+Shift+Up),
 /// "Pull" (Ctrl+Shift+Down) and "Create Repository on GitHub…"; View with "Zoom In" (Ctrl+=),
-/// "Zoom Out" (Ctrl+-) and "Actual Size" (Ctrl+0); Help with "Keyboard Shortcuts" and "About gg". No item takes Ctrl+W (the UI closes the active tab with it) nor F1 (the UI's own
+/// "Zoom Out" (Ctrl+-) and "Actual Size" (Ctrl+0); Help with "Keyboard Shortcuts", "Report a Bug…" and "About gg". No item takes Ctrl+W (the UI closes the active tab with it) nor F1 (the UI's own
 /// shortcut for the shortcuts sheet).
 #[cfg(not(target_os = "macos"))]
 fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
@@ -369,6 +381,7 @@ fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu:
                 true,
                 &[
                     &shortcuts,
+                    &report_bug_item(app)?,
                     &Item::separator(app)?,
                     &Item::about(app, Some(&format!("About {name}")), Some(about))?,
                 ],
@@ -381,7 +394,8 @@ fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu:
 /// app menu, a File menu with "New Tab…", "Reopen Closed Tab", "Open Repository…" and
 /// "Clone Repository…", a View
 /// menu with "Zoom In", "Zoom Out" and "Actual Size" above "Enter Full Screen", a
-/// Repository menu with "Push", "Pull" and "Create Repository on GitHub…", and a Help menu with "Keyboard Shortcuts", minus
+/// Repository menu with "Push", "Pull" and "Create Repository on GitHub…", and a Help menu with "Keyboard Shortcuts"
+/// and "Report a Bug…", minus
 /// "Close Window", whose Cmd+W would close the whole window; the UI uses Cmd+W to close the
 /// active tab instead (the red traffic light still closes the window).
 #[cfg(target_os = "macos")]
@@ -470,7 +484,12 @@ fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu:
                 true,
                 &[&Item::minimize(app, None)?, &Item::maximize(app, None)?],
             )?,
-            &Submenu::with_items(app, "Help", true, &[&shortcuts])?,
+            &Submenu::with_items(
+                app,
+                "Help",
+                true,
+                &[&shortcuts, &Item::separator(app)?, &report_bug_item(app)?],
+            )?,
         ],
     )
 }
@@ -622,6 +641,8 @@ pub fn run() {
             let _ = app.emit("menu-settings", ());
         } else if id == MENU_SHORTCUTS {
             let _ = app.emit("menu-shortcuts", ());
+        } else if id == MENU_REPORT_BUG {
+            let _ = app.emit("menu-report-bug", ());
         } else if id == MENU_NEW_TAB {
             let _ = app.emit("menu-new-tab", ());
         } else if id == MENU_REOPEN_TAB {

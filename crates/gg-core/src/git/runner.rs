@@ -849,6 +849,11 @@ impl GitRunner {
         self.version.map(|(major, minor, _)| (major, minor))
     }
 
+    /// The git version found at start (major, minor, patch), when it could be read.
+    pub(crate) fn full_version(&self) -> Option<(u32, u32, u32)> {
+        self.version
+    }
+
     /// Why the git found is too old for the app, if it is; checked once, at start.
     pub fn version_problem(&self) -> Option<String> {
         self.version.and_then(version_problem)

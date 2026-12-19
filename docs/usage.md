@@ -809,6 +809,14 @@ On macOS, an app installed with Homebrew updates itself like any other (it is in
 `brew upgrade --cask gg` (when Homebrew set up the `gg` command, which is how gg knows). On Windows the
 installer runs to put the new version in place (a small progress window) and starts gg again.
 
+## Reporting a bug
+
+**Help → Report a Bug…** (also **Settings → About → Report a bug**) opens gg's bug report form
+on GitHub in your browser, with gg's version, your operating system and its version, and git's
+version already filled in. Nothing is sent until you submit the form there, and you can change
+or remove anything in it first. The command log (⌘⇧L) is the most useful thing to add: see
+[CONTRIBUTING.md](../CONTRIBUTING.md#reporting-a-bug).
+
 ## Upgrading from a build made before the rename
 
 The app was renamed to gg, which gives it a new identity on macOS. Your settings, recent

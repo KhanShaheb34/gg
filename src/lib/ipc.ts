@@ -62,6 +62,7 @@ export type EventName =
   | "menu-install-cli"
   | "menu-settings"
   | "menu-shortcuts"
+  | "menu-report-bug"
   | "menu-open"
   | "menu-clone"
   | "menu-new-tab"
@@ -72,6 +73,9 @@ export type EventName =
   | "menu-zoom-in"
   | "menu-zoom-out"
   | "menu-zoom-reset";
+
+/** A page or file of gg itself that `openAppLink` opens. */
+export type AppLink = "home" | "source" | "settingsFile" | "installClaude" | "installCodex" | "reportBug";
 
 /** The folder picker's title, and the folder it starts in. */
 export type PickFolder = { title?: string; defaultPath?: string };
@@ -342,8 +346,11 @@ export const api = {
   removeRecent: (path: string) => call<Recent[]>("remove_recent", { path }),
   /** Puts every setting back to its default ("Reset to defaults"); the settings after. */
   restoreDefaultSettings: () => call<Settings>("restore_default_settings"),
-  /** Opens gg's home page or source code in the browser, or shows the settings file in the file manager. */
-  openAppLink: (link: "home" | "source" | "settingsFile" | "installClaude" | "installCodex") =>
+  /**
+   * Opens gg's home page, source code or bug report form (with the versions filled in) in the
+   * browser, or shows the settings file in the file manager.
+   */
+  openAppLink: (link: AppLink) =>
     call<{ note: string | null }>("open_app_link", { link }),
   /**
    * The command-line AI tools as found now: `versions` also asks each its version (the

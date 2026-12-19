@@ -37,7 +37,8 @@ two-face = { version = "0.5.3", default-features = false, features = ["syntect-f
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-# Job objects that end a child's whole process tree, file identity, process liveness
+# Job objects that end a child's whole process tree, file identity, process liveness, the
+# Windows version for a bug report
 # (already in the build through tokio and notify).
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
@@ -45,6 +46,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_Storage_FileSystem",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_JobObjects",
+  "Win32_System_Registry",
   "Win32_System_Threading",
 ] }
 

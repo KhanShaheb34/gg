@@ -1,0 +1,56 @@
+# gg's Help → Report a Bug opens this form with the gg, os and git fields filled in
+# (crates/gg-core/src/bug_report.rs): keep those three ids as they are.
+name: Bug report
+description: Something in gg does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, step by step, and what gg did.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: textarea
+    id: log
+    attributes:
+      label: Command log
+      description: >-
+        Press ⌘⇧L (Ctrl+Shift+L on Windows and Linux, or the terminal button in the toolbar),
+        find the operation that went wrong, and paste its command lines and output here.
+        Credentials in URLs are masked already; remove any paths or names you would rather not share.
+      render: shell
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: If it is something you can see, a screenshot helps. Drop it here.
+  - type: input
+    id: gg
+    attributes:
+      label: gg version
+      description: In Settings → About.
+      placeholder: "0.8.2"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and version
+      placeholder: macOS 15.2 (Apple silicon)
+    validations:
+      required: true
+  - type: input
+    id: git
+    attributes:
+      label: git version
+      description: The output of `git --version`.
+  - type: input
+    id: gh
+    attributes:
+      label: gh version (for pull request problems)
+      description: The output of `gh --version`.

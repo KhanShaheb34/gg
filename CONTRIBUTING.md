@@ -91,14 +91,16 @@ that could affect speed should be measured as described in
 
 ## Reporting a bug
 
-Open an issue with the bug report template. The most useful thing you can attach is the
+In gg, **Help → Report a Bug…** (or **Settings → About → Report a bug**) opens the bug report
+form with gg's, your system's and git's versions filled in; otherwise open an issue with the
+bug report template. The most useful thing you can attach is the
 **command log**: press ⌘⇧L (Ctrl+Shift+L on Windows and Linux, or the terminal button in the
 toolbar), find the operation that
 went wrong, and copy its command lines (each has a Copy button) and the output shown under
 them. Credentials in URLs are already masked there, but check the text for paths or names
 you would rather not share before you post it.
 
-Please also give your operating system and its version, `git --version`, and the gg version
-(shown in Settings → About).
+When you open the form yourself, please also give your operating system and its version,
+`git --version`, and the gg version (shown in Settings → About).
 
 Security issues go through [SECURITY.md](SECURITY.md), not public issues.

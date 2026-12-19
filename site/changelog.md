@@ -17,6 +17,15 @@ as the rest of the site does. Anything else stops the script with the line it is
 the newest entry here is not the version in public/latest.json.
 -->
 
+## 0.8.2 (2026-12-19)
+
+Report a bug without leaving gg, and paste any text into a branch name field to get a branch name.
+
+### What changed
+
+- **Report a bug from the app.** Help → Report a Bug…, or **Report a bug** in Settings → About, opens gg's bug report form on GitHub with gg's version, your system and git's version already filled in. Nothing is sent from the app: you read the form and submit it yourself.
+- **Paste text as a branch name.** Text pasted into a field that takes a branch name, in the branch picker (⌘P) and in the dialogs that create or rename a branch, becomes one: `Message posted to   Zoom` goes in as `message-posted-to-zoom`. Typed text is left as it is.
+
 ## 0.8.1 (2026-12-11)
 
 Put your repository tabs in the order you want: drag them along the strip, and ⌘⇧T brings back the one you closed.

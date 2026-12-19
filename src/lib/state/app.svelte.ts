@@ -5,7 +5,7 @@ import { tick } from "svelte";
 import { startMark } from "../perf/startMarks";
 import type { Rich } from "../notice";
 import { shortenPath } from "../format";
-import { api, CoreError, onEvent } from "../ipc";
+import { api, CoreError, onEvent, type AppLink } from "../ipc";
 import { applyTheme, nextTheme, onSystemThemeChange, type ThemeSetting } from "../theme";
 import type { CliState, CoreErrorDto, OpenedRepo, Recent, RepoSnapshot, Settings } from "../types";
 import { setLogOpen } from "./commandLog.svelte";
@@ -388,6 +388,19 @@ function showRepoError(error: CoreErrorDto, prs: boolean, name: string): void {
 }
 
 /** Opens the repository at `path` in a tab and activates it; failures become toasts. */
+/**
+ * Opens a page or file of gg's (`link`; Help → Report a Bug, Settings → About): a note the
+ * core has, or why it could not, as a notice.
+ */
+export async function openAppLink(link: AppLink): Promise<void> {
+  try {
+    const { note } = await api.openAppLink(link);
+    if (note) notify({ kind: "info", message: note });
+  } catch (e) {
+    notify({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+  }
+}
+
 export async function openPath(path: string): Promise<void> {
   if (!(await openTab(path))) return;
   saveSession();

@@ -13,7 +13,7 @@
   import { formatDate, formatDateLong, homeInText, shellQuote, shortenPath, type DateFormat } from "../format";
   import { api } from "../ipc";
   import { isMac, isWindows } from "../platform";
-  import { app, notify, setTheme } from "../state/app.svelte";
+  import { app, notify, openAppLink, setTheme } from "../state/app.svelte";
   import { openCliDialog, refreshCli, removeCli, removeShellLine, turnOffShellGg } from "../state/cli.svelte";
   import { diffSyntaxChanged } from "../state/diff.svelte";
   import { showDialog } from "../state/overlays.svelte";
@@ -125,7 +125,7 @@
     }
   }
   async function installPage(tool: AiTool) {
-    await openLink(tool === "claude" ? "installClaude" : "installCodex");
+    await openAppLink(tool === "claude" ? "installClaude" : "installCodex");
   }
   /** A command field, as the snippet that draws it uses it. */
   type CommandField = { status: SaveStatus; error: string | null; set: (v: string | null) => void; flush: () => Promise<boolean> };
@@ -240,17 +240,6 @@
       tested = { tool, ok: true, text: note ?? `Started for ${shownFolder}.` };
     } catch (e) {
       tested = { tool, ok: false, text: e instanceof Error ? e.message : String(e) };
-    }
-  }
-
-  // --- About --------------------------------------------------------------------------
-
-  async function openLink(link: "home" | "source" | "settingsFile" | "installClaude" | "installCodex") {
-    try {
-      const { note } = await api.openAppLink(link);
-      if (note) notify({ kind: "info", message: note });
-    } catch (e) {
-      notify({ kind: "error", message: e instanceof Error ? e.message : String(e) });
     }
   }
 
@@ -933,8 +922,14 @@
         <div class="control">
           <p class="version" data-testid="settings-version">Version {app.version}</p>
           <div class="links">
-            <button type="button" class="link-btn" onclick={() => void openLink("home")}>gg.shakirul.com</button>
-            <button type="button" class="link-btn" onclick={() => void openLink("source")}>Source code</button>
+            <button type="button" class="link-btn" onclick={() => void openAppLink("home")}>gg.shakirul.com</button>
+            <button type="button" class="link-btn" onclick={() => void openAppLink("source")}>Source code</button>
+            <button
+              type="button"
+              class="link-btn"
+              title="Opens a bug report on GitHub with gg’s, your system’s and git’s versions filled in"
+              onclick={() => void openAppLink("reportBug")}>Report a bug</button
+            >
           </div>
         </div>
       </div>
@@ -1017,7 +1012,7 @@
         <div class="control">
           <p class="file"><code class="selectable" data-testid="settings-file">{shortenPath(app.settingsFile, app.homeDir)}</code></p>
           <div class="buttons">
-            <button type="button" class="button" onclick={() => void openLink("settingsFile")}
+            <button type="button" class="button" onclick={() => void openAppLink("settingsFile")}
               >{mac ? "Reveal in Finder" : windows ? "Show in File Explorer" : "Open containing folder"}</button
             >
             <button type="button" class="button" data-testid="settings-reset" onclick={askReset}>Reset to defaults…</button>

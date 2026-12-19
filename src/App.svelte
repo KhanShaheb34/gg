@@ -32,6 +32,7 @@
     closeActiveTab,
     cycleTab,
     init,
+    openAppLink,
     openPath,
     openViaPicker,
     focusNewestNotice,
@@ -275,6 +276,8 @@
     const stopCliMenu = onEvent("menu-install-cli", () => fromAppMenu(() => void openCliDialog()));
     const stopSettingsMenu = onEvent("menu-settings", () => fromAppMenu(openSettings));
     const stopShortcutsMenu = onEvent("menu-shortcuts", () => fromAppMenu(openShortcuts));
+    // Help's Report a Bug…: the browser, so with a dialog open too.
+    const stopReportBugMenu = onEvent("menu-report-bug", () => void openAppLink("reportBug"));
     // The File menu's Open Repository…, Clone Repository…, New Tab and Reopen Closed Tab, as
     // their keys do.
     const stopOpenMenu = onEvent("menu-open", () => fromAppMenu(() => !app.gitMissing && void openViaPicker()));
@@ -336,6 +339,7 @@
       stopCliMenu();
       stopSettingsMenu();
       stopShortcutsMenu();
+      stopReportBugMenu();
       stopOpenMenu();
       stopCloneMenu();
       stopNewTabMenu();

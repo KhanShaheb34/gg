@@ -140,11 +140,19 @@ test("Test launches the commands on the open worktree, and the links and the set
   const before = gg.launches().length;
   await sheet(page).getByRole("button", { name: "gg.shakirul.com" }).click();
   await sheet(page).getByRole("button", { name: "Source code" }).click();
-  await expect.poll(() => gg.launches().length).toBe(before + 2);
-  const opened = gg.launches().slice(before).map((l) => l.at(-1));
-  expect(opened).toEqual(["https://gg.shakirul.com", "https://github.com/KhanShaheb34/gg"]);
-  await sheet(page).getByRole("button", { name: /Reveal in Finder|Show in File Explorer|Open containing folder/ }).click();
+  await sheet(page).getByRole("button", { name: "Report a bug" }).click();
   await expect.poll(() => gg.launches().length).toBe(before + 3);
+  const opened = gg.launches().slice(before).map((l) => l.at(-1));
+  expect(opened.slice(0, 2)).toEqual(["https://gg.shakirul.com", "https://github.com/KhanShaheb34/gg"]);
+  // The bug report form, with gg's, the system's and git's versions filled in.
+  const report = new URL(opened[2]!);
+  expect(report.origin + report.pathname).toBe("https://github.com/KhanShaheb34/gg/issues/new");
+  expect(report.searchParams.get("template")).toBe("bug_report.yml");
+  expect(report.searchParams.get("gg")).toMatch(/^\d+\.\d+\.\d+/);
+  expect(report.searchParams.get("os")).toMatch(/\)$/);
+  expect(report.searchParams.get("git")).toMatch(/^\d+\.\d+\.\d+$/);
+  await sheet(page).getByRole("button", { name: /Reveal in Finder|Show in File Explorer|Open containing folder/ }).click();
+  await expect.poll(() => gg.launches().length).toBe(before + 4);
 
   // The gg command: its dialog, from here.
   await sheet(page).getByTestId("settings-cli-install").click();

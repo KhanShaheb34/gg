@@ -8,11 +8,13 @@
   Below the branches: "Create new branch ‘name’" (at HEAD, checked out) and "Create new branch
   from…", which lists HEAD and the branches to start from, then asks for the name if it was
   not typed. Esc and Backspace in an empty field go back a step (Esc closes from the first);
-  a click outside closes. Nothing here runs git or asks the core until a row is chosen:
-  everything comes from the snapshot, and only the rows in view are rendered.
+  a click outside closes. Text pasted into the field, in any step, is made into a branch name
+  ("Fix the login" becomes "fix-the-login"). Nothing here runs git or asks the core until a
+  row is chosen: everything comes from the snapshot, and only the rows in view are rendered.
 -->
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { pasteBranchName } from "../branchPaste";
   import {
     localNameOf,
     pickerIndex,
@@ -513,6 +515,7 @@
         bind:this={input}
         bind:value={text}
         oninput={onInput}
+        onpaste={pasteBranchName}
       />
     </div>
     {#if problem !== null}

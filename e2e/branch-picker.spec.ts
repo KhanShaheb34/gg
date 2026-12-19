@@ -6,7 +6,7 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, type GG, makeRepo, openFolder, otherClone, test } from "./fixtures";
+import { CLIPBOARD, expect, type GG, makeRepo, openFolder, otherClone, pasteText, test } from "./fixtures";
 
 async function open(page: Page, dir: string) {
   page.once("dialog", (dialog) => dialog.accept(dir));
@@ -259,6 +259,41 @@ test("Create new branch from…: HEAD and the branches to start from; the name t
   await page.keyboard.press("Enter");
   await expect(notice(page, "Created and checked out named-after")).toBeVisible();
   expect(gg.git("routine", "rev-parse", "named-after").trim()).toBe(gg.git("routine", "rev-parse", "feature/login").trim());
+});
+
+test("text pasted into the field becomes a branch name, at the cursor, after what was typed", async ({ gg }) => {
+  const { page } = gg;
+  await page.context().grantPermissions(CLIPBOARD);
+  await page.goto("/");
+  await open(page, gg.repoPath("routine"));
+  const head = gg.git("routine", "rev-parse", "HEAD").trim();
+
+  await openPicker(page);
+  await field(page).pressSequentially("fix/");
+  await pasteText(page, "  Message posted to   Zoom ");
+  await expect(field(page)).toHaveValue("fix/message-posted-to-zoom");
+  await expect(createRow(page).locator(".line.one")).toHaveText("Create new branch ‘fix/message-posted-to-zoom’");
+
+  // Over a selection, in the middle: only the selection is replaced.
+  await field(page).evaluate((el: HTMLInputElement) => el.setSelectionRange(4, 11)); // "message"
+  await pasteText(page, "Chat\tReply");
+  await expect(field(page)).toHaveValue("fix/chat-reply-posted-to-zoom");
+  // What is typed stays as typed.
+  await field(page).evaluate((el: HTMLInputElement) => el.setSelectionRange(el.value.length, el.value.length)); // End moves the list
+  await page.keyboard.type(" X");
+  await expect(field(page)).toHaveValue("fix/chat-reply-posted-to-zoom X");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Enter");
+  await expect(notice(page, "Created and checked out fix/chat-reply-posted-to-zoom")).toBeVisible();
+  expect(current(gg)).toBe("fix/chat-reply-posted-to-zoom");
+  expect(gg.git("routine", "rev-parse", "fix/chat-reply-posted-to-zoom").trim()).toBe(head);
+
+  // Pasted to search, it finds the branch.
+  await openPicker(page);
+  await pasteText(page, "Feature/Login");
+  await expect(field(page)).toHaveValue("feature/login");
+  await expect(activeOption(page)).toHaveAttribute("data-name", "feature/login");
 });
 
 test("a name git would not take is refused in place, the picker open and nothing run", async ({ gg }) => {

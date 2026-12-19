@@ -55,6 +55,7 @@
 >
   <NameField
     label="Local branch name"
+    branch
     bind:value={name}
     {problem}
     note={exists ? `A branch named ${name} exists here: check it out instead, or choose another name.` : null}

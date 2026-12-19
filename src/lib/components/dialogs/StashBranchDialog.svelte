@@ -48,7 +48,7 @@
     <span class="dialog-target-label">Stash</span>
     <CommitRef hash={stash} {subject} />
   </div>
-  <NameField label="Branch name" bind:value={name} {problem} readonly={named.pending} waiting={named.waitingFor} />
+  <NameField branch label="Branch name" bind:value={name} {problem} readonly={named.pending} waiting={named.waitingFor} />
   <p class="dialog-text muted">
     The branch starts where the stash was saved and is checked out; the stash is applied there, then dropped.
   </p>

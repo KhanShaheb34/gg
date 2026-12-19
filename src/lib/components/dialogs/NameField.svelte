@@ -2,10 +2,12 @@
   The name field of a dialog that names something (a branch, a tag): the field, and under it
   why the name cannot be used (faint while nothing is typed, red otherwise), or else `note`.
   `select`: the text it starts with is selected, to be typed over (a rename). `waiting`: the
-  operation the dialog's request waits behind, said below.
+  operation the dialog's request waits behind, said below. `branch`: it takes a branch's name,
+  so text pasted into it is made into one ("Fix the login" becomes "fix-the-login").
 -->
 <script lang="ts">
   import { onMount } from "svelte";
+  import { pasteBranchName } from "../../branchPaste";
   import { visibleText } from "../../format";
 
   type Props = {
@@ -19,6 +21,8 @@
     select?: boolean;
     /** The title of the operation the request waits behind, or null. */
     waiting?: string | null;
+    /** A branch's name: pasted text is made into one. */
+    branch?: boolean;
   };
 
   let {
@@ -29,6 +33,7 @@
     readonly = false,
     select = false,
     waiting = null,
+    branch = false,
   }: Props = $props();
 
   const uid = Math.random().toString(36).slice(2, 8);
@@ -48,6 +53,7 @@
     type="text"
     bind:value
     bind:this={input}
+    onpaste={branch ? pasteBranchName : undefined}
     {readonly}
     autocomplete="off"
     autocapitalize="off"

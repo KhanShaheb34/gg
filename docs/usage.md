@@ -478,6 +478,11 @@ of the window) works on the active tab's repository, in its active worktree.
 - **Create new branch from…** lists HEAD and the branches to start from, filtered the same
   way; choosing one makes the branch there (at that commit; a remote branch chosen is not
   made its upstream) and checks it out, asking for the name first if none was typed.
+- **Pasting** into the field makes the text a branch name: the ends trimmed, lower case, and
+  each run of spaces one dash, so `Message posted to   Zoom` goes in as
+  `message-posted-to-zoom`, at the cursor, after what you typed. The branch-name fields of
+  dialogs (Create branch here…, Rename…, and the others) do the same; what you
+  type is left as it is.
 - Esc, or Backspace in an empty field, goes back a step; Esc in the first step closes the
   picker, as does a click outside it.
 - Uncommitted changes in the way, conflicts, a merge or rebase in progress, an action already

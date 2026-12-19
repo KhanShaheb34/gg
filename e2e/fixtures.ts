@@ -119,6 +119,12 @@ export function otherClone(dir: string): string {
  */
 export const CLIPBOARD = process.env.GG_E2E_BROWSER === "webkit" ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"];
 
+/** Pastes `text` into the focused field as ⌘V/Ctrl+V does, through the clipboard (the test grants CLIPBOARD first). */
+export async function pasteText(page: Page, text: string): Promise<void> {
+  await page.evaluate((t) => navigator.clipboard.writeText(t), text);
+  await page.keyboard.press("ControlOrMeta+v");
+}
+
 /** Subject of commit `i` (1 = oldest) of the `big` fixture. */
 export const bigSubject = (i: number) => `Big commit ${i}`;
 /** Number of commits in the `big` fixture. */

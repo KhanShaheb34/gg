@@ -51,6 +51,7 @@
 >
   <NameField
     label="Local branch name"
+    branch
     bind:value={name}
     {problem}
     {note}

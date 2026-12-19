@@ -47,7 +47,7 @@
     <span class="dialog-target-label">At</span>
     <CommitRef {hash} {subject} />
   </div>
-  <NameField label="Branch name" bind:value={name} {problem} readonly={named.pending} waiting={named.waitingFor} />
+  <NameField branch label="Branch name" bind:value={name} {problem} readonly={named.pending} waiting={named.waitingFor} />
   <label class="check-row">
     <input class="checkbox" type="checkbox" bind:checked={checkout} disabled={named.pending} />
     <span>Check out after creating</span>

@@ -246,7 +246,7 @@
       </div>
     </div>
   {:else if mode === "create"}
-    <NameField label="New branch name" bind:value={name} problem={nameProblem} readonly={pending} />
+    <NameField branch label="New branch name" bind:value={name} problem={nameProblem} readonly={pending} />
     {#if start.kind === "commit"}
       <div class="dialog-target at">
         <span class="dialog-target-label">At</span>

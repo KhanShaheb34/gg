@@ -44,6 +44,7 @@
 >
   <NameField
     label="New name"
+    branch
     bind:value={name}
     {problem}
     note={unchanged ? "Type its new name." : null}

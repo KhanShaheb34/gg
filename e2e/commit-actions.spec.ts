@@ -4,7 +4,7 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, openFolder, test } from "./fixtures";
+import { CLIPBOARD, expect, openFolder, pasteText, test } from "./fixtures";
 import type { InProgress, OpRequest } from "../src/lib/types";
 
 async function open(page: Page, dir: string) {
@@ -108,6 +108,28 @@ test("create a branch here: checked out by default, or not", async ({ gg }) => {
   await expect(rowOf(page, "Add part 5").locator('[data-ref="later"]')).toBeVisible();
   await expect(rowOf(page, "Add part 5")).toHaveAttribute("aria-selected", "true");
   expect(gg.git("small", "branch", "--show-current").trim()).toBe("topic/new");
+});
+
+test("a branch name pasted into Create branch is made into one; a tag name pasted is left as it is", async ({ gg }) => {
+  const { page } = gg;
+  await page.context().grantPermissions(CLIPBOARD);
+  await page.goto("/");
+  await open(page, gg.repoPath("small"));
+  await pickOnRow(page, "Add part 3", "Create branch here…");
+  const d = dialog(page);
+  const name = d.getByRole("textbox", { name: "Branch name" });
+  await expect(name).toBeFocused();
+  await page.keyboard.type("topic/");
+  await pasteText(page, " Message posted to   Zoom\n");
+  await expect(name).toHaveValue("topic/message-posted-to-zoom");
+  await page.keyboard.press("Enter");
+  await expect(notice(page, "Created and checked out topic/message-posted-to-zoom")).toBeVisible();
+  expect(gg.git("small", "branch", "--show-current").trim()).toBe("topic/message-posted-to-zoom");
+
+  await pickOnRow(page, "Add part 4", "Create tag here…");
+  await expect(d.getByRole("textbox", { name: "Tag name" })).toBeFocused();
+  await pasteText(page, "Release V2");
+  await expect(d.getByRole("textbox", { name: "Tag name" })).toHaveValue("Release V2");
 });
 
 test("create a tag: lightweight without a message, annotated with one", async ({ gg }) => {

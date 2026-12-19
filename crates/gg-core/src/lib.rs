@@ -4,6 +4,7 @@
 //! [`Core::dispatch`] takes a command name and JSON arguments and returns JSON.
 
 pub mod ai;
+pub mod bug_report;
 pub mod cli;
 pub mod clone;
 mod dispatch;

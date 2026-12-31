@@ -1,6 +1,6 @@
 <!--
   The Pull requests page across repositories, in place of a repository (its button in the tab
-  bar, ⌘` or ⌘⇧I): the user's open pull requests, those waiting for their review, and those they
+  bar, ⌘0 or ⌘⇧I): the user's open pull requests, those waiting for their review, and those they
   are mentioned in or assigned to, from every GitHub host gg knows of, through gh. What gg kept
   shows at once; while gh is asked again the Refresh button turns, nothing else waits. Without
   a list it says why in one box (gh missing or signed out, the rate limit, no connection, empty);

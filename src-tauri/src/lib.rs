@@ -235,7 +235,7 @@ const MENU_PULL: &str = "pull";
 /// says why not when the repository has an `origin` already, or none is open).
 const MENU_CREATE_REPO: &str = "create-repo";
 
-/// The View menu's "Zoom In" (Cmd+=), "Zoom Out" (Cmd+-) and "Actual Size" (Cmd+0): the text
+/// The View menu's "Zoom In" (Cmd+=), "Zoom Out" (Cmd+-) and "Actual Size" (Cmd+Shift+0): the text
 /// size of the whole window; the UI changes and keeps it on the `menu-zoom-in`,
 /// `menu-zoom-out` and `menu-zoom-reset` events, as on their keys.
 const MENU_ZOOM_IN: &str = "zoom-in";
@@ -255,7 +255,7 @@ fn zoom_items<R: tauri::Runtime>(
             MENU_ZOOM_RESET,
             "Actual Size",
             true,
-            Some("CmdOrCtrl+0"),
+            Some("CmdOrCtrl+Shift+0"),
         )?,
     ])
 }
@@ -323,7 +323,7 @@ const MENU_QUIT: &str = "quit";
 /// (Ctrl+T), "Reopen Closed Tab" (Ctrl+Shift+T), "Open Repository…" (Ctrl+O), "Clone Repository…" (Ctrl+Shift+O), "Settings…"
 /// (Ctrl+,), "Install ‘gg’ Command…" and "Quit"; Repository with "Push" (Ctrl+Shift+Up),
 /// "Pull" (Ctrl+Shift+Down) and "Create Repository on GitHub…"; View with "Zoom In" (Ctrl+=),
-/// "Zoom Out" (Ctrl+-) and "Actual Size" (Ctrl+0); Help with "Keyboard Shortcuts", "Report a Bug…" and "About gg". No item takes Ctrl+W (the UI closes the active tab with it) nor F1 (the UI's own
+/// "Zoom Out" (Ctrl+-) and "Actual Size" (Ctrl+Shift+0); Help with "Keyboard Shortcuts", "Report a Bug…" and "About gg". No item takes Ctrl+W (the UI closes the active tab with it) nor F1 (the UI's own
 /// shortcut for the shortcuts sheet).
 #[cfg(not(target_os = "macos"))]
 fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {

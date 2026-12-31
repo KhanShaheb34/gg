@@ -102,11 +102,10 @@ const digit = (e: Keys): number | null => {
 };
 
 /**
- * Whether `e` is the ` key. Layouts that have another character left of 1 (or a dead key, which
- * gives none by itself) count by the key's position; not on macOS, where WebKit gives that
- * position's name to the key beside the left Shift on ISO keyboards.
+ * Whether `e` is the 0 key, on the digit row (by its position, so Shift, or a layout with another
+ * character there, does not matter) or the number pad.
  */
-const backquote = (e: Keys, isMac: boolean): boolean => e.key === "`" || (e.code === "Backquote" && (!isMac || e.key === "Dead"));
+const zero = (e: Keys): boolean => e.key === "0" || e.code === "Digit0";
 
 export const SHORTCUT_TABLE: readonly ShortcutRow[] = [
   // --- Repositories ---------------------------------------------------------------------
@@ -204,16 +203,17 @@ export const SHORTCUT_TABLE: readonly ShortcutRow[] = [
   {
     group: "Repositories",
     does: "Larger text, smaller text, the usual size",
-    keys: [["Mod", "+"], ["Mod", "-"], ["Mod", "0"]],
+    keys: [["Mod", "+"], ["Mod", "-"], ["Mod", "Shift", "0"]],
     where: "in the app's window; kept for next time",
     kind: "zoom",
-    // = is the + key without Shift; the number pad's keys count too.
+    // = is the + key without Shift; the number pad's keys count too. ⌘0 is the Pull requests
+    // page's. The 0 key first: with Shift it types = on some layouts.
     match: (e, c) => {
       if (!c.command) return null;
+      if (zero(e)) return e.shiftKey ? { kind: "zoom", delta: 0 } : null;
       if (e.key === "+" || e.key === "=") return { kind: "zoom", delta: 1 };
       if (e.shiftKey) return null;
       if (e.key === "-") return { kind: "zoom", delta: -1 };
-      if (e.key === "0") return { kind: "zoom", delta: 0 };
       return null;
     },
   },
@@ -359,13 +359,13 @@ export const SHORTCUT_TABLE: readonly ShortcutRow[] = [
   {
     group: "Pull requests",
     does: "The Pull requests page: yours, waiting for your review, mentioning you; back from it",
-    // ` is left of 1, as the page's icon is left of the first tab.
+    // 0 is before 1, as the page's icon is before the first tab.
     keys: [
-      ["Mod", "`"],
+      ["Mod", "0"],
       ["Mod", "Shift", "I"],
     ],
     kind: "inbox",
-    match: (e, c) => (c.command && (e.shiftKey ? key(e) === "i" : backquote(e, c.isMac)) ? { kind: "inbox" } : null),
+    match: (e, c) => (c.command && (e.shiftKey ? key(e) === "i" : zero(e)) ? { kind: "inbox" } : null),
   },
   { group: "Pull requests", does: "Select the next or previous pull request; the first or last", keys: [["↓"], ["↑"], ["Home"], ["End"]], where: "in the list" },
   { group: "Pull requests", does: "Open the selected pull request (or fold, unfold)", keys: [["Enter"]], where: "in the list" },

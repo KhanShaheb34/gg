@@ -91,7 +91,7 @@ test("the groups come from one gh query, each pull request once, with no reposit
   // An icon alone, named by its label and tooltip.
   await expect(button(page)).toHaveText("");
   await expect(button(page)).toHaveAttribute("aria-label", "Pull requests");
-  await expect(button(page)).toHaveAttribute("title", /^Pull requests \((⌘|Ctrl\+)`\)$/);
+  await expect(button(page)).toHaveAttribute("title", /^Pull requests \((⌘|Ctrl\+)0\)$/);
   await expect(page.getByTestId("welcome")).toHaveCount(0);
   await button(page).click();
   await expect(page.getByTestId("welcome")).toBeVisible();
@@ -202,10 +202,10 @@ test("the keyboard: the shortcut opens the page, arrows and Enter open a pull re
   // The shortcut again: back to where the window was.
   await page.keyboard.press("ControlOrMeta+Shift+I");
   await expect(page.getByTestId("welcome")).toBeVisible();
-  // ` left of 1 does the same: there and back.
-  await page.keyboard.press("ControlOrMeta+Backquote");
+  // ⌘0 does the same: there and back.
+  await page.keyboard.press("ControlOrMeta+0");
   await expect(rows(page)).toHaveCount(7);
-  await page.keyboard.press("ControlOrMeta+Backquote");
+  await page.keyboard.press("ControlOrMeta+0");
   await expect(page.getByTestId("welcome")).toBeVisible();
   // Listed on the shortcuts sheet.
   await page.keyboard.press("?");

@@ -47,7 +47,7 @@ describe("shortcutFor on macOS (Cmd)", () => {
     expect(mac(key("o"))).toBeNull();
     expect(mac(key("o", { metaKey: true, altKey: true }))).toBeNull();
     expect(mac(key("w", { metaKey: true, shiftKey: true }))).toBeNull();
-    // Cmd+0 is no tab's (the text size's).
+    // Cmd+0 is no tab's (the Pull requests page's).
     expect(mac(key("0", { metaKey: true }))?.kind).not.toBe("jump");
   });
 
@@ -97,37 +97,39 @@ describe("the Pull requests page", () => {
   const inbox = { kind: "inbox" };
   const at = (k: string, code: string, mods: Parameters<typeof key>[1]) => ({ ...key(k, mods), code });
 
-  it("opens with Cmd+` and Cmd+Shift+I (Ctrl elsewhere), also while typing, once per press", () => {
+  it("opens with Cmd+0 and Cmd+Shift+I (Ctrl elsewhere), also while typing, once per press", () => {
     for (const typing of [false, true]) {
-      expect(shortcutFor(key("`", { metaKey: true }), true, typing)).toEqual(inbox);
-      expect(shortcutFor(key("`", { ctrlKey: true }), false, typing)).toEqual(inbox);
+      expect(shortcutFor(key("0", { metaKey: true }), true, typing)).toEqual(inbox);
+      expect(shortcutFor(key("0", { ctrlKey: true }), false, typing)).toEqual(inbox);
       expect(shortcutFor(key("I", { metaKey: true, shiftKey: true }), true, typing)).toEqual(inbox);
       expect(shortcutFor(key("I", { ctrlKey: true, shiftKey: true }), false, typing)).toEqual(inbox);
     }
     expect(repeatable({ kind: "inbox" })).toBe(false);
   });
 
-  it("leaves ` alone, with Shift, with Option and with the other modifier", () => {
-    expect(shortcutFor(key("`"), true)).toBeNull();
-    expect(shortcutFor(key("`", { ctrlKey: true }), true)).toBeNull();
-    expect(shortcutFor(key("`", { metaKey: true }), false)).toBeNull();
-    expect(shortcutFor(key("`", { metaKey: true, altKey: true }), true)).toBeNull();
-    expect(shortcutFor(at("~", "Backquote", { metaKey: true, shiftKey: true }), true)).toBeNull();
-    expect(shortcutFor(at("~", "Backquote", { ctrlKey: true, shiftKey: true }), false)).toBeNull();
+  it("takes 0 on the number pad, and the 0 key where it types something else", () => {
+    expect(shortcutFor(at("0", "Numpad0", { metaKey: true }), true)).toEqual(inbox);
+    expect(shortcutFor(at("à", "Digit0", { ctrlKey: true }), false)).toEqual(inbox);
   });
 
-  it("takes the key left of 1 where it types something else or is a dead key", () => {
-    expect(shortcutFor(at("²", "Backquote", { ctrlKey: true }), false)).toEqual(inbox);
-    expect(shortcutFor(at("Dead", "Backquote", { ctrlKey: true }), false)).toEqual(inbox);
-    expect(shortcutFor(at("Dead", "Backquote", { metaKey: true }), true)).toEqual(inbox);
-    // On a Mac's ISO keyboard that name is the key beside the left Shift.
-    expect(shortcutFor(at("<", "Backquote", { metaKey: true }), true)).toBeNull();
+  it("leaves 0 alone, with Option and with the other modifier", () => {
+    expect(shortcutFor(key("0"), true)).toBeNull();
+    expect(shortcutFor(key("0", { ctrlKey: true }), true)).toBeNull();
+    expect(shortcutFor(key("0", { metaKey: true }), false)).toBeNull();
+    expect(shortcutFor(key("0", { metaKey: true, altKey: true }), true)).toBeNull();
+  });
+
+  it("leaves the usual text size to Cmd+Shift+0, whatever Shift types there", () => {
+    for (const k of [")", "0", "="]) {
+      expect(shortcutFor(at(k, "Digit0", { metaKey: true, shiftKey: true }), true)).toEqual({ kind: "zoom", delta: 0 });
+      expect(shortcutFor(at(k, "Digit0", { ctrlKey: true, shiftKey: true }), false)).toEqual({ kind: "zoom", delta: 0 });
+    }
   });
 
   it("lists both on the sheet", () => {
     const keys = (isMac: boolean) => shortcutSheet(isMac).flatMap((g) => g.rows).find((r) => r.does.startsWith("The Pull requests page"))?.keys;
-    expect(keys(true)).toEqual([["⌘", "`"], ["⌘", "⇧", "I"]]);
-    expect(keys(false)).toEqual([["Ctrl", "`"], ["Ctrl", "Shift", "I"]]);
+    expect(keys(true)).toEqual([["⌘", "0"], ["⌘", "⇧", "I"]]);
+    expect(keys(false)).toEqual([["Ctrl", "0"], ["Ctrl", "Shift", "I"]]);
   });
 });
 
@@ -202,7 +204,7 @@ describe("settings, worktree and help shortcuts", () => {
     expect(shortcutFor(key("=", { metaKey: true }), true)).toEqual({ kind: "zoom", delta: 1 });
     expect(shortcutFor(key("+", { metaKey: true, shiftKey: true }), true)).toEqual({ kind: "zoom", delta: 1 });
     expect(shortcutFor(key("-", { metaKey: true }), true)).toEqual({ kind: "zoom", delta: -1 });
-    expect(shortcutFor(key("0", { metaKey: true }), true)).toEqual({ kind: "zoom", delta: 0 });
+    expect(shortcutFor({ ...key(")", { metaKey: true, shiftKey: true }), code: "Digit0" }, true)).toEqual({ kind: "zoom", delta: 0 });
     expect(shortcutFor(key("=", { ctrlKey: true }), false)).toEqual({ kind: "zoom", delta: 1 });
     expect(shortcutFor(key("-", { ctrlKey: true }), false, true)).toEqual({ kind: "zoom", delta: -1 });
     // Not the plain keys, nor with Alt, nor the other platform's modifier.

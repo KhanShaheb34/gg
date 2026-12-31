@@ -1,5 +1,5 @@
 // The window's text size: the whole interface drawn larger or smaller, as a browser's zoom
-// does (⌘+, ⌘− and ⌘0). Kept for this computer in localStorage, like the graph's column
+// does (⌘+, ⌘− and ⌘⇧0). Kept for this computer in localStorage, like the graph's column
 // widths, and put back when the app starts. The app's window zooms its webview; in a browser
 // (the development server's page) the browser's own zoom does it, and nothing here runs.
 

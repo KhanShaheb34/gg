@@ -679,6 +679,11 @@ pub(crate) struct CliContext {
 }
 
 impl CliContext {
+    /// The login shell's `PATH`, read after all.
+    pub(crate) fn set_search_path(&mut self, path: OsString) {
+        self.search_path = path;
+    }
+
     /// `search_path` is the login shell's `PATH` (the app's own when it was not read).
     pub(crate) fn new(search_path: Option<OsString>) -> Self {
         let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };

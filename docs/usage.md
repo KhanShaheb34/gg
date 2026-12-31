@@ -95,6 +95,8 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
 - git is looked up on your login shell's `PATH` (read when the app starts), falling back
   to the app's own `PATH`, so a git your shell finds is the one used even when the app is
   started from the Finder.
+  When `gh` is not found there, or your shell was too slow to answer at the start, the shell
+  is asked again while the app runs: no restart is needed.
 
 ## Worktrees, committing and pull requests
 

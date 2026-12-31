@@ -6,7 +6,7 @@
 //! `gh` missing, signed out, rate limited or offline are said as the Pull requests page says
 //! them. A host other than github.com whose accounts could not be read is left out.
 
-use super::inbox::{gh_name, neutral_dir};
+use super::inbox::neutral_dir;
 use crate::dto::InboxProblem;
 use crate::gh::{Gh, GhFailure};
 use crate::git::runner::{CmdKind, StdinPolicy};
@@ -23,7 +23,7 @@ impl RepoManager {
     /// (see the module comment).
     pub async fn repo_create_owners(&self) -> Vec<HostOwners> {
         let hosts = self.create_hosts().await;
-        let Some((program, tool_path)) = self.tool_program_at(None, gh_name()) else {
+        let Some((program, tool_path)) = self.find_gh(None).await else {
             return vec![failed(MAIN_HOST, &GhFailure::NoGh)];
         };
         let cwd = neutral_dir();

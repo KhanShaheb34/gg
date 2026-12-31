@@ -118,9 +118,10 @@ impl Core {
     ) -> Result<Arc<Self>> {
         let log = CommandLog::new();
         let runner = GitRunner::detect(log.clone()).await;
-        // The login shell did not give its PATH in time (a machine still busy starting up):
-        // asked again behind the window, with longer to answer, so that git's hooks and
-        // helpers are found too, not only what is looked for by name. Never in a test build.
+        // The login shell did not give its PATH in time (macOS reopening every app at once
+        // after a restart): asked again behind the window until it does, so that git's hooks
+        // and helpers are found too, not only what is looked for by name. Never in a test
+        // build.
         let ask_again = runner
             .as_ref()
             .ok()
@@ -130,7 +131,9 @@ impl Core {
         if let Some(runner) = ask_again {
             let core = core.clone();
             tokio::spawn(async move {
-                runner.reread_login_path().await;
+                runner
+                    .read_missing_login_path(&git::runner::RETRY_AFTER)
+                    .await;
                 if let Some(path) = runner.login_path() {
                     lock_ignoring_poison(&core.cli).set_search_path(path);
                 }

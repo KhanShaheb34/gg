@@ -30,6 +30,15 @@ const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(3);
 const REREAD_TIMEOUT: Duration = Duration::from_secs(15);
 /// Least time between two such reads: without `gh` installed, every look for it asks.
 const REREAD_EVERY: Duration = Duration::from_secs(10);
+/// The waits before each try for a `PATH` the login shell did not give at start: the rush
+/// after a restart, when every app opens at once, can last longer than one try.
+pub(crate) const RETRY_AFTER: [Duration; 5] = [
+    Duration::ZERO,
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+    Duration::from_secs(120),
+];
 /// How long the login shell's output may take to arrive once the shell has exited.
 #[cfg(unix)]
 const READ_GRACE: Duration = Duration::from_millis(500);
@@ -826,6 +835,17 @@ impl GitRunner {
             }
         }
         *last = Some(Instant::now());
+    }
+
+    /// Asks for the login shell's `PATH` after each of `waits` until there is one.
+    pub(crate) async fn read_missing_login_path(&self, waits: &[Duration]) {
+        for wait in waits {
+            tokio::time::sleep(*wait).await;
+            if !self.login_path_missing() {
+                return;
+            }
+            self.reread_login_path().await;
+        }
     }
 
     /// Whether the login shell's `PATH` could not be read (on Unix, where there is one).
@@ -2881,8 +2901,18 @@ mod tests {
         says(&format!("PATH='/gg/test/bin:{own}'\neval \"$2\""));
         runner.reread_login_path().await;
         assert!(of_repo.login_path_missing(), "asked again at once");
+
+        // The tries after a start without one go on until the shell gives it.
+        says("exit 1");
         *runner.login.reread.lock().await = None;
-        runner.reread_login_path().await;
+        let waits = [Duration::ZERO, Duration::from_secs(2)];
+        let (tries, better) = (runner.clone(), async {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            assert!(of_repo.login_path_missing(), "the first try gave one");
+            says(&format!("PATH='/gg/test/bin:{own}'\neval \"$2\""));
+            *runner.login.reread.lock().await = None;
+        });
+        tokio::join!(tries.read_missing_login_path(&waits), better);
         assert_eq!(
             of_repo.login_path(),
             Some(OsString::from(format!("/gg/test/bin:{own}")))

@@ -93,6 +93,44 @@ describe("shortcutFor elsewhere (Ctrl)", () => {
   });
 });
 
+describe("the Pull requests page", () => {
+  const inbox = { kind: "inbox" };
+  const at = (k: string, code: string, mods: Parameters<typeof key>[1]) => ({ ...key(k, mods), code });
+
+  it("opens with Cmd+` and Cmd+Shift+I (Ctrl elsewhere), also while typing, once per press", () => {
+    for (const typing of [false, true]) {
+      expect(shortcutFor(key("`", { metaKey: true }), true, typing)).toEqual(inbox);
+      expect(shortcutFor(key("`", { ctrlKey: true }), false, typing)).toEqual(inbox);
+      expect(shortcutFor(key("I", { metaKey: true, shiftKey: true }), true, typing)).toEqual(inbox);
+      expect(shortcutFor(key("I", { ctrlKey: true, shiftKey: true }), false, typing)).toEqual(inbox);
+    }
+    expect(repeatable({ kind: "inbox" })).toBe(false);
+  });
+
+  it("leaves ` alone, with Shift, with Option and with the other modifier", () => {
+    expect(shortcutFor(key("`"), true)).toBeNull();
+    expect(shortcutFor(key("`", { ctrlKey: true }), true)).toBeNull();
+    expect(shortcutFor(key("`", { metaKey: true }), false)).toBeNull();
+    expect(shortcutFor(key("`", { metaKey: true, altKey: true }), true)).toBeNull();
+    expect(shortcutFor(at("~", "Backquote", { metaKey: true, shiftKey: true }), true)).toBeNull();
+    expect(shortcutFor(at("~", "Backquote", { ctrlKey: true, shiftKey: true }), false)).toBeNull();
+  });
+
+  it("takes the key left of 1 where it types something else or is a dead key", () => {
+    expect(shortcutFor(at("²", "Backquote", { ctrlKey: true }), false)).toEqual(inbox);
+    expect(shortcutFor(at("Dead", "Backquote", { ctrlKey: true }), false)).toEqual(inbox);
+    expect(shortcutFor(at("Dead", "Backquote", { metaKey: true }), true)).toEqual(inbox);
+    // On a Mac's ISO keyboard that name is the key beside the left Shift.
+    expect(shortcutFor(at("<", "Backquote", { metaKey: true }), true)).toBeNull();
+  });
+
+  it("lists both on the sheet", () => {
+    const keys = (isMac: boolean) => shortcutSheet(isMac).flatMap((g) => g.rows).find((r) => r.does.startsWith("The Pull requests page"))?.keys;
+    expect(keys(true)).toEqual([["⌘", "`"], ["⌘", "⇧", "I"]]);
+    expect(keys(false)).toEqual([["Ctrl", "`"], ["Ctrl", "Shift", "I"]]);
+  });
+});
+
 describe("region and panel shortcuts", () => {
   it("F6 moves to the next region (the graph, the newest notice, the side panel), Shift+F6 back, on every platform", () => {
     expect(shortcutFor(key("F6"), true)).toEqual({ kind: "regions", delta: 1 });

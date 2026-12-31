@@ -101,6 +101,13 @@ const digit = (e: Keys): number | null => {
   return m ? Number(m[1]) : null;
 };
 
+/**
+ * Whether `e` is the ` key. Layouts that have another character left of 1 (or a dead key, which
+ * gives none by itself) count by the key's position; not on macOS, where WebKit gives that
+ * position's name to the key beside the left Shift on ISO keyboards.
+ */
+const backquote = (e: Keys, isMac: boolean): boolean => e.key === "`" || (e.code === "Backquote" && (!isMac || e.key === "Dead"));
+
 export const SHORTCUT_TABLE: readonly ShortcutRow[] = [
   // --- Repositories ---------------------------------------------------------------------
   {
@@ -352,9 +359,13 @@ export const SHORTCUT_TABLE: readonly ShortcutRow[] = [
   {
     group: "Pull requests",
     does: "The Pull requests page: yours, waiting for your review, mentioning you; back from it",
-    keys: [["Mod", "Shift", "I"]],
+    // ` is left of 1, as the page's icon is left of the first tab.
+    keys: [
+      ["Mod", "`"],
+      ["Mod", "Shift", "I"],
+    ],
     kind: "inbox",
-    match: (e, c) => (c.command && e.shiftKey && key(e) === "i" ? { kind: "inbox" } : null),
+    match: (e, c) => (c.command && (e.shiftKey ? key(e) === "i" : backquote(e, c.isMac)) ? { kind: "inbox" } : null),
   },
   { group: "Pull requests", does: "Select the next or previous pull request; the first or last", keys: [["↓"], ["↑"], ["Home"], ["End"]], where: "in the list" },
   { group: "Pull requests", does: "Open the selected pull request (or fold, unfold)", keys: [["Enter"]], where: "in the list" },

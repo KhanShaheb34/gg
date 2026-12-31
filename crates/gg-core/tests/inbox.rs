@@ -16,9 +16,11 @@ use gg_core::dto::{
     InboxActivity, InboxChecks, InboxGroup, InboxProblem, OpRequest, ReviewDecision,
 };
 use gg_core::error::ErrorCode;
+use gg_core::git::runner::{CommandLog, GitRunner};
 use gg_core::inbox::InboxStore;
 use gg_core::launch::External;
-use gg_core::testutil::{FakeGh, TestRepo};
+use gg_core::repo::RepoManager;
+use gg_core::testutil::{FakeGh, RecordingSink, TestRepo};
 use serde_json::{Value, json};
 
 const VIEW: &str = include_str!("fixtures/gh/pr22-view.json");
@@ -211,6 +213,48 @@ async fn each_failure_is_said_and_the_list_kept() {
         .set_tool_path(Some(empty.path().as_os_str().to_owned()));
     let page = s.h.m.pr_inbox(true).await.unwrap();
     assert_eq!(page.hosts[0].problem, Some(InboxProblem::NoGh));
+}
+
+/// gh is not on the login shell's `PATH` as read at start, but the shell gives one with it
+/// now (the read at start failed, gh was moved or installed since): the shell is asked again
+/// and the page loads, without a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn gh_missing_from_the_path_read_at_start_is_looked_for_again() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    // A folder with git and nothing else: no gh of the machine's is ever found.
+    let bare = dir.path().join("bare");
+    std::fs::create_dir(&bare).unwrap();
+    let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|d| d.join("git"))
+        .find(|g| g.is_file())
+        .expect("git on PATH");
+    std::os::unix::fs::symlink(git, bare.join("git")).unwrap();
+    let shell = dir.path().join("shell");
+    let shell_gives = |path: &str| {
+        std::fs::write(&shell, format!("#!/bin/sh\nPATH='{path}'\neval \"$2\"\n")).unwrap();
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    shell_gives(bare.to_str().unwrap());
+    let runner = GitRunner::detect_with_shell(CommandLog::new(), shell.clone())
+        .await
+        .unwrap();
+    let m = RepoManager::new(runner, Arc::new(RecordingSink::default()));
+    m.set_inbox_store(Arc::new(InboxStore::load(&dir.path().join("config"))));
+    m.set_inbox_every(Duration::ZERO);
+
+    let gh = FakeGh::new();
+    gh.reply(
+        "gql-inbox",
+        0,
+        &answer(vec![node(1, "octo/cat", "octo", json!({}))], vec![], vec![]),
+        "",
+    );
+    shell_gives(gh.path().to_str().unwrap());
+    let page = m.pr_inbox(true).await.unwrap();
+    assert_eq!(page.hosts[0].problem, None, "{:?}", page.hosts[0].message);
+    assert_eq!(page.prs.len(), 1);
 }
 
 /// Opening a pull request in gg records what it has; what comes after shows as activity.

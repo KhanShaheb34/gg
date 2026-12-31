@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use super::inbox::{gh_name, neutral_dir};
+use super::inbox::neutral_dir;
 use crate::clone::{REPOS_CAP, REPOS_QUERY, RepoList, parse_repos};
 use crate::dto::InboxProblem;
 use crate::gh::{Gh, GhFailure};
@@ -50,7 +50,7 @@ impl RepoManager {
             };
             RepoList::failed(host, problem, message, Some(failure.detail()))
         };
-        let Some((program, tool_path)) = self.tool_program_at(None, gh_name()) else {
+        let Some((program, tool_path)) = self.find_gh(None).await else {
             return failed(&GhFailure::NoGh);
         };
         let on = RemoteRepo {

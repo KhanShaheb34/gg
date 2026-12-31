@@ -24,8 +24,21 @@ const LOG_CAPACITY: usize = 500;
 /// Longest stdout/stderr text kept per log record, in bytes.
 const MAX_LOG_TEXT: usize = 16 * 1024;
 /// How long the login shell gets to report its `PATH`.
-#[cfg(unix)]
 const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long it gets when asked again (see [`GitRunner::reread_login_path`]): nothing on
+/// screen waits for that, as the window does for the first read.
+const REREAD_TIMEOUT: Duration = Duration::from_secs(15);
+/// Least time between two such reads: without `gh` installed, every look for it asks.
+const REREAD_EVERY: Duration = Duration::from_secs(10);
+/// The waits before each try for a `PATH` the login shell did not give at start: the rush
+/// after a restart, when every app opens at once, can last longer than one try.
+pub(crate) const RETRY_AFTER: [Duration; 5] = [
+    Duration::ZERO,
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+    Duration::from_secs(120),
+];
 /// How long the login shell's output may take to arrive once the shell has exited.
 #[cfg(unix)]
 const READ_GRACE: Duration = Duration::from_millis(500);
@@ -636,6 +649,54 @@ impl Drop for LiveChild {
     }
 }
 
+/// The `PATH` git children get (the login shell's; `None`: the app's own), and the version of
+/// the git found on it, when it could be read.
+#[derive(Default)]
+struct Found {
+    path: Option<OsString>,
+    version: Option<(u32, u32, u32)>,
+}
+
+/// What the login shell gave, for every runner of the app, and when it was last asked again.
+#[derive(Default)]
+struct Login {
+    found: Mutex<Found>,
+    /// Held while the shell is asked again; when it last was.
+    reread: tokio::sync::Mutex<Option<Instant>>,
+    /// Tests only: asked instead of `$SHELL`.
+    #[cfg(any(test, feature = "testutil"))]
+    test_shell: Mutex<Option<PathBuf>>,
+}
+
+impl Login {
+    fn at(path: Option<OsString>) -> Arc<Self> {
+        Arc::new(Self {
+            found: Mutex::new(Found {
+                path,
+                version: None,
+            }),
+            ..Self::default()
+        })
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Found> {
+        lock_plain(&self.found)
+    }
+
+    /// The shell to ask: the user's.
+    fn shell(&self) -> Option<PathBuf> {
+        #[cfg(any(test, feature = "testutil"))]
+        if let Some(shell) = lock_plain(&self.test_shell).clone() {
+            return Some(shell);
+        }
+        std::env::var_os("SHELL").map(PathBuf::from)
+    }
+}
+
+fn lock_plain<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Runs git commands. Cheap to clone; clones share the command log.
 #[derive(Clone)]
 pub struct GitRunner {
@@ -645,13 +706,12 @@ pub struct GitRunner {
     program: Option<PathBuf>,
     /// The git children running, per repository; shared by every clone.
     live: Arc<LiveChildren>,
-    /// `PATH` for git children, from the user's login shell when it could be read.
-    path: Option<OsString>,
+    /// `PATH` for git children and the git found on it; shared by every clone, so that one
+    /// read again (see [`GitRunner::reread_login_path`]) reaches them all.
+    login: Arc<Login>,
     tags: Tags,
     /// The Stop of the operation this runner runs for, if any (see [`Stop`]).
     stop: Option<Arc<Stop>>,
-    /// The git version found at start, when it could be read.
-    version: Option<(u32, u32, u32)>,
     /// The index file git uses instead of the worktree's own (`GIT_INDEX_FILE`), if any: a
     /// commit of chosen files builds its tree in a temporary index (see
     /// [`GitRunner::with_index_file`]).
@@ -711,37 +771,107 @@ impl GitRunner {
         if let Some(path) = login_path
             && let Ok(program) = git_program(Some(&path))
         {
-            let mut runner = Self {
+            let runner = Self {
                 log: log.clone(),
                 live: Arc::default(),
-                path: Some(path),
+                login: Login::at(Some(path)),
                 tags: Tags::default(),
                 stop: None,
-                version: None,
                 index_file: None,
                 extra_env: Vec::new(),
                 ssh_command: None,
                 program,
             };
             if let Ok(version) = runner.check().await {
-                runner.version = version;
+                runner.login.lock().version = version;
                 return Ok(runner);
             }
         }
-        let mut runner = Self {
+        let runner = Self {
             log,
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: None,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
             program: git_program(None)?,
         };
-        runner.version = runner.check().await?;
+        let version = runner.check().await?;
+        runner.login.lock().version = version;
         Ok(runner)
+    }
+
+    /// Reads the login shell's `PATH` again, for every runner of the app: when a program is
+    /// not found on the one read at start. That read may have failed (a shell slower than
+    /// [`LOGIN_SHELL_TIMEOUT`] on a busy machine leaves the app with the bare `PATH` a
+    /// desktop gives it), or a folder of it may be gone since (a tool manager's folder of one
+    /// version, a program installed while the app runs). Waits for a read already running
+    /// instead of starting another, and starts none within [`REREAD_EVERY`] of the last. The
+    /// `PATH` is taken only when a git the app can use runs with it; else the one in use stays.
+    pub(crate) async fn reread_login_path(&self) {
+        let mut last = self.login.reread.lock().await;
+        if last.is_some_and(|at| at.elapsed() < REREAD_EVERY) {
+            return;
+        }
+        let shell = self.login.shell();
+        let read = tokio::task::spawn_blocking(move || login_path_of(shell, REREAD_TIMEOUT)).await;
+        if let Ok(Some(path)) = read
+            && self.path().as_ref() != Some(&path)
+        {
+            let found = Self {
+                login: Login::at(Some(path.clone())),
+                stop: None,
+                ..self.clone()
+            };
+            if let Ok(version) = found.check().await
+                && version.and_then(version_problem).is_none()
+            {
+                *self.login.lock() = Found {
+                    path: Some(path),
+                    version,
+                };
+            }
+        }
+        *last = Some(Instant::now());
+    }
+
+    /// Asks for the login shell's `PATH` after each of `waits` until there is one.
+    pub(crate) async fn read_missing_login_path(&self, waits: &[Duration]) {
+        for wait in waits {
+            tokio::time::sleep(*wait).await;
+            if !self.login_path_missing() {
+                return;
+            }
+            self.reread_login_path().await;
+        }
+    }
+
+    /// Whether the login shell's `PATH` could not be read (on Unix, where there is one).
+    pub(crate) fn login_path_missing(&self) -> bool {
+        cfg!(unix) && self.login.lock().path.is_none()
+    }
+
+    /// Tests only: a runner with the `PATH` that `shell` (a stand-in for the login shell)
+    /// gives, asked again by [`GitRunner::reread_login_path`].
+    #[cfg(all(unix, any(test, feature = "testutil")))]
+    pub async fn detect_with_shell(log: Arc<CommandLog>, shell: PathBuf) -> Result<Self> {
+        let asked = shell.clone();
+        let runner =
+            Self::detect_from(log, move || login_path_of(Some(asked), REREAD_TIMEOUT)).await?;
+        *lock_plain(&runner.login.test_shell) = Some(shell);
+        Ok(runner)
+    }
+
+    /// Tests only: whether this runner's login shell is a stand-in.
+    #[cfg(any(test, feature = "testutil"))]
+    pub(crate) fn has_test_shell(&self) -> bool {
+        lock_plain(&self.login.test_shell).is_some()
+    }
+
+    fn path(&self) -> Option<OsString> {
+        self.login.lock().path.clone()
     }
 
     /// Counts a git child of this runner's repository while the returned value lives (see
@@ -844,19 +974,19 @@ impl GitRunner {
         runner
     }
 
-    /// The git version found at start (major, minor), when it could be read.
+    /// The git version found (major, minor), when it could be read.
     pub(crate) fn version(&self) -> Option<(u32, u32)> {
-        self.version.map(|(major, minor, _)| (major, minor))
+        self.full_version().map(|(major, minor, _)| (major, minor))
     }
 
-    /// The git version found at start (major, minor, patch), when it could be read.
+    /// The git version found (major, minor, patch), when it could be read.
     pub(crate) fn full_version(&self) -> Option<(u32, u32, u32)> {
-        self.version
+        self.login.lock().version
     }
 
     /// Why the git found is too old for the app, if it is; checked once, at start.
     pub fn version_problem(&self) -> Option<String> {
-        self.version.and_then(version_problem)
+        self.full_version().and_then(version_problem)
     }
 
     /// Runs `git --version`; `GitNotFound` unless it succeeds. Its version, if readable.
@@ -1180,8 +1310,8 @@ impl GitRunner {
     }
 
     /// The `PATH` git children get (the login shell's), if it was read.
-    pub(crate) fn login_path(&self) -> Option<&OsString> {
-        self.path.as_ref()
+    pub(crate) fn login_path(&self) -> Option<OsString> {
+        self.path()
     }
 
     /// Every git child: the environment and leading options above, stdin null, and (Unix)
@@ -1195,7 +1325,7 @@ impl GitRunner {
             .program
             .as_ref()
             .map_or(std::ffi::OsStr::new("git"), |p| p.as_os_str());
-        let mut cmd = child_command(program, self.path.as_ref(), cwd);
+        let mut cmd = child_command(program, self.path().as_ref(), cwd);
         cmd.args(LEADING_ARGS).args(args).envs(GIT_ENV);
         if let Some(index) = &self.index_file {
             cmd.env("GIT_INDEX_FILE", index);
@@ -1221,7 +1351,7 @@ impl GitRunner {
         ToolRunner {
             log: self.log.clone(),
             program,
-            path: self.path.clone(),
+            path: self.path(),
             env: Vec::new(),
             removed: Vec::new(),
             tags: Tags {
@@ -1825,13 +1955,21 @@ pub fn prefetch_login_path() {
 /// the shell profile. `None` if `SHELL` is unset, the shell fails, takes over 3 s or prints
 /// no marked `PATH`, or not on unix.
 pub fn resolve_login_path() -> Option<OsString> {
+    login_path_of(
+        std::env::var_os("SHELL").map(PathBuf::from),
+        LOGIN_SHELL_TIMEOUT,
+    )
+}
+
+/// The `PATH` login shell `shell` gives within `timeout`; `None` when not on unix.
+fn login_path_of(shell: Option<PathBuf>, timeout: Duration) -> Option<OsString> {
     #[cfg(unix)]
     {
-        let shell = std::env::var_os("SHELL")?;
-        login_path_from_shell(Path::new(&shell), LOGIN_SHELL_TIMEOUT)
+        login_path_from_shell(&shell?, timeout)
     }
     #[cfg(not(unix))]
     {
+        let _ = (shell, timeout);
         None
     }
 }
@@ -2028,10 +2166,9 @@ mod tests {
         let runner = GitRunner {
             log: CommandLog::new(),
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: None,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -2076,10 +2213,9 @@ mod tests {
         let git = GitRunner {
             log,
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -2095,10 +2231,9 @@ mod tests {
         let git = GitRunner {
             log: CommandLog::new(),
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: None,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -2171,10 +2306,9 @@ mod tests {
         let mut tool = GitRunner {
             log: CommandLog::new(),
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: None,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -2386,10 +2520,9 @@ mod tests {
         let runner = GitRunner {
             log: CommandLog::new(),
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: None,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -2436,10 +2569,9 @@ mod tests {
         let runner = GitRunner {
             log: CommandLog::new(),
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: Some(stop.clone()),
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -2511,10 +2643,9 @@ mod tests {
         GitRunner {
             log: CommandLog::new(),
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: None,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -2597,10 +2728,9 @@ mod tests {
         let runner = GitRunner {
             log: CommandLog::new(),
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: None,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -2670,10 +2800,9 @@ mod tests {
         let runner = GitRunner {
             log: CommandLog::new(),
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: None,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -2694,10 +2823,9 @@ mod tests {
         let runner = GitRunner {
             log: CommandLog::new(),
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: None,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -2730,7 +2858,7 @@ mod tests {
         )
         .await
         .expect("git found on the inherited PATH");
-        assert_eq!(runner.path, None);
+        assert_eq!(runner.path(), None);
         let out = runner
             .run(&std::env::temp_dir(), &["--version"], CmdKind::Read)
             .await
@@ -2742,7 +2870,54 @@ mod tests {
         let runner = GitRunner::detect_with_login_path(CommandLog::new(), inherited.clone())
             .await
             .unwrap();
-        assert_eq!(runner.path, inherited);
+        assert_eq!(runner.path(), inherited);
+    }
+
+    /// The login shell gave no `PATH` at start (it took too long) and does now: every runner
+    /// made since the start has it, and the shell is not asked again at once.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_login_path_read_again_reaches_every_runner() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let shell = dir.path().join("shell");
+        let says = |body: &str| {
+            std::fs::write(&shell, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        says("exit 1");
+        let runner = GitRunner::detect_with_shell(CommandLog::new(), shell.clone())
+            .await
+            .unwrap();
+        let of_repo = runner.for_repo(1);
+        assert!(of_repo.login_path_missing());
+
+        // A PATH git does not run with is not taken.
+        says("PATH=/no/such/dir\neval \"$2\"");
+        runner.reread_login_path().await;
+        assert!(of_repo.login_path_missing());
+
+        let own = std::env::var("PATH").unwrap();
+        says(&format!("PATH='/gg/test/bin:{own}'\neval \"$2\""));
+        runner.reread_login_path().await;
+        assert!(of_repo.login_path_missing(), "asked again at once");
+
+        // The tries after a start without one go on until the shell gives it.
+        says("exit 1");
+        *runner.login.reread.lock().await = None;
+        let waits = [Duration::ZERO, Duration::from_secs(2)];
+        let (tries, better) = (runner.clone(), async {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            assert!(of_repo.login_path_missing(), "the first try gave one");
+            says(&format!("PATH='/gg/test/bin:{own}'\neval \"$2\""));
+            *runner.login.reread.lock().await = None;
+        });
+        tokio::join!(tries.read_missing_login_path(&waits), better);
+        assert_eq!(
+            of_repo.login_path(),
+            Some(OsString::from(format!("/gg/test/bin:{own}")))
+        );
+        assert!(of_repo.full_version().is_some());
     }
 
     #[tokio::test]
@@ -2751,10 +2926,9 @@ mod tests {
         let runner = GitRunner {
             log: log.clone(),
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: None,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -2919,10 +3093,9 @@ mod tests {
         let runner = GitRunner {
             log: log.clone(),
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: None,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -2941,10 +3114,9 @@ mod tests {
         let runner = GitRunner {
             log: CommandLog::new(),
             live: Arc::default(),
-            path: None,
+            login: Login::at(None),
             tags: Tags::default(),
             stop: None,
-            version: None,
             index_file: None,
             extra_env: Vec::new(),
             ssh_command: None,
@@ -3166,7 +3338,7 @@ mod tests {
             "detect did not wait for the prefetch ({:?})",
             started.elapsed()
         );
-        assert_eq!(runner.path, std::env::var_os("PATH"));
+        assert_eq!(runner.path(), std::env::var_os("PATH"));
         assert_eq!(CALLS.load(Ordering::SeqCst), 1, "the shell ran twice");
         SLOT.prefetch(slow_shell);
         assert_eq!(

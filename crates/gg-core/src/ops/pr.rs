@@ -182,7 +182,7 @@ pub(crate) async fn create(ctx: &OpCtx<'_>, request: Request<'_>) -> Result<Step
     let gh = if signed_out || compare_page {
         None
     } else {
-        ctx.manager.gh(ctx.repo, &ctx.runner, &on)
+        ctx.manager.gh(ctx.repo, &ctx.runner, &on).await
     };
 
     // Pushed first when its namesake there is missing or behind (`push_plan`, as the

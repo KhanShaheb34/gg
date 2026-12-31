@@ -179,7 +179,7 @@ impl RepoManager {
     async fn load_inbox(self: &Arc<Self>, store: Arc<InboxStore>) {
         let (hosts, from_repos) = self.inbox_hosts(&store).await;
         let cwd = neutral_dir();
-        let Some((program, tool_path)) = self.tool_program_at(None, gh_name()) else {
+        let Some((program, tool_path)) = self.find_gh(None).await else {
             let (problem, message) = problem_of(&GhFailure::NoGh, "github.com");
             let _ = tokio::task::spawn_blocking(move || {
                 store.change(|d| {
@@ -293,7 +293,7 @@ impl RepoManager {
             return known;
         }
         let cwd = neutral_dir();
-        let Some((program, tool_path)) = self.tool_program_at(None, gh_name()) else {
+        let Some((program, tool_path)) = self.find_gh(None).await else {
             return false;
         };
         let Some(stored) = Gh::has_stored_credentials(
@@ -319,7 +319,7 @@ impl RepoManager {
             return Err(unloaded(PrUnavailable::NotGithub, None));
         }
         let cwd = neutral_dir();
-        let Some((program, tool_path)) = self.tool_program_at(None, gh_name()) else {
+        let Some((program, tool_path)) = self.find_gh(None).await else {
             return Err(unloaded(PrUnavailable::NoGh, Some(&GhFailure::NoGh)));
         };
         let on = RemoteRepo {
@@ -450,7 +450,7 @@ impl RepoManager {
         let data = store.data();
         let wanted = data.ids_of(keys);
         let cwd = neutral_dir();
-        let Some((program, tool_path)) = self.tool_program_at(None, gh_name()) else {
+        let Some((program, tool_path)) = self.find_gh(None).await else {
             return Ok(data.page(false));
         };
         let mut asked = tokio::task::JoinSet::new();
@@ -887,7 +887,7 @@ impl RepoManager {
     /// What `gh config get git_protocol --host <host>` says, if it says.
     async fn git_protocol(&self, host: &str) -> Option<String> {
         let cwd = neutral_dir();
-        let (program, tool_path) = self.tool_program_at(None, gh_name())?;
+        let (program, tool_path) = self.find_gh(None).await?;
         let on = RemoteRepo {
             host: host.to_owned(),
             web: host.to_owned(),

@@ -297,12 +297,12 @@ impl RepoManager {
             let unknown_host = facts
                 .repo_of(remote)
                 .is_some_and(|on| is_plain_host(&on.host) && !is_known_github(&on.host));
-            if unknown_host && self.gh_program(repo).is_none() {
+            if unknown_host && self.gh_program(repo).await.is_none() {
                 return Err((PrUnavailable::NoGh, Some(GhFailure::NoGh), true));
             }
             return Err((PrUnavailable::NotGithub, None, true));
         };
-        let Some(gh) = self.gh(repo, runner, &on) else {
+        let Some(gh) = self.gh(repo, runner, &on).await else {
             return Err((PrUnavailable::NoGh, Some(GhFailure::NoGh), true));
         };
         Ok((gh, facts))
@@ -310,14 +310,38 @@ impl RepoManager {
 
     /// `gh` for `repo`, on the repository's host `on` (one [`RepoManager::on_github`] gave),
     /// logged through `runner` (an operation's, for `pr_create`), if it is installed.
-    pub(crate) fn gh(&self, repo: &Repo, runner: &GitRunner, on: &RemoteRepo) -> Option<Gh> {
-        let (program, tool_path) = self.gh_program(repo)?;
+    pub(crate) async fn gh(&self, repo: &Repo, runner: &GitRunner, on: &RemoteRepo) -> Option<Gh> {
+        let (program, tool_path) = self.gh_program(repo).await?;
         Gh::new(runner, program, tool_path, &repo.root, on, self.gh_limit())
     }
 
     /// `gh` as found for `repo`, and the `PATH` to run it with (`None`: git's).
-    fn gh_program(&self, repo: &Repo) -> Option<(PathBuf, Option<OsString>)> {
-        self.tool_program(repo, if cfg!(windows) { "gh.exe" } else { "gh" })
+    async fn gh_program(&self, repo: &Repo) -> Option<(PathBuf, Option<OsString>)> {
+        self.find_gh(Some(&repo.root)).await
+    }
+
+    /// `gh` for no repository (`root` `None`), else for the folder `root`, as
+    /// [`RepoManager::tool_program_at`] finds it. Not found on the login shell's `PATH` as
+    /// known, that is read again first, so one bad read at start, or a `gh` moved or
+    /// installed since, does not leave the app without `gh` until it is restarted.
+    pub(crate) async fn find_gh(
+        &self,
+        root: Option<&std::path::Path>,
+    ) -> Option<(PathBuf, Option<OsString>)> {
+        let name = super::inbox::gh_name();
+        if let Some(found) = self.tool_program_at(root, name) {
+            return Some(found);
+        }
+        // Only a tool PATH counts when there is one, and a test build asks no real shell.
+        if lock(&self.tool_path).is_some() {
+            return None;
+        }
+        #[cfg(any(test, feature = "testutil"))]
+        if !self.runner.has_test_shell() {
+            return None;
+        }
+        self.runner.reread_login_path().await;
+        self.tool_program_at(root, name)
     }
 
     /// Program `name` (`gh`, `ssh`) as found for `repo` (see [`tool_on`]: never inside the
@@ -338,7 +362,9 @@ impl RepoManager {
     ) -> Option<(PathBuf, Option<OsString>)> {
         let tool_path = lock(&self.tool_path).clone();
         #[cfg(any(test, feature = "testutil"))]
-        tool_path.as_ref()?;
+        if tool_path.is_none() && !self.runner.has_test_shell() {
+            return None;
+        }
         let login = self.login_path();
         let program = match root {
             Some(root) => tool_on(name, tool_path.as_ref(), login.as_ref(), root)?,
@@ -456,7 +482,7 @@ impl RepoManager {
         if let Some(known) = lock(&self.gh_hosts).get(&on.host).copied() {
             return known.then_some(on);
         }
-        let (program, tool_path) = self.gh_program(repo)?;
+        let (program, tool_path) = self.gh_program(repo).await?;
         let stored = Gh::has_stored_credentials(
             runner,
             program,
@@ -523,7 +549,10 @@ impl RepoManager {
             Some(r) => self.on_github(&repo, &repo.runner, &facts, r).await,
             None => None,
         };
-        let gh = on.as_ref().and_then(|on| self.gh(&repo, &repo.runner, on));
+        let gh = match &on {
+            Some(on) => self.gh(&repo, &repo.runner, on).await,
+            None => None,
+        };
 
         // The base (repo/base.rs): the one remembered for this branch, the branch it was
         // created from, the nearest by history, while on the remote (the default branch: the

@@ -2449,7 +2449,7 @@ impl RepoManager {
 
     /// The `PATH` programs are found with: the login shell's, as for git, if it was read.
     pub(crate) fn login_path(&self) -> Option<std::ffi::OsString> {
-        self.runner.login_path().cloned()
+        self.runner.login_path()
     }
 
     /// The runner used for this repository's commands.

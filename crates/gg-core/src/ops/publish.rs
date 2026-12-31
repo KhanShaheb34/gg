@@ -121,7 +121,7 @@ pub(crate) async fn create(ctx: &OpCtx<'_>, request: Request<'_>) -> Result<Step
         owner: owner.to_owned(),
         name: name.to_owned(),
     };
-    let Some(gh) = ctx.manager.gh(ctx.repo, &ctx.runner, &on) else {
+    let Some(gh) = ctx.manager.gh(ctx.repo, &ctx.runner, &on).await else {
         return Ok(refused(
             create_failure(&GhFailure::NoGh, host, owner, name).0,
         ));

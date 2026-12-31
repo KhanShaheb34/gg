@@ -17,6 +17,15 @@ as the rest of the site does. Anything else stops the script with the line it is
 the newest entry here is not the version in public/latest.json.
 -->
 
+## 0.8.3 (2026-12-31)
+
+Open Pull requests with ⌘0, and gg finds the GitHub CLI again by itself after a slow start.
+
+### What changed
+
+- **⌘0 opens Pull requests.** ⌘0 (Ctrl+0 on Windows and Linux) opens the Pull requests page and goes back from it, in line with ⌘1 for the first tab. ⌘⇧I still works. The usual text size, View → Actual Size, was on ⌘0 and is now ⌘⇧0 (Ctrl+Shift+0).
+- **The GitHub CLI is found again without a restart.** When gg started while the Mac was busy, for example right after a restart, it could say "The GitHub CLI (gh) was not found" until you quit and opened it again. It now looks again before saying so, and keeps looking for a few minutes after such a start. A `gh` you install while gg is open is found too.
+
 ## 0.8.2 (2026-12-19)
 
 Report a bug without leaving gg, and paste any text into a branch name field to get a branch name.

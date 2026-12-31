@@ -320,8 +320,8 @@ overview is not enough. On Windows and Linux, Ctrl stands for ⌘ throughout.
   remote names a `*.ghe.com` host gets gh's requests with it. gg removes the enterprise
   token variables (`GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`) for every host other
   than github.com, but leaves these two to gh.
-- **The Pull requests page** (its icon at the left of the tab bar, or ⌘⇧I; Ctrl+Shift+I
-  on Windows and Linux) is about you rather than one repository, and works with no repository
+- **The Pull requests page** (its icon at the left of the tab bar, ⌘0 or ⌘⇧I; Ctrl+0
+  or Ctrl+Shift+I on Windows and Linux) is about you rather than one repository, and works with no repository
   open. It lists, in three groups, your open pull requests, those waiting for your review
   (asked of you or of a team you are in), and those you are mentioned in or assigned to; each
   pull request is in one group only, the first that has it, and one of the third says which of
@@ -647,7 +647,7 @@ The same list is in the app: press **?** (⌘/ on macOS, F1 on Windows and Linux
 | Ctrl+Tab, Ctrl+Shift+Tab | Next, previous tab |
 | ⌘1…⌘8, ⌘9 | A tab, the last tab |
 | ⌘, | Settings |
-| ⌘+, ⌘−, ⌘0 | Larger text, smaller text, the usual size (also View › Zoom In, Zoom Out, Actual Size); the size is kept |
+| ⌘+, ⌘−, ⌘⇧0 | Larger text, smaller text, the usual size (also View › Zoom In, Zoom Out, Actual Size); the size is kept |
 | ?, ⌘/ (F1 on Windows and Linux) | Keyboard shortcuts |
 | ⌘F | Search commits (Enter, Shift+Enter: next, previous match) |
 | ↑/↓, Page Up/Down, Home/End | Select commits in the graph |
@@ -660,7 +660,7 @@ The same list is in the app: press **?** (⌘/ on macOS, F1 on Windows and Linux
 | ⌘P | The branch picker: switch branch, or create one |
 | ⌘K | The side panel's Commit tab, its message focused |
 | ⌘⇧P | The side panel's Pull request tab, for the current branch |
-| ⌘⇧I (Ctrl+Shift+I) | The Pull requests page, across repositories; again, back from it |
+| ⌘0, ⌘⇧I (Ctrl+0, Ctrl+Shift+I) | The Pull requests page, across repositories; again, back from it |
 | ⌘Enter | Commit what is ticked (in the commit message) |
 | ⌘G, ⌘Z | Generate with AI; undo what it wrote (in the commit message, a pull request's title or description) |
 | Space, ⌘A | Tick or untick a file, tick all (in the commit panel's list) |

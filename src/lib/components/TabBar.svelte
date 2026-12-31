@@ -35,7 +35,7 @@
   /** Empty space drags the window only where this bar is the title bar (macOS's overlay). */
   const dragRegion = trafficLights ? "" : undefined;
   const newTabLabel = `Open or clone a repository (${isMac() ? "⌘T" : "Ctrl+T"})`;
-  const inboxKeys = isMac() ? "⌘⇧I" : "Ctrl+Shift+I";
+  const inboxKeys = isMac() ? "⌘0" : "Ctrl+0";
   /** A tab's keys: Delete closes it; the command key with Shift and an arrow moves it. */
   const moveKeys = isMac() ? "Delete Meta+Shift+ArrowLeft Meta+Shift+ArrowRight" : "Delete Control+Shift+ArrowLeft Control+Shift+ArrowRight";
   /** Pull requests with activity since they were last opened in gg: a dot on the page's button. */
